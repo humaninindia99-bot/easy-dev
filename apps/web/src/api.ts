@@ -44,11 +44,49 @@ export interface Workflow { id: string; name: string; steps?: { agent_role?: str
 export interface McpTool { name: string; description?: string; inputSchema?: unknown; [k: string]: unknown }
 export interface McpServer { id: string; name: string; command?: string; args?: string[] | string; enabled?: boolean; [k: string]: unknown }
 export interface SshServer { id: string; label: string; host: string; port?: number; username?: string; allowed_paths?: string[]; [k: string]: unknown }
+export interface User { id?: string; email?: string; name?: string; [k: string]: unknown }
+export interface AuthResult { token?: string; access_token?: string; session_token?: string; user?: User; [k: string]: unknown }
+export interface Workspace { id: string; name: string; [k: string]: unknown }
+export interface Project { id: string; name: string; workspace_id?: string; path?: string; repo_url?: string; status?: string; [k: string]: unknown }
+export interface Approval { id: string; kind?: string; title?: string; description?: string; status?: string; payload?: unknown; created_at?: string; [k: string]: unknown }
+export interface FileChange { id: string; path?: string; status?: string; diff?: string; content?: string; agent_id?: string; created_at?: string; [k: string]: unknown }
+export interface UsageRecord { id?: string; account_id?: string; provider_id?: string; model?: string; tokens?: number; input_tokens?: number; output_tokens?: number; cost?: number; created_at?: string; [k: string]: unknown }
+export interface AuditLog { id?: string; action?: string; actor?: string; detail?: string; created_at?: string; [k: string]: unknown }
+export interface Settings { auto_failover?: boolean; routing_strategy?: string; [k: string]: unknown }
+export type RoutingStrategy = 'priority' | 'cheapest' | 'capability' | 'fastest' | 'context' | 'balanced';
+
+/** Unwrap list endpoints that may return an array or {items|results|data: []}. */
+export function asList<T>(v: unknown): T[] {
+  if (Array.isArray(v)) return v as T[];
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    for (const k of ['items', 'results', 'data', 'records', 'logs']) if (Array.isArray(o[k])) return o[k] as T[];
+  }
+  return [];
+}
+
+const SESSION_KEY = 'easydev-session';
+export function getSessionToken(): string {
+  try { return localStorage.getItem(SESSION_KEY) ?? ''; } catch { return ''; }
+}
+export function setSessionToken(token: string): void {
+  try {
+    if (token) localStorage.setItem(SESSION_KEY, token);
+    else localStorage.removeItem(SESSION_KEY);
+  } catch { /* unavailable */ }
+}
+export function extractToken(r: AuthResult): string {
+  return r.token ?? r.access_token ?? r.session_token ?? '';
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${getApiBase()}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(getSessionToken() ? { Authorization: `Bearer ${getSessionToken()}` } : {}),
+      ...(init?.headers ?? {}),
+    },
   });
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
@@ -131,6 +169,55 @@ export const api = {
     request<{ provider: string; authorize_url: string; code_verifier: string; state: string }>(
       `/api/oauth/${provider}/start?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}`),
   retryTask: (id: string) => post<Task>(`/api/tasks/${id}/retry`, {}),
+  // Platform rebuild (CONTRACT3)
+  register: (b: { email: string; password: string; name?: string }) => post<AuthResult>('/api/auth/register', b),
+  login: (b: { email: string; password: string }) => post<AuthResult>('/api/auth/login', b),
+  me: () => request<User>('/api/auth/me'),
+  logout: () => post<unknown>('/api/auth/logout', {}),
+  workspaces: () => request<Workspace[] | { items: Workspace[] }>('/api/workspaces'),
+  createWorkspace: (b: Record<string, unknown>) => post<Workspace>('/api/workspaces', b),
+  projects: () => request<Project[] | { items: Project[] }>('/api/projects'),
+  createProject: (b: Record<string, unknown>) => post<Project>('/api/projects', b),
+  project: (id: string) => request<Project>(`/api/projects/${id}`),
+  cloneProject: (id: string) => post<unknown>(`/api/projects/${id}/clone`, {}),
+  approvals: () => request<Approval[] | { items: Approval[] }>('/api/approvals'),
+  createApproval: (b: Record<string, unknown>) => post<Approval>('/api/approvals', b),
+  approveApproval: (id: string) => post<Approval>(`/api/approvals/${id}/approve`, {}),
+  rejectApproval: (id: string) => post<Approval>(`/api/approvals/${id}/reject`, {}),
+  fileChanges: () => request<FileChange[] | { items: FileChange[] }>('/api/file-changes'),
+  proposeFileChange: (b: { path: string; content: string; agent_id?: string }) =>
+    post<FileChange>('/api/workspace/propose', b),
+  applyFileChange: (id: string) => post<unknown>(`/api/file-changes/${id}/apply`, {}),
+  rejectFileChange: (id: string) => post<unknown>(`/api/file-changes/${id}/reject`, {}),
+  revertFileChange: (id: string) => post<unknown>(`/api/file-changes/${id}/revert`, {}),
+  settings: () => request<Settings>('/api/settings'),
+  patchSettings: (b: Partial<Settings>) => patch<Settings>('/api/settings', b),
+  usage: () => request<UsageRecord[] | { items: UsageRecord[] }>('/api/usage'),
+  auditLogs: () => request<AuditLog[] | { items: AuditLog[] }>('/api/audit-logs'),
+  // Integrations explorer (Backend B)
+  githubRepos: (id: string) => request<unknown>(`/api/integrations/${id}/github/repos`),
+  githubBranches: (id: string, owner: string, repo: string) =>
+    request<unknown>(`/api/integrations/${id}/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches`),
+  githubPulls: (id: string, owner: string, repo: string) =>
+    request<unknown>(`/api/integrations/${id}/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`),
+  githubIssues: (id: string, owner: string, repo: string) =>
+    request<unknown>(`/api/integrations/${id}/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`),
+  githubCommits: (id: string, owner: string, repo: string) =>
+    request<unknown>(`/api/integrations/${id}/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits`),
+  githubActions: (id: string) => request<unknown>(`/api/integrations/${id}/github/actions`),
+  gitlabProjects: (id: string) => request<unknown>(`/api/integrations/${id}/gitlab/projects`),
+  gitlabMergeRequests: (id: string, projectId: string) =>
+    request<unknown>(`/api/integrations/${id}/gitlab/projects/${encodeURIComponent(projectId)}/merge_requests`),
+  gitlabPipelines: (id: string, projectId: string) =>
+    request<unknown>(`/api/integrations/${id}/gitlab/projects/${encodeURIComponent(projectId)}/pipelines`),
+  gitlabBranches: (id: string, projectId: string) =>
+    request<unknown>(`/api/integrations/${id}/gitlab/projects/${encodeURIComponent(projectId)}/branches`),
+  cloudflareAccounts: (id: string) => request<unknown>(`/api/integrations/${id}/cloudflare/accounts`),
+  cloudflareZones: (id: string) => request<unknown>(`/api/integrations/${id}/cloudflare/zones`),
+  cloudflareDns: (id: string, zoneId: string) =>
+    request<unknown>(`/api/integrations/${id}/cloudflare/zones/${encodeURIComponent(zoneId)}/dns_records`),
+  cloudflareWorkers: (id: string) => request<unknown>(`/api/integrations/${id}/cloudflare/workers`),
+  cloudflarePages: (id: string) => request<unknown>(`/api/integrations/${id}/cloudflare/pages`),
 };
 
 export function connectEvents(onEvent: (e: EventItem) => void): WebSocket | null {

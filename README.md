@@ -203,10 +203,7 @@ easy-dev/
 
 ## Building with GitHub Actions
 
-Every push and pull request runs [CI](.github/workflows/ci.yml): backend
-pytest, frontend build (uploaded as a downloadable `web-dist` artifact),
-Docker image builds, and secret scanning. Pushing a `v*` tag (or running the
-workflow manually) runs the [build workflow](.github/workflows/build.yml).
+Every push to `main` runs the split workflows: [Backend CI](.github/workflows/backend-ci.yml) (pytest, byte-compile lint, Docker build), [Frontend CI](.github/workflows/frontend-ci.yml) (typecheck + build + artifact), [Android APK](.github/workflows/android-build.yml) (debug APK + release AAB/APK; signed only if `ANDROID_KEYSTORE_*` secrets are set), [Windows app](.github/workflows/windows-build.yml) (`.exe` + `.msi`), and [Security](.github/workflows/security.yml) (gitleaks + pip-audit). Tagging `v*` runs [Release](.github/workflows/release.yml), which builds APK/AAB/Windows once and attaches them to a GitHub Release.
 
 ## Android app (APK)
 

@@ -54,6 +54,34 @@ CREATE TABLE IF NOT EXISTS memory(
 CREATE TABLE IF NOT EXISTS workflows(
  id TEXT PRIMARY KEY, name TEXT NOT NULL, steps TEXT NOT NULL DEFAULT '[]',
  builtin INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users(
+ id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL DEFAULT '',
+ password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(
+ id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL,
+ created_at TEXT NOT NULL, expires_at TEXT);
+CREATE TABLE IF NOT EXISTS workspaces(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS projects(
+ id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT NOT NULL, path TEXT, repo_url TEXT,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS approvals(
+ id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}',
+ status TEXT NOT NULL DEFAULT 'pending', requested_by TEXT, decided_by TEXT,
+ created_at TEXT NOT NULL, decided_at TEXT);
+CREATE TABLE IF NOT EXISTS file_changes(
+ id TEXT PRIMARY KEY, path TEXT NOT NULL, root TEXT, old_content TEXT, new_content TEXT NOT NULL,
+ diff TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'proposed', agent_id TEXT,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS usage_records(
+ id TEXT PRIMARY KEY, account_id TEXT, agent_id TEXT, task_id TEXT, provider_id TEXT, model TEXT,
+ prompt_tokens INTEGER, completion_tokens INTEGER, total_tokens INTEGER, latency_ms REAL,
+ status TEXT NOT NULL DEFAULT 'ok', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_logs(
+ id TEXT PRIMARY KEY, actor TEXT, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}',
+ created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS schema_migrations(
+ version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
 """
 
 # Additive migrations for databases created by earlier phases.
@@ -61,7 +89,16 @@ MIGRATIONS = [
     ("skills", "enabled", "ALTER TABLE skills ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"),
     ("skills", "catalog_id", "ALTER TABLE skills ADD COLUMN catalog_id TEXT"),
     ("tasks", "depends_on", "ALTER TABLE tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'"),
+    ("tasks", "project_id", "ALTER TABLE tasks ADD COLUMN project_id TEXT"),
+    ("accounts", "cost_per_1k", "ALTER TABLE accounts ADD COLUMN cost_per_1k REAL"),
+    ("accounts", "capability_score", "ALTER TABLE accounts ADD COLUMN capability_score REAL NOT NULL DEFAULT 50"),
+    ("accounts", "context_window", "ALTER TABLE accounts ADD COLUMN context_window INTEGER NOT NULL DEFAULT 128000"),
+    ("accounts", "avg_latency_ms", "ALTER TABLE accounts ADD COLUMN avg_latency_ms REAL"),
+    ("events", "user_id", "ALTER TABLE events ADD COLUMN user_id TEXT"),
+    ("events", "workspace_id", "ALTER TABLE events ADD COLUMN workspace_id TEXT"),
+    ("events", "project_id", "ALTER TABLE events ADD COLUMN project_id TEXT"),
 ]
+SCHEMA_VERSION = "2026.12-platform-v3"
 
 class DB:
     def __init__(self, path: str | None = None):
@@ -77,6 +114,9 @@ class DB:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
                 if column not in cols:
                     self.conn.execute(ddl)
+            self.conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?,?)",
+                (SCHEMA_VERSION, now()))
             self.conn.commit()
 
     def execute(self, sql: str, params: tuple = ()) -> None:
@@ -92,11 +132,15 @@ class DB:
         with self._lock:
             return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
 
-    def event(self, type_: str, task_id=None, agent_id=None, account_id=None, payload: dict | None = None) -> dict:
+    def event(self, type_: str, task_id=None, agent_id=None, account_id=None, payload: dict | None = None,
+              user_id=None, workspace_id=None, project_id=None) -> dict:
         ev = {"id": new_id("evt"), "type": type_, "task_id": task_id, "agent_id": agent_id,
-              "account_id": account_id, "payload": payload or {}, "created_at": now()}
-        self.execute("INSERT INTO events(id,type,task_id,agent_id,account_id,payload,created_at) VALUES(?,?,?,?,?,?,?)",
-                     (ev["id"], type_, task_id, agent_id, account_id, json.dumps(ev["payload"]), ev["created_at"]))
+              "account_id": account_id, "user_id": user_id, "workspace_id": workspace_id,
+              "project_id": project_id, "payload": payload or {}, "created_at": now()}
+        self.execute("INSERT INTO events(id,type,task_id,agent_id,account_id,payload,created_at,user_id,workspace_id,project_id)"
+                     " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                     (ev["id"], type_, task_id, agent_id, account_id, json.dumps(ev["payload"]),
+                      ev["created_at"], user_id, workspace_id, project_id))
         return ev
 
     def setting(self, key: str, default: str) -> str:
@@ -105,3 +149,10 @@ class DB:
 
     def set_setting(self, key: str, value: str) -> None:
         self.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+    def audit(self, action: str, actor: str | None = None, detail: dict | None = None) -> dict:
+        row = {"id": new_id("aud"), "actor": actor, "action": action,
+               "detail": detail or {}, "created_at": now()}
+        self.execute("INSERT INTO audit_logs(id,actor,action,detail,created_at) VALUES(?,?,?,?,?)",
+                     (row["id"], actor, action, json.dumps(row["detail"]), row["created_at"]))
+        return row

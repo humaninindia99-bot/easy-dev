@@ -1,0 +1,114 @@
+name: Android APK
+
+# Push to main + manual + reusable (release.yml calls this on tags,
+# so tag builds happen exactly once, inside the release workflow).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Build Android APK + AAB
+    runs-on: ubuntu-latest
+    env:
+      # Optional release signing. Set these GitHub Secrets to sign:
+      #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+      #   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      # Without them, the debug APK is debug-signed and the release
+      # APK/AAB are unsigned. We never fake a signed release.
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # android-actions/setup-android proved unreliable here; the
+      # ubuntu-latest runner ships the Android SDK preinstalled.
+      - name: Set up Android SDK (runner preinstalled)
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Build web app
+        working-directory: apps/web
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        working-directory: apps/web
+        run: npx cap sync android
+
+      - name: Build debug APK + release AAB/APK
+        working-directory: apps/web/android
+        run: ./gradlew assembleDebug assembleRelease bundleRelease
+
+      - name: Sign release artifacts (only if keystore secret is set)
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          UNSIGNED_APK=apps/web/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if [ -f "$UNSIGNED_APK" ]; then
+            "$APKSIGNER" sign --ks /tmp/release.keystore \
+              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+              --out apps/web/android/app/build/outputs/apk/release/app-release.apk \
+              "$UNSIGNED_APK"
+          fi
+          AAB=apps/web/android/app/build/outputs/bundle/release/app-release.aab
+          jarsigner -keystore /tmp/release.keystore \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -keypass "$ANDROID_KEY_PASSWORD" \
+            "$AAB" "$ANDROID_KEY_ALIAS"
+          rm -f /tmp/release.keystore
+          echo "Release artifacts signed with the configured keystore."
+
+      - name: Note unsigned release artifacts
+        if: env.ANDROID_KEYSTORE_BASE64 == ''
+        run: echo "::notice::No ANDROID_KEYSTORE_BASE64 secret set — debug APK is debug-signed, release APK/AAB are unsigned and not store-ready."
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: easy-dev-debug-apk
+          path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload AAB + release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: easy-dev-android-release
+          path: |
+            apps/web/android/app/build/outputs/bundle/release/app-release.aab
+            apps/web/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30

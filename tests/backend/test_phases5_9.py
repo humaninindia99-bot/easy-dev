@@ -87,7 +87,7 @@ def test_workflow_run_with_mock_account(client):
     assert sum(1 for t in chained if t["depends_on"]) == 6  # dependency chain
     analytics = client.get("/api/analytics").json()
     assert analytics["tasks_by_status"]["completed"] >= 7
-    assert analytics["agents"] == 12 and "failovers" in analytics
+    assert analytics["agents"] == 13 and "failovers" in analytics
 
 
 def test_task_dependency_block_pause_cancel_retry(client):

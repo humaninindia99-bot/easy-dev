@@ -1,10 +1,16 @@
 # EASY DEV — Architecture
 
-Status: Phases 1–4 (foundation, provider infrastructure, agent engine,
-intelligent routing/failover). This document describes what is being built
-now and where later phases attach. The binding API contract for the current
-phase is [CONTRACT.md](CONTRACT.md); the phase plan is
-[ROADMAP.md](ROADMAP.md).
+Status: phases 1–9 foundation plus CONTRACT3 vertical slices in progress.
+For what actually works today see
+[IMPLEMENTATION_AUDIT.md](IMPLEMENTATION_AUDIT.md); for where this is going
+(PostgreSQL/Redis/workers, execution isolation, signed releases) see
+[MASTER_IMPLEMENTATION_PLAN.md](MASTER_IMPLEMENTATION_PLAN.md).
+
+**Current reality, stated plainly:** single-process FastAPI + SQLite,
+synchronous in-request task execution, Capacitor Android (debug APK) and
+Tauri Windows (unsigned installers) shells connecting to a separately
+running backend. PostgreSQL/Redis/Alembic and background workers are the
+target architecture, not the current one.
 
 ## Design principles
 

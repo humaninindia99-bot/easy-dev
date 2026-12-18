@@ -5,7 +5,7 @@
 #   Web:     http://localhost:8080
 #   Backend: http://localhost:8000  (GET /health)
 #
-# Optional future scale-out services (PostgreSQL + Redis) live behind the
+# PostgreSQL + Redis (target architecture) live behind the
 # "scale" profile. The current backend uses SQLite and does NOT require them;
 # they exist so the migration path is ready, not because they are wired up.
 #   docker compose --profile scale up --build
@@ -26,6 +26,16 @@ services:
       EASYDEV_PORT: "8000"
       EASYDEV_CORS_ORIGINS: ${EASYDEV_CORS_ORIGINS:-http://localhost:8080,http://localhost:5173}
       EASYDEV_AUTO_FAILOVER: ${EASYDEV_AUTO_FAILOVER:-true}
+      EASYDEV_REQUIRE_AUTH: ${EASYDEV_REQUIRE_AUTH:-false}
+      EASYDEV_WORKSPACE_ROOT: ${EASYDEV_WORKSPACE_ROOT:-}
+      EASYDEV_RATE_LIMIT_PER_MINUTE: ${EASYDEV_RATE_LIMIT_PER_MINUTE:-600}
+      EASYDEV_ALLOW_PRIVATE_ENDPOINTS: ${EASYDEV_ALLOW_PRIVATE_ENDPOINTS:-0}
+      EASYDEV_ROUTING_STRATEGY: ${EASYDEV_ROUTING_STRATEGY:-priority}
+      # Target architecture wiring (Postgres/Redis run under the
+      # "scale" profile; the backend still uses SQLite by default
+      # until the migration in docs/MASTER_IMPLEMENTATION_PLAN.md).
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://easydev:change-me@postgres:5432/easydev}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     ports:
       - "8000:8000"
     volumes:

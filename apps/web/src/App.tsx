@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import {
-  api, connectEvents, getApiBase, setApiBase,
-  type Account, type Agent, type EventItem, type Integration, type McpServer,
-  type Message, type Provider, type Skill, type SshServer, type Task,
+  api, asList, connectEvents, extractToken, getApiBase, getSessionToken, setApiBase, setSessionToken,
+  type Account, type Agent, type Approval, type AuditLog, type EventItem, type FileChange,
+  type Integration, type McpServer, type Message, type Project, type Provider, type Skill,
+  type SshServer, type Task, type UsageRecord, type User, type Workspace,
   type Analytics, type Hook, type HookPreset, type McpTool, type MemoryItem, type SkillCatalogEntry, type Workflow,
 } from './api';
 import { dict, isRtl, type Lang } from './i18n';
 
-type View = 'home' | 'connect' | 'more' | 'workspace' | 'agents' | 'accounts' | 'integrations' | 'skills' | 'mcp' | 'servers' | 'tasks' | 'settings' | 'memory' | 'analytics' | 'workflows' | 'git';
+type View = 'home' | 'connect' | 'more' | 'auth' | 'projects' | 'approvals' | 'workspace' | 'agents' | 'accounts' | 'integrations' | 'skills' | 'mcp' | 'servers' | 'tasks' | 'settings' | 'memory' | 'analytics' | 'workflows' | 'git';
 type CenterTab = 'board' | 'conversation' | 'editor';
 const TASK_COLUMNS = ['pending', 'running', 'blocked', 'completed', 'failed'] as const;
 
@@ -36,6 +37,14 @@ export default function App() {
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [hooks, setHooks] = useState<Hook[]>([]);
+  const [me, setMe] = useState<User | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [fileChanges, setFileChanges] = useState<FileChange[]>([]);
+  const [usage, setUsage] = useState<UsageRecord[]>([]);
+  const [audit, setAudit] = useState<AuditLog[]>([]);
+  const [routing, setRouting] = useState('priority');
   const [palette, setPalette] = useState(false);
   const [paletteQ, setPaletteQ] = useState('');
   const [showLeft, setShowLeft] = useState(true);
@@ -65,8 +74,11 @@ export default function App() {
       api.providers(), api.accounts(), api.agents(), api.tasks(), api.messages(),
       api.events(), api.integrations(), api.skills(), api.mcpServers(), api.sshServers(),
       api.skillCatalog(), api.memory(), api.analytics(), api.workflows(), api.hooks(),
+      api.workspaces(), api.projects(), api.approvals(), api.fileChanges(),
+      api.usage(), api.auditLogs(), api.settings(),
+      getSessionToken() ? api.me() : Promise.reject(new Error('no session')),
     ]);
-    const [p, a, ag, ta, m, e, i, s, mc, sv, cat, mem, an, wf, hk] = settled;
+    const [p, a, ag, ta, m, e, i, s, mc, sv, cat, mem, an, wf, hk, ws, pr, ap, fc, us, au, st, meR] = settled;
     if (p.status === 'fulfilled') setProviders(p.value);
     if (a.status === 'fulfilled') setAccounts(a.value);
     if (ag.status === 'fulfilled') setAgents(ag.value);
@@ -82,6 +94,14 @@ export default function App() {
     if (an.status === 'fulfilled') setAnalytics(an.value);
     if (wf.status === 'fulfilled') setWorkflows(wf.value);
     if (hk.status === 'fulfilled') setHooks(hk.value);
+    if (ws.status === 'fulfilled') setWorkspaces(asList<Workspace>(ws.value));
+    if (pr.status === 'fulfilled') setProjects(asList<Project>(pr.value));
+    if (ap.status === 'fulfilled') setApprovals(asList<Approval>(ap.value));
+    if (fc.status === 'fulfilled') setFileChanges(asList<FileChange>(fc.value));
+    if (us.status === 'fulfilled') setUsage(asList<UsageRecord>(us.value));
+    if (au.status === 'fulfilled') setAudit(asList<AuditLog>(au.value));
+    if (st.status === 'fulfilled' && st.value.routing_strategy) setRouting(st.value.routing_strategy);
+    if (meR.status === 'fulfilled') setMe(meR.value); else if (!getSessionToken()) setMe(null);
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -108,6 +128,8 @@ export default function App() {
 
   const nav: { id: View; label: string; count?: number }[] = [
     { id: 'home', label: t.home }, { id: 'connect', label: t.connect, count: accounts.length + integrations.length },
+    { id: 'projects', label: t.projects, count: projects.length },
+    { id: 'approvals', label: t.approvals, count: approvals.filter((x) => (x.status ?? 'pending') === 'pending').length },
     { id: 'workspace', label: t.workspace }, { id: 'tasks', label: t.tasks, count: tasks.length },
     { id: 'agents', label: t.agents, count: agents.length }, { id: 'accounts', label: t.accounts, count: accounts.length },
     { id: 'integrations', label: t.integrations, count: integrations.length }, { id: 'skills', label: t.skills, count: skills.length },
@@ -138,6 +160,13 @@ export default function App() {
         <div className="tagline">Your AI Engineering Team. One Workspace.</div>
         <div className="spacer" />
         <span className={`pill ${online ? 'ok' : 'bad'}`}>{online ? `${t.online}${version ? ` · v${version}` : ''}` : 'offline'}</span>
+        {me ? (<>
+          <span className="pill ok">{me.name || me.email || 'user'}</span>
+          <button onClick={() => void act(async () => {
+            try { await api.logout(); } catch { /* session may already be gone */ }
+            setSessionToken(''); setMe(null); return t.logout;
+          })}>{t.logout}</button>
+        </>) : <button onClick={() => setView('auth')}>{t.login}</button>}
         <button onClick={() => setPalette(true)}>⌘K</button>
         <button onClick={() => void load()}>{t.refresh}</button>
         <button onClick={() => setLang(lang === 'en' ? 'fa' : 'en')}>{lang === 'en' ? 'فارسی' : 'English'}</button>
@@ -182,7 +211,7 @@ export default function App() {
                 integrations={integrations} go={setView} />
             )}
             {view === 'connect' && (
-              <ConnectView t={t} accounts={accounts} integrations={integrations}
+              <ConnectView t={t} accounts={accounts} integrations={integrations} agents={agents}
                 providerName={providerName} act={act} />
             )}
             {view === 'more' && (
@@ -199,6 +228,9 @@ export default function App() {
               <Conversation t={t} messages={messages} agents={agents} agentName={agentName} act={act} />
             )}
             {(view === 'workspace' || view === 'tasks') && tab === 'editor' && <EditorPane t={t} theme={theme} act={act} />}
+            {view === 'auth' && <AuthView t={t} me={me} act={act} go={setView} />}
+            {view === 'projects' && <ProjectsView t={t} projects={projects} workspaces={workspaces} act={act} />}
+            {view === 'approvals' && <ApprovalsView t={t} approvals={approvals} act={act} />}
             {view === 'agents' && <AgentsView t={t} agents={agents} accounts={accounts} providerName={providerName} act={act} />}
             {view === 'accounts' && <AccountsView t={t} providers={providers} accounts={accounts} providerName={providerName} act={act} />}
             {view === 'integrations' && <IntegrationsView t={t} integrations={integrations} act={act} />}
@@ -206,9 +238,9 @@ export default function App() {
             {view === 'mcp' && <McpView t={t} servers={mcp} act={act} />}
             {view === 'servers' && <ServersView t={t} servers={servers} act={act} />}
             {view === 'memory' && <MemoryView t={t} items={memoryItems} act={act} />}
-            {view === 'analytics' && <AnalyticsView t={t} data={analytics} />}
+            {view === 'analytics' && <AnalyticsView t={t} data={analytics} usage={usage} audit={audit} />}
             {view === 'workflows' && <WorkflowsView t={t} workflows={workflows} act={act} />}
-            {view === 'git' && <GitView t={t} act={act} />}
+            {view === 'git' && <GitView t={t} act={act} fileChanges={fileChanges} agents={agents} />}
             {view === 'settings' && (
               <div>
                 <h2>{t.settings}</h2><p className="sub">EASY DEV</p>
@@ -221,9 +253,21 @@ export default function App() {
                     <select value={theme} onChange={(e) => setTheme(e.target.value as 'dark' | 'light')}>
                       <option value="dark">Dark</option><option value="light">Light</option>
                     </select></label>
+                  <label>{t.routingStrategy}
+                    <select value={routing} onChange={(e) => {
+                      const v = e.target.value; setRouting(v);
+                      void act(async () => { await api.patchSettings({ routing_strategy: v }); return `${t.routingStrategy}: ${v}`; });
+                    }}>
+                      {['priority', 'cheapest', 'capability', 'fastest', 'context', 'balanced']
+                        .map((r) => <option key={r} value={r}>{r}</option>)}
+                    </select></label>
                   <label className="row">
                     <input type="checkbox" style={{ width: 'auto' }} checked={autoFailover}
-                      onChange={(e) => { setAutoFailover(e.target.checked); localStorage.setItem('easydev-failover', String(e.target.checked)); }} />
+                      onChange={(e) => {
+                        setAutoFailover(e.target.checked);
+                        localStorage.setItem('easydev-failover', String(e.target.checked));
+                        void api.patchSettings({ auto_failover: e.target.checked }).catch(() => undefined);
+                      }} />
                     {t.autoFailover}
                   </label>
                   <p style={{ color: 'var(--muted)' }}>{t.autoFailoverHint}</p>
@@ -345,8 +389,8 @@ const AI_CARDS = [
   { providerId: 'google-gemini', name: 'Gemini', sub: 'Google', icon: '✦', site: 'https://gemini.google.com' },
 ] as const;
 
-function ConnectView({ t, accounts, integrations, providerName, act }: {
-  t: T; accounts: Account[]; integrations: Integration[];
+function ConnectView({ t, accounts, integrations, agents, providerName, act }: {
+  t: T; accounts: Account[]; integrations: Integration[]; agents: Agent[];
   providerName: (id?: string) => string; act: Act;
 }) {
   const [openCard, setOpenCard] = useState<string | null>(null);
@@ -371,6 +415,7 @@ function ConnectView({ t, accounts, integrations, providerName, act }: {
   return (
     <div>
       <h2>{t.connect}</h2><p className="sub">{t.passwordHint}</p>
+      <ConnectWizard t={t} agents={agents} act={act} />
 
       <div className="card" style={{ marginBottom: 16 }}>
         <button className="googlebtn" onClick={google}>
@@ -454,6 +499,7 @@ function ConnectView({ t, accounts, integrations, providerName, act }: {
           <button onClick={() => void act(async () => { const r = await api.testIntegration(i.id); return `${i.label}: ${r.ok ? 'OK' : 'FAILED'} — ${r.detail}`; })}>{t.test}</button>
         </div>
       ))}
+      <IntegrationExplorer t={t} integrations={integrations} act={act} />
     </div>
   );
 }
@@ -919,8 +965,29 @@ function MemoryView({ t, items, act }: { t: T; items: MemoryItem[]; act: Act }) 
   );
 }
 
-function AnalyticsView({ t, data }: { t: T; data: Analytics | null }) {
-  if (!data) return (<div><h2>{t.analytics}</h2><div className="empty">{t.empty}</div></div>);
+function AnalyticsView({ t, data, usage, audit }: { t: T; data: Analytics | null; usage: UsageRecord[]; audit: AuditLog[] }) {
+  const usageSection = (
+    <div style={{ marginTop: 22 }}>
+      <h3>{t.usage}</h3>
+      {usage.length === 0 ? <div className="empty">{t.empty}</div> : usage.slice(0, 50).map((u, i) => (
+        <div className="accountrow" key={u.id ?? i}>
+          <div className="grow"><strong>{u.model ?? u.provider_id ?? '—'}</strong>
+            <small>{u.created_at ? new Date(u.created_at).toLocaleString() : ''}</small></div>
+          <span className="badge">{u.tokens ?? ((u.input_tokens ?? 0) + (u.output_tokens ?? 0))} tokens</span>
+          {u.cost !== undefined && <span className="badge">${String(u.cost)}</span>}
+        </div>
+      ))}
+      <h3 style={{ marginTop: 22 }}>{t.audit}</h3>
+      {audit.length === 0 ? <div className="empty">{t.empty}</div> : audit.slice(0, 50).map((a, i) => (
+        <div className="event" key={a.id ?? i}>
+          <span className="t">{a.action ?? 'audit'}</span>{' '}
+          <span className="time">{a.created_at ? new Date(a.created_at).toLocaleString() : ''}</span>
+          <p>{[a.actor, a.detail].filter(Boolean).join(' · ')}</p>
+        </div>
+      ))}
+    </div>
+  );
+  if (!data) return (<div><h2>{t.analytics}</h2><div className="empty">{t.empty}</div>{usageSection}</div>);
   const section = (title: string, rec?: Record<string, number>) => (
     <div className="card"><h3>{title}</h3>
       {!rec || Object.keys(rec).length === 0 ? <p>{t.empty}</p> :
@@ -940,6 +1007,7 @@ function AnalyticsView({ t, data }: { t: T; data: Analytics | null }) {
         {section(t.accounts, data.accounts_by_provider)}
         {section(t.events, data.events_by_type)}
       </div>
+      {usageSection}
     </div>
   );
 }
@@ -980,7 +1048,7 @@ function WorkflowsView({ t, workflows, act }: { t: T; workflows: Workflow[]; act
   );
 }
 
-function GitView({ t, act }: { t: T; act: Act }) {
+function GitView({ t, act, fileChanges, agents }: { t: T; act: Act; fileChanges: FileChange[]; agents: Agent[] }) {
   const [root, setRoot] = useState('.'); const [message, setMessage] = useState('');
   const [approved, setApproved] = useState(false); const [out, setOut] = useState('');
   const show = (label: string, fn: () => Promise<unknown>) => void act(async () => {
@@ -1005,6 +1073,42 @@ function GitView({ t, act }: { t: T; act: Act }) {
           () => api.gitCommit(root, message, approved))}>{t.commit}</button>
       </div>
       {out && (<><h3>{t.output}</h3><pre className="termout" dir="ltr">{out}</pre></>)}
+      <FileChangesReview t={t} changes={fileChanges} agents={agents} act={act} />
+    </div>
+  );
+}
+
+function FileChangesReview({ t, changes, agents, act }: { t: T; changes: FileChange[]; agents: Agent[]; act: Act }) {
+  const [path, setPath] = useState(''); const [content, setContent] = useState(''); const [agentId, setAgentId] = useState('');
+  return (
+    <div style={{ marginTop: 26 }}>
+      <h3>{t.fileChanges}</h3>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+        const c = await api.proposeFileChange({ path, content, agent_id: agentId || undefined });
+        setPath(''); setContent(''); return `${t.propose}: ${c.path ?? path} (${c.status ?? 'pending'})`;
+      }); }}>
+        <h3>{t.propose}</h3>
+        <label>{t.filePath}<input required dir="ltr" value={path} onChange={(e) => setPath(e.target.value)} /></label>
+        <label>{t.content}<textarea required dir="ltr" rows={6} value={content} onChange={(e) => setContent(e.target.value)} /></label>
+        <label>{t.assignAgent}<select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+          <option value="">—</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <button className="primary" type="submit">{t.propose}</button>
+      </form>
+      {changes.length === 0 ? <div className="empty">{t.empty}</div> : changes.map((c) => (
+        <div className="card" key={c.id} style={{ marginBottom: 12 }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong dir="ltr">{c.path ?? c.id}</strong>
+            <span className={`badge ${c.status === 'applied' ? 'ok' : c.status === 'rejected' ? 'danger' : 'warn'}`}>{c.status ?? 'pending'}</span>
+          </div>
+          {c.diff && <pre className="termout" dir="ltr" style={{ marginTop: 10 }}>{c.diff}</pre>}
+          {!c.diff && c.content && <pre className="termout" dir="ltr" style={{ marginTop: 10 }}>{c.content}</pre>}
+          <div className="row" style={{ marginTop: 10 }}>
+            <button className="primary" onClick={() => void act(async () => { await api.applyFileChange(c.id); return `${t.apply}: ${c.path ?? c.id}`; })}>{t.apply}</button>
+            <button onClick={() => void act(async () => { await api.rejectFileChange(c.id); return `${t.reject}: ${c.path ?? c.id}`; })}>{t.reject}</button>
+            <button onClick={() => void act(async () => { await api.revertFileChange(c.id); return `${t.revert}: ${c.path ?? c.id}`; })}>{t.revert}</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1051,6 +1155,302 @@ function HooksManager({ t, hooks, act }: { t: T; hooks: Hook[]; act: Act }) {
           <button onClick={() => void act(async () => { await api.deleteHook(h.id); return `${t.hooks}: deleted`; })}>{t.delete}</button>
         </div>
       ))}
+    </div>
+  );
+}
+
+function AuthView({ t, me, act, go }: { t: T; me: User | null; act: Act; go: (v: View) => void }) {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [name, setName] = useState('');
+  if (me) return (
+    <div><h2>{t.login}</h2><p className="sub">{t.authHint}</p>
+      <div className="card"><h3>{me.name || me.email || 'user'}</h3><p>{me.email ?? ''}</p>
+        <button className="primary" onClick={() => go('home')}>{t.home}</button></div></div>
+  );
+  return (
+    <div>
+      <h2>{mode === 'login' ? t.login : t.register}</h2><p className="sub">{t.authHint}</p>
+      <div className="tabs">
+        <button className={`tab ${mode === 'login' ? 'active' : ''}`} onClick={() => setMode('login')}>{t.login}</button>
+        <button className={`tab ${mode === 'register' ? 'active' : ''}`} onClick={() => setMode('register')}>{t.register}</button>
+      </div>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+        const r = mode === 'login'
+          ? await api.login({ email, password })
+          : await api.register({ email, password, name: name || undefined });
+        const token = extractToken(r);
+        if (!token) throw new Error('No session token returned by backend.');
+        setSessionToken(token); setPassword(''); go('home');
+        return `${mode === 'login' ? t.login : t.register}: ${r.user?.email ?? email}`;
+      }); }}>
+        {mode === 'register' && <label>{t.name}<input value={name} onChange={(e) => setName(e.target.value)} /></label>}
+        <label>{t.email}<input required type="email" dir="ltr" autoComplete="email" value={email}
+          onChange={(e) => setEmail(e.target.value)} /></label>
+        <label>{t.password}<input required type="password" dir="ltr"
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password}
+          onChange={(e) => setPassword(e.target.value)} /></label>
+        <button className="primary" type="submit" style={{ width: '100%' }}>
+          {mode === 'login' ? t.login : t.register}</button>
+      </form>
+    </div>
+  );
+}
+
+function ProjectsView({ t, projects, workspaces, act }: {
+  t: T; projects: Project[]; workspaces: Workspace[]; act: Act;
+}) {
+  const [name, setName] = useState(''); const [repoUrl, setRepoUrl] = useState('');
+  const [path, setPath] = useState(''); const [wsId, setWsId] = useState('');
+  const [wsName, setWsName] = useState('');
+  return (
+    <div>
+      <h2>{t.projects}</h2><p className="sub">{projects.length} · {workspaces.length} workspace(s)</p>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+        const w = await api.createWorkspace({ name: wsName }); setWsName(''); return `Workspace: ${w.name}`;
+      }); }}>
+        <h3>+ Workspace</h3>
+        <label>{t.name}<input required value={wsName} onChange={(e) => setWsName(e.target.value)} /></label>
+        <button className="primary" type="submit">{t.save}</button>
+      </form>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+        const pr = await api.createProject({
+          name, repo_url: repoUrl || undefined, path: path || undefined,
+          workspace_id: wsId || workspaces[0]?.id || undefined,
+        });
+        setName(''); setRepoUrl(''); setPath(''); return `${t.projects}: ${pr.name}`;
+      }); }}>
+        <h3>+ {t.projects}</h3>
+        <label>{t.name}<input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label>Workspace<select value={wsId} onChange={(e) => setWsId(e.target.value)}>
+          <option value="">—</option>{workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+        <label>{t.repoUrl}<input dir="ltr" value={repoUrl} placeholder="https://github.com/owner/repo.git"
+          onChange={(e) => setRepoUrl(e.target.value)} /></label>
+        <label>{t.filePath}<input dir="ltr" value={path} placeholder="projects/my-app"
+          onChange={(e) => setPath(e.target.value)} /></label>
+        <button className="primary" type="submit">{t.save}</button>
+      </form>
+      {projects.length === 0 ? <div className="empty">{t.empty}</div> : (
+        <div className="grid">{projects.map((pr) => (
+          <div className="card" key={pr.id}><h3>{pr.name}</h3>
+            {pr.repo_url && <p dir="ltr">{pr.repo_url}</p>}
+            {pr.path && <p dir="ltr">{pr.path}</p>}
+            <span className="badge">{pr.status ?? 'ready'}</span>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="primary" disabled={!pr.repo_url} onClick={() => void act(async () => {
+                const r = await api.cloneProject(pr.id);
+                return `${t.clone}: ${pr.name} — ${typeof r === 'string' ? r : JSON.stringify(r)}`;
+              })}>{t.clone}</button>
+            </div></div>
+        ))}</div>
+      )}
+    </div>
+  );
+}
+
+function ApprovalsView({ t, approvals, act }: { t: T; approvals: Approval[]; act: Act }) {
+  const pending = approvals.filter((a) => (a.status ?? 'pending') === 'pending');
+  const rest = approvals.filter((a) => (a.status ?? 'pending') !== 'pending');
+  const row = (a: Approval) => (
+    <div className="card" key={a.id} style={{ marginBottom: 12 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <strong>{a.title ?? a.kind ?? a.id}</strong>
+        <span className={`badge ${a.status === 'approved' ? 'ok' : a.status === 'rejected' ? 'danger' : 'warn'}`}>
+          {a.status ?? 'pending'}</span>
+      </div>
+      {a.kind && <p>{a.kind}</p>}
+      {a.description && <p>{a.description}</p>}
+      {a.payload !== undefined && a.payload !== null &&
+        <pre className="termout" dir="ltr" style={{ marginTop: 8 }}>{JSON.stringify(a.payload, null, 2)}</pre>}
+      {(a.status ?? 'pending') === 'pending' && (
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="primary" onClick={() => void act(async () => {
+            await api.approveApproval(a.id); return `${t.approve}: ${a.title ?? a.id}`;
+          })}>{t.approve}</button>
+          <button onClick={() => void act(async () => {
+            await api.rejectApproval(a.id); return `${t.reject}: ${a.title ?? a.id}`;
+          })}>{t.reject}</button>
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <div>
+      <h2>{t.approvals}</h2><p className="sub">{t.pending}: {pending.length}</p>
+      {pending.length === 0 ? <div className="empty">{t.noApprovals}</div> : pending.map(row)}
+      {rest.length > 0 && (<><h3 style={{ marginTop: 22 }}>{t.history}</h3>{rest.map(row)}</>)}
+    </div>
+  );
+}
+
+function itemTitle(x: Record<string, unknown>): string {
+  const v = x.full_name ?? x.name ?? x.title ?? x.path_with_namespace ?? x.id;
+  return v === undefined ? JSON.stringify(x).slice(0, 120) : String(v);
+}
+function itemSub(x: Record<string, unknown>): string {
+  const parts = [x.description, x.state, x.status, x.type, x.html_url, x.web_url]
+    .filter((v) => typeof v === 'string' && v).slice(0, 2);
+  return parts.join(' · ');
+}
+
+function IntegrationExplorer({ t, integrations, act }: { t: T; integrations: Integration[]; act: Act }) {
+  const [selId, setSelId] = useState('');
+  const [ownerRepo, setOwnerRepo] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [zoneId, setZoneId] = useState('');
+  const [items, setItems] = useState<Record<string, unknown>[]>([]);
+  const [heading, setHeading] = useState('');
+  const sel = integrations.find((i) => i.id === selId) ?? integrations[0];
+  const loadList = (label: string, fn: () => Promise<unknown>) => void act(async () => {
+    const r = await fn();
+    const list = asList<Record<string, unknown>>(r);
+    setItems(list); setHeading(label);
+    return `${label}: ${list.length}`;
+  });
+  const [owner, repo] = ownerRepo.split('/').map((x) => x.trim());
+  return (
+    <div style={{ marginTop: 26 }}>
+      <h3>{t.explorer}</h3>
+      {integrations.length === 0 ? <div className="empty">{t.empty}</div> : (
+        <div className="form">
+          <label>{t.selectIntegration}
+            <select value={sel?.id ?? ''} onChange={(e) => setSelId(e.target.value)}>
+              {integrations.map((i) => <option key={i.id} value={i.id}>{i.kind} · {i.label}</option>)}
+            </select></label>
+          {sel?.kind === 'github' && (<>
+            <div className="row">
+              <button onClick={() => loadList(t.repos, () => api.githubRepos(sel.id))}>{t.repos}</button>
+              <button onClick={() => loadList('Actions', () => api.githubActions(sel.id))}>Actions</button>
+            </div>
+            <label>owner/repo<input dir="ltr" value={ownerRepo} placeholder="owner/repo"
+              onChange={(e) => setOwnerRepo(e.target.value)} /></label>
+            <div className="row">
+              <button disabled={!owner || !repo} onClick={() => loadList(t.branches, () => api.githubBranches(sel.id, owner, repo))}>{t.branches}</button>
+              <button disabled={!owner || !repo} onClick={() => loadList(t.pullRequests, () => api.githubPulls(sel.id, owner, repo))}>{t.pullRequests}</button>
+              <button disabled={!owner || !repo} onClick={() => loadList(t.issues, () => api.githubIssues(sel.id, owner, repo))}>{t.issues}</button>
+              <button disabled={!owner || !repo} onClick={() => loadList(t.history, () => api.githubCommits(sel.id, owner, repo))}>{t.history}</button>
+            </div>
+          </>)}
+          {sel?.kind === 'gitlab' && (<>
+            <div className="row">
+              <button onClick={() => loadList(t.projects, () => api.gitlabProjects(sel.id))}>{t.projects}</button>
+            </div>
+            <label>Project ID<input dir="ltr" value={projectId} onChange={(e) => setProjectId(e.target.value)} /></label>
+            <div className="row">
+              <button disabled={!projectId} onClick={() => loadList(t.pullRequests, () => api.gitlabMergeRequests(sel.id, projectId))}>{t.pullRequests}</button>
+              <button disabled={!projectId} onClick={() => loadList('Pipelines', () => api.gitlabPipelines(sel.id, projectId))}>Pipelines</button>
+              <button disabled={!projectId} onClick={() => loadList(t.branches, () => api.gitlabBranches(sel.id, projectId))}>{t.branches}</button>
+            </div>
+          </>)}
+          {sel?.kind === 'cloudflare' && (<>
+            <div className="row">
+              <button onClick={() => loadList(t.accounts, () => api.cloudflareAccounts(sel.id))}>{t.accounts}</button>
+              <button onClick={() => loadList(t.zones, () => api.cloudflareZones(sel.id))}>{t.zones}</button>
+              <button onClick={() => loadList('Workers', () => api.cloudflareWorkers(sel.id))}>Workers</button>
+              <button onClick={() => loadList('Pages', () => api.cloudflarePages(sel.id))}>Pages</button>
+            </div>
+            <label>Zone ID<input dir="ltr" value={zoneId} onChange={(e) => setZoneId(e.target.value)} /></label>
+            <div className="row">
+              <button disabled={!zoneId} onClick={() => loadList('DNS', () => api.cloudflareDns(sel.id, zoneId))}>DNS</button>
+            </div>
+          </>)}
+        </div>
+      )}
+      {heading && (<>
+        <h4>{heading}</h4>
+        {items.length === 0 ? <div className="empty">{t.empty}</div> : items.slice(0, 100).map((x, i) => (
+          <div className="accountrow" key={String(x.id ?? i)}>
+            <div className="grow"><strong dir="ltr">{itemTitle(x)}</strong>
+              {itemSub(x) && <small dir="ltr">{itemSub(x)}</small>}</div>
+          </div>
+        ))}
+      </>)}
+    </div>
+  );
+}
+
+function ConnectWizard({ t, agents, act }: { t: T; agents: Agent[]; act: Act }) {
+  const [step, setStep] = useState(1);
+  const [providerId, setProviderId] = useState('openai');
+  const [method, setMethod] = useState<'api_key' | 'oauth'>('api_key');
+  const [label, setLabel] = useState(''); const [key, setKey] = useState('');
+  const [account, setAccount] = useState<Account | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState(''); const [agentId, setAgentId] = useState('');
+  const steps = [t.provider, t.method, t.authenticate, t.test, t.models, t.assign];
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <h3>{t.wizard}</h3>
+      <div className="teamstrip" aria-label={t.wizard}>
+        {steps.map((labelText, i) => (
+          <span key={labelText} className="agentchip"
+            style={step === i + 1 ? { background: 'var(--accent-soft)', fontWeight: 900 } : undefined}>
+            {i + 1}. {labelText}</span>
+        ))}
+      </div>
+      {step === 1 && (<>
+        <label>{t.provider}<select value={providerId} onChange={(e) => setProviderId(e.target.value)}>
+          {AI_CARDS.map((c) => <option key={c.providerId} value={c.providerId}>{c.name} ({c.sub})</option>)}
+          <option value="openrouter">OpenRouter</option><option value="xai">xAI</option>
+          <option value="deepseek">DeepSeek</option><option value="mistral">Mistral</option>
+          <option value="ollama">Ollama (local)</option><option value="custom-openai">Custom OpenAI-compatible</option>
+        </select></label>
+        <button className="primary" onClick={() => setStep(2)}>{t.next}</button>
+      </>)}
+      {step === 2 && (<>
+        <label>{t.method}<select value={method} onChange={(e) => setMethod(e.target.value as 'api_key' | 'oauth')}>
+          <option value="api_key">API key</option><option value="oauth">OAuth / Google</option>
+        </select></label>
+        <p className="hint">{t.passwordHint}</p>
+        <div className="row"><button onClick={() => setStep(1)}>{t.back}</button>
+          <button className="primary" onClick={() => setStep(3)}>{t.next}</button></div>
+      </>)}
+      {step === 3 && (method === 'oauth' ? (<>
+        <p className="hint">{t.googleHint}</p>
+        <div className="row"><button onClick={() => setStep(2)}>{t.back}</button></div>
+      </>) : (
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => {
+          const acc = await api.createAccount({
+            provider_id: providerId, label: label || providerId, auth_type: 'api_key', api_key: key, enabled: true,
+          });
+          setAccount(acc); setKey(''); setStep(4);
+          return `${t.authenticate}: ${acc.label}`;
+        }); }}>
+          <label>{t.label}<input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={providerId} /></label>
+          <label>{t.apiKey}<input required type="password" autoComplete="off" dir="ltr" value={key}
+            onChange={(e) => setKey(e.target.value)} /></label>
+          <div className="row"><button type="button" onClick={() => setStep(2)}>{t.back}</button>
+            <button className="primary" type="submit">{t.authenticate}</button></div>
+        </form>
+      ))}
+      {step === 4 && (<>
+        <p>{account ? `${account.label} · ${providerId}` : t.empty}</p>
+        <div className="row">
+          <button onClick={() => setStep(3)}>{t.back}</button>
+          <button className="primary" disabled={!account} onClick={() => void act(async () => {
+            const r = await api.testAccount(account!.id);
+            setModels(r.models ?? []); setModel(r.models?.[0] ?? ''); setStep(5);
+            return `${t.test}: ${r.ok ? 'OK' : 'FAILED'} — ${r.detail}`;
+          })}>{t.test}</button>
+        </div>
+      </>)}
+      {step === 5 && (<>
+        {models.length === 0 ? <div className="empty">{t.empty}</div> : (
+          <label>{t.models}<select value={model} onChange={(e) => setModel(e.target.value)}>
+            {models.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+        )}
+        <div className="row"><button onClick={() => setStep(4)}>{t.back}</button>
+          <button className="primary" onClick={() => setStep(6)}>{t.next}</button></div>
+      </>)}
+      {step === 6 && (<>
+        <label>{t.assignAgent}<select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+          <option value="">—</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <div className="row"><button onClick={() => setStep(5)}>{t.back}</button>
+          <button className="primary" disabled={!agentId || !account} onClick={() => void act(async () => {
+            await api.patchAgent(agentId, { account_id: account!.id, model: model || null });
+            setStep(1); setAccount(null); setModels([]);
+            return `${t.assign}: ${account!.label}${model ? ` · ${model}` : ''}`;
+          })}>{t.finish}</button></div>
+      </>)}
     </div>
   );
 }

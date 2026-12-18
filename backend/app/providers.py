@@ -40,6 +40,7 @@ DEFAULT_AGENTS: list[tuple[str, str, str]] = [
     ("backend-developer", "Senior Backend Developer", "Implement backend APIs, data models and business logic with tests."),
     ("frontend-developer", "Frontend Developer", "Implement accessible, polished frontend UI wired to real APIs."),
     ("database-engineer", "Database Engineer", "Design schemas, migrations, indexes and query performance."),
+    ("ai-infrastructure-engineer", "AI Infrastructure Engineer", "Provider adapters, model routing, account failover, agent runtime and inference infrastructure."),
     ("devops-engineer", "DevOps Engineer", "CI/CD, containers, deployment and infrastructure automation."),
     ("security-engineer", "Security Engineer", "Audit auth, secrets, permissions and injection risks; never weaken controls."),
     ("code-reviewer", "Code Reviewer", "Review diffs independently for correctness, security and maintainability."),

@@ -24,7 +24,7 @@ def test_two_accounts_same_provider_and_secret_never_returned(client):
 
 def test_twelve_default_agents_and_messaging_delegation(client):
     agents = client.get("/api/agents").json()
-    assert len(agents) == 12
+    assert len(agents) == 13
     pm, backend = agents[0], agents[2]
     task = client.post("/api/tasks", json={"title": "Build auth", "assigned_agent_id": pm["id"],
                                            "context": "use JWT"}).json()

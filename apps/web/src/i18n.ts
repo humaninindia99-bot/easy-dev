@@ -35,6 +35,16 @@ const en = {
   clientId: 'Google Client ID', redirectUri: 'Redirect URI',
   passwordHint: 'ChatGPT and Claude passwords are never collected here. Sign in on their official sites; connect here with an API key or official OAuth.',
   teamReady: 'Agent team', quickStats: 'At a glance', services: 'Services',
+  login: 'Log in', register: 'Register', logout: 'Log out', email: 'Email', password: 'Password',
+  projects: 'Projects', approvals: 'Approvals', approve: 'Approve', reject: 'Reject', pending: 'Pending',
+  explorer: 'Explorer', repos: 'Repositories', pullRequests: 'Pull requests', issues: 'Issues',
+  branches: 'Branches', zones: 'Zones', usage: 'Usage', audit: 'Audit log',
+  routingStrategy: 'Routing strategy', fileChanges: 'File changes', propose: 'Propose change',
+  apply: 'Apply', revert: 'Revert', clone: 'Clone', repoUrl: 'Repository URL',
+  wizard: 'Connect wizard', step: 'Step', next: 'Next', back: 'Back', method: 'Method',
+  authenticate: 'Authenticate', models: 'Models', assign: 'Assign to agent', finish: 'Finish',
+  authHint: 'Your EASY DEV account (separate from AI provider accounts).',
+  noApprovals: 'No pending approvals.', load: 'Load', selectIntegration: 'Select integration',
   runWorkflow: 'Run workflow', results: 'Results', failovers: 'Failovers', totalMessages: 'Messages',
 };
 export type Dict = typeof en;
@@ -73,6 +83,16 @@ const fa: Dict = {
   clientId: 'Client ID گوگل', redirectUri: 'Redirect URI',
   passwordHint: 'رمز ChatGPT و Claude هرگز اینجا گرفته نمی‌شود. در سایت رسمی خودشان وارد شو؛ اینجا با کلید API یا OAuth رسمی وصل شو.',
   teamReady: 'تیم ایجنت‌ها', quickStats: 'در یک نگاه', services: 'سرویس‌ها',
+  login: 'ورود', register: 'ثبت‌نام', logout: 'خروج', email: 'ایمیل', password: 'رمز عبور',
+  projects: 'پروژه‌ها', approvals: 'تأییدها', approve: 'تأیید', reject: 'رد', pending: 'در انتظار',
+  explorer: 'کاوشگر', repos: 'مخزن‌ها', pullRequests: 'درخواست‌های ادغام', issues: 'مسئله‌ها',
+  branches: 'شاخه‌ها', zones: 'زون‌ها', usage: 'مصرف', audit: 'گزارش حسابرسی',
+  routingStrategy: 'راهبرد مسیریابی', fileChanges: 'تغییرات فایل', propose: 'پیشنهاد تغییر',
+  apply: 'اعمال', revert: 'بازگردانی', clone: 'کلون', repoUrl: 'نشانی مخزن',
+  wizard: 'راهنمای اتصال', step: 'گام', next: 'بعدی', back: 'قبلی', method: 'روش',
+  authenticate: 'احراز هویت', models: 'مدل‌ها', assign: 'تخصیص به ایجنت', finish: 'پایان',
+  authHint: 'حساب EASY DEV شما (جدا از حساب‌های ارائه‌دهنده هوش مصنوعی).',
+  noApprovals: 'تأیید در انتظاری نیست.', load: 'بارگذاری', selectIntegration: 'انتخاب اتصال',
   runWorkflow: 'اجرای گردش‌کار', results: 'نتیجه‌ها', failovers: 'جایگزینی‌ها', totalMessages: 'پیام‌ها',
 };
 export const dict: Record<Lang, Dict> = { en, fa };

@@ -1,18 +1,19 @@
 from __future__ import annotations
-import asyncio, json, os, re, subprocess
+import asyncio, difflib, hashlib, json, os, re, secrets, subprocess, time
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import __version__
 from .crypto import encrypt
 from .db import DB, new_id, now
-from .orchestrator import ProviderError, chat, test_account
-from .policy import PathTraversalError, dangerous_reason, resolve_inside
+from .orchestrator import FAILOVER_KINDS, ProviderError, chat, run_agent_loop, sort_accounts, test_account
+from .policy import PathTraversalError, dangerous_reason, resolve_inside, validate_base_url
 from .providers import BY_ID, DEFAULT_AGENTS, list_providers
 from .extras import (CATALOG_BY_ID, DEFAULT_WORKFLOW, HOOK_PRESETS, HOOK_PRESETS_BY_ID,
                      OAUTH_PROVIDERS, SKILLS_CATALOG,
@@ -26,15 +27,17 @@ class AccountIn(BaseModel):
     provider_id: str; label: str; auth_type: str = "api_key"
     base_url: str | None = None; api_key: str | None = None
     priority: int = 100; enabled: bool = True
+    cost_per_1k: float | None = None; capability_score: float = 50; context_window: int = 128000
 class AccountPatch(BaseModel):
     label: str | None = None; priority: int | None = None; enabled: bool | None = None
+    cost_per_1k: float | None = None; capability_score: float | None = None; context_window: int | None = None
 class AgentIn(BaseModel):
     name: str; instructions: str = ""; account_id: str | None = None; model: str | None = None; enabled: bool = True
 class AgentPatch(BaseModel):
     account_id: str | None = None; model: str | None = None; instructions: str | None = None; enabled: bool | None = None
 class TaskIn(BaseModel):
     title: str; description: str = ""; assigned_agent_id: str | None = None; context: str = ""; priority: int = 100
-    depends_on: list[str] = []
+    depends_on: list[str] = []; project_id: str | None = None
 class DelegateIn(BaseModel):
     to_agent_id: str; note: str = ""
 class MessageIn(BaseModel):
@@ -56,7 +59,23 @@ class SshIn(BaseModel):
     label: str; host: str; port: int = 22; username: str; allowed_paths: list[str] = []
     password: str | None = None; private_key: str | None = None
 class SettingsIn(BaseModel):
-    auto_failover: bool | None = None
+    auto_failover: bool | None = None; routing_strategy: str | None = None
+class AuthIn(BaseModel):
+    email: str; password: str; name: str = ""
+class WorkspaceIn(BaseModel):
+    name: str
+class ProjectIn(BaseModel):
+    workspace_id: str | None = None; name: str; path: str | None = None; repo_url: str | None = None
+class ProjectPatch(BaseModel):
+    name: str | None = None; path: str | None = None; repo_url: str | None = None
+class ApprovalIn(BaseModel):
+    kind: str; title: str; detail: dict = {}
+class ProposeIn(BaseModel):
+    path: str; content: str; root: str | None = None; agent_id: str | None = None
+class ApplyIn(BaseModel):
+    approved: bool = True
+class RunIn(BaseModel):
+    max_steps: int = 8; tool_mode: str = "direct"; root: str | None = None
 class SkillInstallIn(BaseModel):
     catalog_id: str | None = None; name: str | None = None; description: str = ""; content: str | None = None
 class SkillPatch(BaseModel):
@@ -84,7 +103,9 @@ class OAuthExchangeIn(BaseModel):
 def pub_account(r: dict) -> dict:
     return {k: r[k] for k in ("id", "provider_id", "label", "auth_type", "base_url", "priority",
             "status", "health", "last_success_at", "created_at")} | {"enabled": bool(r["enabled"]),
-            "has_secret": bool(r.get("secret_enc"))}
+            "has_secret": bool(r.get("secret_enc")),
+            "cost_per_1k": r.get("cost_per_1k"), "capability_score": r.get("capability_score"),
+            "context_window": r.get("context_window"), "avg_latency_ms": r.get("avg_latency_ms")}
 def pub_agent(db: DB, r: dict) -> dict:
     skills = [x["skill_id"] for x in db.all("SELECT skill_id FROM agent_skills WHERE agent_id=?", (r["id"],))]
     return {k: r[k] for k in ("id", "slug", "name", "instructions", "account_id", "model", "created_at")} | \
@@ -126,6 +147,59 @@ def create_app(db_path: str | None = None) -> FastAPI:
                        allow_methods=["*"], allow_headers=["*"])
     workspace_root = lambda root=None: root or os.environ.get("EASYDEV_WORKSPACE_ROOT") or str(Path.cwd())
 
+    # Restart recovery: tasks stuck in 'running' after a crash become paused.
+    for stuck in db.all("SELECT * FROM tasks WHERE status='running'"):
+        db.execute("UPDATE tasks SET status='paused', updated_at=? WHERE id=?", (now(), stuck["id"]))
+        db.event("TaskRecovered", task_id=stuck["id"], payload={"from": "running", "to": "paused"})
+
+    # Per-IP rate limiting (token bucket) + optional auth gate.
+    _buckets: dict[str, list[float]] = {}
+    @app.middleware("http")
+    async def _guard(request: Request, call_next):
+        limit = int(os.environ.get("EASYDEV_RATE_LIMIT_PER_MIN", "600"))
+        if limit > 0:
+            ip = request.client.host if request.client else "unknown"
+            now_ts = time.monotonic()
+            bucket = [t for t in _buckets.get(ip, []) if now_ts - t < 60]
+            if len(bucket) >= limit:
+                return JSONResponse({"detail": "rate limit exceeded"}, status_code=429)
+            bucket.append(now_ts); _buckets[ip] = bucket
+        if (os.environ.get("EASYDEV_REQUIRE_AUTH") == "1"
+                and request.method in ("POST", "PATCH", "PUT", "DELETE")
+                and request.url.path.startswith("/api/")
+                and not request.url.path.startswith("/api/auth/")):
+            token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            session = db.one("SELECT * FROM sessions WHERE token_hash=?",
+                             (hashlib.sha256(token.encode()).hexdigest(),)) if token else None
+            if not session:
+                return JSONResponse({"detail": "authentication required"}, status_code=401)
+        return await call_next(request)
+
+    def _hash_password(password: str, salt: str | None = None) -> str:
+        salt = salt or secrets.token_hex(16)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
+        return f"pbkdf2_sha256$200000${salt}${digest}"
+    def _check_password(password: str, stored: str) -> bool:
+        try:
+            _, _, salt, _ = stored.split("$", 3)
+        except ValueError:
+            return False
+        return secrets.compare_digest(_hash_password(password, salt), stored)
+    def _session_user(request: Request) -> dict | None:
+        token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not token:
+            return None
+        row = db.one("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
+                     (hashlib.sha256(token.encode()).hexdigest(),))
+        return row
+    def _make_approval(kind: str, title: str, detail: dict) -> dict:
+        aid = new_id("apr")
+        db.execute("INSERT INTO approvals(id,kind,title,detail,created_at) VALUES(?,?,?,?,?)",
+                   (aid, kind, title, json.dumps(detail), now()))
+        db.event("ApprovalRequested", payload={"approval_id": aid, "kind": kind, "title": title})
+        db.audit("approval.requested", detail={"approval_id": aid, "kind": kind})
+        return db.one("SELECT * FROM approvals WHERE id=?", (aid,))
+
     def enforce_hooks(event: str, text: str) -> None:
         for hook in db.all("SELECT * FROM hooks WHERE event=? AND enabled=1", (event,)):
             if hook["action"] == "log":
@@ -147,12 +221,20 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @app.get("/api/providers")
     def providers(): return list_providers()
 
+    ROUTING_STRATEGIES = ("priority", "cheapest", "capability", "fastest", "context", "balanced")
     @app.get("/api/settings")
-    def get_settings(): return {"auto_failover": db.setting("auto_failover", "true") == "true"}
+    def get_settings():
+        return {"auto_failover": db.setting("auto_failover", "true") == "true",
+                "routing_strategy": db.setting("routing_strategy", "priority"),
+                "require_auth": os.environ.get("EASYDEV_REQUIRE_AUTH") == "1"}
     @app.patch("/api/settings")
     def patch_settings(body: SettingsIn):
         if body.auto_failover is not None:
             db.set_setting("auto_failover", "true" if body.auto_failover else "false")
+        if body.routing_strategy is not None:
+            if body.routing_strategy not in ROUTING_STRATEGIES:
+                raise HTTPException(422, f"routing_strategy must be one of {ROUTING_STRATEGIES}")
+            db.set_setting("routing_strategy", body.routing_strategy)
         return get_settings()
 
     # ----- accounts -----
@@ -166,10 +248,16 @@ def create_app(db_path: str | None = None) -> FastAPI:
             raise HTTPException(422, "auth_type must be api_key|oauth|none")
         aid = new_id("acc")
         base = body.base_url or BY_ID[body.provider_id].base_url or None
-        db.execute("INSERT INTO accounts(id,provider_id,label,auth_type,base_url,secret_enc,priority,enabled,created_at)"
-                   " VALUES(?,?,?,?,?,?,?,?,?)",
+        try:
+            validate_base_url(base, body.provider_id)
+        except ValueError as e:
+            raise HTTPException(422, f"SSRF guard: {e}")
+        db.execute("INSERT INTO accounts(id,provider_id,label,auth_type,base_url,secret_enc,priority,enabled,"
+                   "cost_per_1k,capability_score,context_window,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                    (aid, body.provider_id, body.label, body.auth_type, base, encrypt(body.api_key),
-                    body.priority, int(body.enabled), now()))
+                    body.priority, int(body.enabled), body.cost_per_1k, body.capability_score,
+                    body.context_window, now()))
+        db.audit("account.connected", detail={"account_id": aid, "provider_id": body.provider_id})
         db.event("AccountConnected", account_id=aid, payload={"provider_id": body.provider_id})
         return pub_account(db.one("SELECT * FROM accounts WHERE id=?", (aid,)))
     @app.post("/api/accounts/{aid}/test")
@@ -177,15 +265,17 @@ def create_app(db_path: str | None = None) -> FastAPI:
         r = db.one("SELECT * FROM accounts WHERE id=?", (aid,))
         if not r: raise HTTPException(404, "account not found")
         result = await test_account(r)
-        db.execute("UPDATE accounts SET status=?, health=?, last_success_at=CASE WHEN ? THEN ? ELSE last_success_at END WHERE id=?",
+        latency = result.get("latency_ms")
+        db.execute("UPDATE accounts SET status=?, health=?, last_success_at=CASE WHEN ? THEN ? ELSE last_success_at END,"
+                   " avg_latency_ms=CASE WHEN ? IS NOT NULL THEN COALESCE((avg_latency_ms + ?)/2, ?) ELSE avg_latency_ms END WHERE id=?",
                    ("connected" if result["ok"] else "error", "healthy" if result["ok"] else "unhealthy",
-                    int(result["ok"]), now(), aid))
+                    int(result["ok"]), now(), latency, latency, latency, aid))
         return result
     @app.patch("/api/accounts/{aid}")
     def patch_account(aid: str, body: AccountPatch):
         r = db.one("SELECT * FROM accounts WHERE id=?", (aid,))
         if not r: raise HTTPException(404, "account not found")
-        for field in ("label", "priority"):
+        for field in ("label", "priority", "cost_per_1k", "capability_score", "context_window"):
             if getattr(body, field) is not None:
                 db.execute(f"UPDATE accounts SET {field}=? WHERE id=?", (getattr(body, field), aid))
         if body.enabled is not None:
@@ -225,9 +315,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
             if not db.one("SELECT id FROM tasks WHERE id=?", (dep,)):
                 raise HTTPException(422, f"depends_on task not found: {dep}")
         tid = new_id("tsk")
-        db.execute("INSERT INTO tasks(id,title,description,assigned_agent_id,context,priority,depends_on,created_at,updated_at)"
-                   " VALUES(?,?,?,?,?,?,?,?,?)", (tid, body.title, body.description, body.assigned_agent_id,
-                   body.context, body.priority, json.dumps(body.depends_on), now(), now()))
+        db.execute("INSERT INTO tasks(id,title,description,assigned_agent_id,context,priority,depends_on,project_id,created_at,updated_at)"
+                   " VALUES(?,?,?,?,?,?,?,?,?,?)", (tid, body.title, body.description, body.assigned_agent_id,
+                   body.context, body.priority, json.dumps(body.depends_on), body.project_id, now(), now()))
         db.event("TaskCreated", task_id=tid, agent_id=body.assigned_agent_id, payload={"title": body.title})
         return pub_task(db.one("SELECT * FROM tasks WHERE id=?", (tid,)))
     @app.post("/api/tasks/{tid}/delegate", status_code=201)
@@ -248,7 +338,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                  payload={"parent_task_id": tid, "depth": parent["depth"] + 1})
         return pub_task(db.one("SELECT * FROM tasks WHERE id=?", (child,)))
     @app.post("/api/tasks/{tid}/run")
-    async def run_task(tid: str):
+    async def run_task(tid: str, body: RunIn | None = None):
+        body = body or RunIn()
         task = db.one("SELECT * FROM tasks WHERE id=?", (tid,))
         if not task: raise HTTPException(404, "task not found")
         if task["status"] in ("paused", "cancelled"):
@@ -262,43 +353,125 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if agent is None:
             agent = db.one("SELECT * FROM agents WHERE slug='project-manager'") or db.one("SELECT * FROM agents LIMIT 1")
         events: list[dict] = []
-        candidates = [r for r in db.all("SELECT * FROM accounts WHERE enabled=1 ORDER BY priority, created_at")
+        candidates = [r for r in db.all("SELECT * FROM accounts WHERE enabled=1")
                       if BY_ID.get(r["provider_id"]) and BY_ID[r["provider_id"]].kind == "ai"]
-        if agent and agent.get("account_id"):
-            candidates.sort(key=lambda r: 0 if r["id"] == agent["account_id"] else 1)
+        candidates = sort_accounts(candidates, db.setting("routing_strategy", "priority"),
+                                   agent.get("account_id") if agent else None)
         if db.setting("auto_failover", "true") != "true":
             candidates = candidates[:1]
         if not candidates:
             ev = db.event("TaskFailed", task_id=tid, payload={"reason": "no enabled AI account connected"})
             db.execute("UPDATE tasks SET status='failed', updated_at=? WHERE id=?", (now(), tid))
             return {"status": "failed", "account_id": None, "output": "No enabled AI account connected.", "events": [ev]}
+        # --- agent tools (guarded workspace access) ---
+        root = workspace_root(body.root)
+        def tool_executor(name: str, args: dict) -> str:
+            if name == "read_file":
+                target = resolve_inside(root, str(args.get("path", "")))
+                if not target.is_file(): return f"error: file not found: {args.get('path')}"
+                return target.read_text(errors="replace")[:8000]
+            if name == "write_file":
+                path, content = str(args.get("path", "")), str(args.get("content", ""))
+                enforce_hooks("before_file_write", f"{path}\n{content}")
+                if body.tool_mode == "propose":
+                    change = _propose_change(path, content, root, agent["id"] if agent else None)
+                    return f"proposed file change {change['id']} for {path} (awaiting approval)"
+                target = resolve_inside(root, path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content)
+                db.event("FileModified", task_id=tid, agent_id=agent["id"] if agent else None,
+                         payload={"path": path, "via": "agent_tool"})
+                return f"wrote {len(content.encode())} bytes to {path}"
+            if name == "list_files":
+                base = resolve_inside(root, str(args.get("path") or "."))
+                if not base.is_dir(): return f"error: not a directory: {args.get('path')}"
+                names = []
+                for entry in sorted(base.rglob("*")):
+                    rel = entry.relative_to(Path(root).resolve())
+                    if any(part in (".git", "node_modules", "__pycache__") for part in rel.parts): continue
+                    names.append(str(rel) + ("/" if entry.is_dir() else ""))
+                    if len(names) >= 200: break
+                return "\n".join(names) or "(empty)"
+            if name == "search_code":
+                pattern = str(args.get("pattern", ""))
+                hits = []
+                for entry in sorted(Path(root).resolve().rglob("*")):
+                    if not entry.is_file() or entry.stat().st_size > 512_000: continue
+                    if any(part in (".git", "node_modules", "__pycache__") for part in entry.parts): continue
+                    try: text = entry.read_text(errors="strict")
+                    except Exception: continue
+                    for i, line in enumerate(text.splitlines(), 1):
+                        if pattern in line:
+                            hits.append(f"{entry.relative_to(Path(root).resolve())}:{i}: {line.strip()[:160]}")
+                            if len(hits) >= 50: return "\n".join(hits)
+                return "\n".join(hits) or "no matches"
+            if name == "run_command":
+                command = str(args.get("command", ""))
+                enforce_hooks("before_terminal", command)
+                reason = dangerous_reason(command)
+                if reason:
+                    approval = _make_approval("terminal_command", f"Agent command: {command}",
+                                              {"command": command, "reason": reason, "task_id": tid})
+                    return f"blocked: dangerous command requires approval (approval {approval['id']})"
+                proc = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, timeout=60)
+                db.event("CommandExecuted", task_id=tid, payload={"command": command,
+                         "returncode": proc.returncode, "via": "agent_tool"})
+                return f"exit={proc.returncode}\n{proc.stdout[-4000:]}{proc.stderr[-2000:]}"
+            return f"error: unknown tool {name}"
+        def on_tool(name: str, args: dict, result: str) -> None:
+            events.append(db.event("AgentToolCalled", task_id=tid, agent_id=agent["id"] if agent else None,
+                                   payload={"tool": name, "args": {k: str(v)[:200] for k, v in args.items()}}))
+            mid = new_id("msg")
+            db.execute("INSERT INTO messages(id,from_agent_id,to_agent_id,task_id,kind,body,created_at) VALUES(?,?,?,?,?,?,?)",
+                       (mid, agent["id"] if agent else None, None, tid, "tool_call",
+                        f"{name}({json.dumps(args)[:300]}) -> {result[:300]}", now()))
         db.execute("UPDATE tasks SET status='running', updated_at=? WHERE id=?", (now(), tid))
         events.append(db.event("AgentStarted", task_id=tid, agent_id=agent["id"] if agent else None))
+        events.append(db.event("TaskStarted", task_id=tid, agent_id=agent["id"] if agent else None))
         last_error = ""
         for i, account in enumerate(candidates):
             try:
-                output = await chat(account, agent or {}, task)
+                outcome = await run_agent_loop(account, agent or {}, task, tool_executor=tool_executor,
+                                               max_steps=max(1, min(body.max_steps, 25)), on_tool=on_tool)
             except ProviderError as e:
                 last_error = f"{e.kind}: {e.detail}"
-                status = "rate_limited" if e.kind == "rate_limit" else "error"
+                status = "rate_limited" if e.kind in ("rate_limit", "quota") else "error"
                 db.execute("UPDATE accounts SET status=?, health='unhealthy' WHERE id=?", (status, account["id"]))
-                events.append(db.event("AccountRateLimited" if e.kind == "rate_limit" else "AccountUnavailable",
+                db.execute("INSERT INTO usage_records(id,account_id,agent_id,task_id,provider_id,status,created_at)"
+                           " VALUES(?,?,?,?,?,?,?)", (new_id("use"), account["id"],
+                           agent["id"] if agent else None, tid, account["provider_id"], e.kind, now()))
+                events.append(db.event("AccountRateLimited" if e.kind in ("rate_limit", "quota") else "AccountUnavailable",
                                        task_id=tid, account_id=account["id"],
                                        payload={"kind": e.kind, "detail": e.detail}))
-                if e.kind in ("rate_limit", "auth", "outage") and i + 1 < len(candidates):
+                if e.kind in FAILOVER_KINDS and i + 1 < len(candidates):
                     events.append(db.event("ModelFallbackStarted", task_id=tid, account_id=candidates[i + 1]["id"],
                                            payload={"from_account_id": account["id"], "reason": e.kind,
                                                     "context_preserved_chars": len(task.get("context") or "")}))
                     continue
                 break
-            db.execute("UPDATE accounts SET status='connected', health='healthy', last_success_at=? WHERE id=?", (now(), account["id"]))
+            output = outcome["output"]
+            usage = outcome.get("usage") or {}
+            latency = outcome.get("latency_ms")
+            db.execute("UPDATE accounts SET status='connected', health='healthy', last_success_at=?,"
+                       " avg_latency_ms=CASE WHEN ? IS NOT NULL THEN COALESCE((avg_latency_ms + ?)/2, ?) ELSE avg_latency_ms END"
+                       " WHERE id=?", (now(), latency, latency, latency, account["id"]))
+            db.execute("INSERT INTO usage_records(id,account_id,agent_id,task_id,provider_id,model,prompt_tokens,"
+                       "completion_tokens,total_tokens,latency_ms,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (new_id("use"), account["id"], agent["id"] if agent else None, tid, account["provider_id"],
+                        (agent or {}).get("model"), usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                        (usage.get("prompt_tokens") or 0) + (usage.get("completion_tokens") or 0) or None,
+                        latency, "ok", now()))
             db.execute("UPDATE tasks SET status='completed', output=?, account_id=?, updated_at=? WHERE id=?",
                        (output, account["id"], now(), tid))
             if i > 0:
                 events.append(db.event("ModelFallbackCompleted", task_id=tid, account_id=account["id"]))
             events.append(db.event("TaskCompleted", task_id=tid, agent_id=agent["id"] if agent else None,
-                                   account_id=account["id"]))
-            return {"status": "completed", "account_id": account["id"], "output": output, "events": events}
+                                   account_id=account["id"],
+                                   payload={"steps": outcome.get("steps"),
+                                            "tool_calls": [c["name"] for c in outcome.get("tool_calls_made", [])]}))
+            db.audit("task.completed", detail={"task_id": tid, "account_id": account["id"]})
+            return {"status": "completed", "account_id": account["id"], "output": output, "events": events,
+                    "tool_calls": outcome.get("tool_calls_made", []), "usage": usage}
         db.execute("UPDATE tasks SET status='failed', output=?, updated_at=? WHERE id=?", (last_error, now(), tid))
         events.append(db.event("TaskFailed", task_id=tid, payload={"error": last_error}))
         return {"status": "failed", "account_id": None, "output": last_error, "events": events}
@@ -509,9 +682,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
         enforce_hooks("before_terminal", body.command)
         reason = dangerous_reason(body.command)
         if reason and not body.approved:
-            db.event("ApprovalRequested", payload={"command": body.command, "reason": reason})
+            approval = _make_approval("terminal_command", f"Terminal command: {body.command}",
+                                      {"command": body.command, "reason": reason})
             raise HTTPException(403, {"error": "dangerous command requires explicit approval",
-                                      "reason": reason, "requires_approval": True})
+                                      "reason": reason, "requires_approval": True,
+                                      "approval_id": approval["id"]})
         cwd = body.cwd or workspace_root()
         if not Path(cwd).is_dir(): raise HTTPException(404, f"cwd not found: {cwd}")
         try:
@@ -761,8 +936,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @app.post("/api/git/commit")
     def git_commit(body: GitCommitIn):
         if not body.approved:
-            db.event("ApprovalRequested", payload={"action": "git_commit", "message": body.message})
-            raise HTTPException(403, {"error": "git commit requires explicit approval", "requires_approval": True})
+            approval = _make_approval("git_commit", f"Git commit: {body.message}",
+                                      {"message": body.message, "root": body.root})
+            raise HTTPException(403, {"error": "git commit requires explicit approval",
+                                      "requires_approval": True, "approval_id": approval["id"]})
         root_p = _git_root(body.root)
         git_run(root_p, "add", "-A")
         code, out, err = git_run(root_p, "commit", "-m", body.message)
@@ -814,6 +991,231 @@ def create_app(db_path: str | None = None) -> FastAPI:
         db.event("AccountConnected", account_id=aid, payload={"provider_id": provider_id, "via": "oauth_pkce"})
         account = pub_account(db.one("SELECT * FROM accounts WHERE id=?", (aid,)))
         return {**account, "token_type": data.get("token_type"), "scope": data.get("scope")}
+
+    # ----- auth (app login; separate from AI provider authentication) -----
+    def _pub_user(r: dict) -> dict:
+        return {"id": r["id"], "email": r["email"], "name": r["name"], "created_at": r["created_at"]}
+    def _start_session(user: dict) -> dict:
+        token = secrets.token_urlsafe(32)
+        db.execute("INSERT INTO sessions(id,user_id,token_hash,created_at) VALUES(?,?,?,?)",
+                   (new_id("ses"), user["id"], hashlib.sha256(token.encode()).hexdigest(), now()))
+        return {"token": token, "user": _pub_user(user)}
+    @app.post("/api/auth/register", status_code=201)
+    def auth_register(body: AuthIn):
+        email = body.email.strip().lower()
+        if "@" not in email or len(body.password) < 8:
+            raise HTTPException(422, "valid email and a password of at least 8 characters are required")
+        if db.one("SELECT id FROM users WHERE email=?", (email,)):
+            raise HTTPException(409, "an account with this email already exists")
+        uid = new_id("usr")
+        db.execute("INSERT INTO users(id,email,name,password_hash,created_at) VALUES(?,?,?,?,?)",
+                   (uid, email, body.name, _hash_password(body.password), now()))
+        db.audit("auth.register", actor=uid, detail={"email": email})
+        return _start_session(db.one("SELECT * FROM users WHERE id=?", (uid,)))
+    @app.post("/api/auth/login")
+    def auth_login(body: AuthIn):
+        user = db.one("SELECT * FROM users WHERE email=?", (body.email.strip().lower(),))
+        if not user or not _check_password(body.password, user["password_hash"]):
+            raise HTTPException(401, "invalid email or password")
+        db.audit("auth.login", actor=user["id"])
+        return _start_session(user)
+    @app.get("/api/auth/me")
+    def auth_me(request: Request):
+        user = _session_user(request)
+        if not user:
+            raise HTTPException(401, "authentication required")
+        return _pub_user(user)
+    @app.post("/api/auth/logout")
+    def auth_logout(request: Request):
+        token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if token:
+            db.execute("DELETE FROM sessions WHERE token_hash=?",
+                       (hashlib.sha256(token.encode()).hexdigest(),))
+        return {"logged_out": True}
+
+    # ----- workspaces / projects -----
+    @app.get("/api/workspaces")
+    def list_workspaces(): return db.all("SELECT * FROM workspaces ORDER BY created_at")
+    @app.post("/api/workspaces", status_code=201)
+    def create_workspace(body: WorkspaceIn):
+        wid = new_id("wsp")
+        db.execute("INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)", (wid, body.name, now()))
+        return db.one("SELECT * FROM workspaces WHERE id=?", (wid,))
+    @app.delete("/api/workspaces/{wid}")
+    def delete_workspace(wid: str):
+        if not db.one("SELECT id FROM workspaces WHERE id=?", (wid,)): raise HTTPException(404, "workspace not found")
+        db.execute("DELETE FROM workspaces WHERE id=?", (wid,)); return {"deleted": wid}
+    @app.get("/api/projects")
+    def list_projects(workspace_id: str | None = None):
+        rows = db.all("SELECT * FROM projects ORDER BY created_at DESC")
+        return [r for r in rows if not workspace_id or r["workspace_id"] == workspace_id]
+    @app.post("/api/projects", status_code=201)
+    def create_project(body: ProjectIn):
+        if body.workspace_id and not db.one("SELECT id FROM workspaces WHERE id=?", (body.workspace_id,)):
+            raise HTTPException(404, "workspace not found")
+        pid = new_id("prj")
+        db.execute("INSERT INTO projects(id,workspace_id,name,path,repo_url,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                   (pid, body.workspace_id, body.name, body.path, body.repo_url, now(), now()))
+        db.event("ProjectCreated", project_id=pid, payload={"name": body.name})
+        return db.one("SELECT * FROM projects WHERE id=?", (pid,))
+    @app.get("/api/projects/{pid}")
+    def get_project(pid: str):
+        row = db.one("SELECT * FROM projects WHERE id=?", (pid,))
+        if not row: raise HTTPException(404, "project not found")
+        return row
+    @app.patch("/api/projects/{pid}")
+    def patch_project(pid: str, body: ProjectPatch):
+        if not db.one("SELECT id FROM projects WHERE id=?", (pid,)): raise HTTPException(404, "project not found")
+        for field in ("name", "path", "repo_url"):
+            if getattr(body, field) is not None:
+                db.execute(f"UPDATE projects SET {field}=?, updated_at=? WHERE id=?", (getattr(body, field), now(), pid))
+        return db.one("SELECT * FROM projects WHERE id=?", (pid,))
+    @app.delete("/api/projects/{pid}")
+    def delete_project(pid: str):
+        if not db.one("SELECT id FROM projects WHERE id=?", (pid,)): raise HTTPException(404, "project not found")
+        db.execute("DELETE FROM projects WHERE id=?", (pid,)); return {"deleted": pid}
+    @app.post("/api/projects/{pid}/clone")
+    def clone_project(pid: str):
+        project = db.one("SELECT * FROM projects WHERE id=?", (pid,))
+        if not project: raise HTTPException(404, "project not found")
+        if not project.get("repo_url"):
+            raise HTTPException(422, "project has no repo_url to clone")
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", project["name"]).strip("-") or pid
+        dest = resolve_inside(workspace_root(), f"projects/{slug}")
+        if dest.exists() and any(dest.iterdir()):
+            raise HTTPException(409, f"destination already exists: {dest}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run(["git", "clone", "--depth", "1", project["repo_url"], str(dest)],
+                              capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0:
+            raise HTTPException(502, f"git clone failed: {(proc.stderr or proc.stdout)[:400]}")
+        db.execute("UPDATE projects SET path=?, updated_at=? WHERE id=?", (str(dest), now(), pid))
+        db.event("ProjectCloned", project_id=pid, payload={"path": str(dest)})
+        return db.one("SELECT * FROM projects WHERE id=?", (pid,))
+
+    # ----- approvals -----
+    def _pub_approval(r: dict) -> dict:
+        return {**r, "detail": json.loads(r.get("detail") or "{}")}
+    @app.get("/api/approvals")
+    def list_approvals(status: str | None = None):
+        rows = db.all("SELECT * FROM approvals ORDER BY created_at DESC LIMIT 200")
+        return [_pub_approval(r) for r in rows if not status or r["status"] == status]
+    @app.post("/api/approvals", status_code=201)
+    def create_approval(body: ApprovalIn):
+        return _pub_approval(_make_approval(body.kind, body.title, body.detail))
+    def _decide_approval(aid: str, decision: str):
+        row = db.one("SELECT * FROM approvals WHERE id=?", (aid,))
+        if not row: raise HTTPException(404, "approval not found")
+        if row["status"] != "pending":
+            raise HTTPException(409, f"approval already {row['status']}")
+        db.execute("UPDATE approvals SET status=?, decided_at=? WHERE id=?", (decision, now(), aid))
+        db.event("ApprovalGranted" if decision == "approved" else "ApprovalRejected",
+                 payload={"approval_id": aid, "kind": row["kind"]})
+        db.audit(f"approval.{decision}", detail={"approval_id": aid, "kind": row["kind"]})
+        return _pub_approval(db.one("SELECT * FROM approvals WHERE id=?", (aid,)))
+    @app.post("/api/approvals/{aid}/approve")
+    def approve_approval(aid: str): return _decide_approval(aid, "approved")
+    @app.post("/api/approvals/{aid}/reject")
+    def reject_approval(aid: str): return _decide_approval(aid, "rejected")
+
+    # ----- file changes: propose / apply / reject / revert -----
+    def _propose_change(path: str, content: str, root: str | None, agent_id: str | None) -> dict:
+        enforce_hooks("before_file_write", f"{path}\n{content}")
+        try:
+            target = resolve_inside(workspace_root(root), path)
+        except PathTraversalError as e:
+            raise HTTPException(403, str(e))
+        old = target.read_text(errors="replace") if target.is_file() else None
+        diff = "".join(difflib.unified_diff((old or "").splitlines(keepends=True),
+                                            content.splitlines(keepends=True),
+                                            fromfile=f"a/{path}", tofile=f"b/{path}"))
+        cid = new_id("chg")
+        db.execute("INSERT INTO file_changes(id,path,root,old_content,new_content,diff,status,agent_id,created_at,updated_at)"
+                   " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (cid, path, root, old, content, diff, "proposed", agent_id, now(), now()))
+        db.event("FileChangeProposed", agent_id=agent_id, payload={"change_id": cid, "path": path})
+        return db.one("SELECT * FROM file_changes WHERE id=?", (cid,))
+    @app.post("/api/workspace/propose", status_code=201)
+    def propose_file_change(body: ProposeIn):
+        return _propose_change(body.path, body.content, body.root, body.agent_id)
+    @app.get("/api/file-changes")
+    def list_file_changes(status: str | None = None):
+        rows = db.all("SELECT * FROM file_changes ORDER BY created_at DESC LIMIT 200")
+        return [r for r in rows if not status or r["status"] == status]
+    @app.post("/api/file-changes/{cid}/apply")
+    def apply_file_change(cid: str, body: ApplyIn | None = None):
+        body = body or ApplyIn()
+        change = db.one("SELECT * FROM file_changes WHERE id=?", (cid,))
+        if not change: raise HTTPException(404, "file change not found")
+        if change["status"] != "proposed":
+            raise HTTPException(409, f"file change is {change['status']}, not proposed")
+        if not body.approved:
+            approval = _make_approval("file_change", f"Apply change to {change['path']}",
+                                      {"change_id": cid, "path": change["path"]})
+            return JSONResponse({"status": "pending_approval", "approval_id": approval["id"],
+                                 "change_id": cid}, status_code=202)
+        try:
+            target = resolve_inside(workspace_root(change.get("root")), change["path"])
+        except PathTraversalError as e:
+            raise HTTPException(403, str(e))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(change["new_content"])
+        db.execute("UPDATE file_changes SET status='applied', updated_at=? WHERE id=?", (now(), cid))
+        db.event("FileModified", agent_id=change.get("agent_id"),
+                 payload={"path": change["path"], "change_id": cid, "via": "file_change_apply"})
+        db.audit("file_change.applied", detail={"change_id": cid, "path": change["path"]})
+        return db.one("SELECT * FROM file_changes WHERE id=?", (cid,))
+    @app.post("/api/file-changes/{cid}/reject")
+    def reject_file_change(cid: str):
+        change = db.one("SELECT * FROM file_changes WHERE id=?", (cid,))
+        if not change: raise HTTPException(404, "file change not found")
+        if change["status"] != "proposed":
+            raise HTTPException(409, f"file change is {change['status']}, not proposed")
+        db.execute("UPDATE file_changes SET status='rejected', updated_at=? WHERE id=?", (now(), cid))
+        return db.one("SELECT * FROM file_changes WHERE id=?", (cid,))
+    @app.post("/api/file-changes/{cid}/revert")
+    def revert_file_change(cid: str):
+        change = db.one("SELECT * FROM file_changes WHERE id=?", (cid,))
+        if not change: raise HTTPException(404, "file change not found")
+        if change["status"] != "applied":
+            raise HTTPException(409, f"only applied changes can be reverted (status: {change['status']})")
+        try:
+            target = resolve_inside(workspace_root(change.get("root")), change["path"])
+        except PathTraversalError as e:
+            raise HTTPException(403, str(e))
+        if change.get("old_content") is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(change["old_content"])
+        db.execute("UPDATE file_changes SET status='reverted', updated_at=? WHERE id=?", (now(), cid))
+        db.event("FileChangeReverted", payload={"change_id": cid, "path": change["path"]})
+        return db.one("SELECT * FROM file_changes WHERE id=?", (cid,))
+
+    # ----- usage + audit -----
+    @app.get("/api/usage")
+    def list_usage(limit: int = 100):
+        rows = db.all("SELECT * FROM usage_records ORDER BY created_at DESC LIMIT ?", (min(limit, 500),))
+        totals = db.one("SELECT COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,"
+                        " COALESCE(SUM(completion_tokens),0) AS completion_tokens,"
+                        " COALESCE(SUM(total_tokens),0) AS total_tokens, COUNT(*) AS runs FROM usage_records")
+        return {"records": rows, "totals": totals}
+    @app.get("/api/audit-logs")
+    def list_audit_logs(limit: int = 100):
+        return [{**r, "detail": json.loads(r.get("detail") or "{}")}
+                for r in db.all("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?", (min(limit, 500),))]
+
+    # Optional routers from parallel workstreams (integrations / execution ops).
+    try:
+        from .integrations_ops import router as _integrations_router
+        app.include_router(_integrations_router)
+    except Exception:
+        pass
+    try:
+        from .execution_ops import router as _execution_router
+        app.include_router(_execution_router)
+    except Exception:
+        pass
 
     return app
 
