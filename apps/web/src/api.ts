@@ -1,0 +1,143 @@
+const API_BASE_KEY = 'easydev-api-base';
+const DEFAULT_API_BASE = 'http://localhost:8000';
+
+function normalizeBase(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+/** Backend base URL: Settings override (localStorage) > build-time env > localhost. */
+export function getApiBase(): string {
+  try {
+    const saved = localStorage.getItem(API_BASE_KEY);
+    if (saved && saved.trim()) return normalizeBase(saved);
+  } catch { /* localStorage unavailable */ }
+  const env = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  if (env && env.trim()) return normalizeBase(env);
+  return DEFAULT_API_BASE;
+}
+
+/** Persist a backend base URL override; pass '' to clear it. */
+export function setApiBase(url: string): void {
+  try {
+    if (url.trim()) localStorage.setItem(API_BASE_KEY, normalizeBase(url));
+    else localStorage.removeItem(API_BASE_KEY);
+  } catch { /* localStorage unavailable */ }
+}
+
+/** @deprecated Prefer getApiBase() so Settings changes take effect without reload. */
+export const API_BASE = getApiBase();
+
+export interface Provider { id: string; name: string; kind: 'ai' | 'service'; auth_types: string[]; base_url?: string; models_hint?: string[] }
+export interface Account { id: string; provider_id: string; label: string; auth_type?: string; base_url?: string; priority?: number; enabled?: boolean; status?: string; health?: string; last_success_at?: string; [k: string]: unknown }
+export interface Agent { id: string; name: string; role?: string; account_id?: string | null; model?: string | null; instructions?: string; enabled?: boolean; status?: string; [k: string]: unknown }
+export interface Task { id: string; title: string; description?: string; status?: string; agent_id?: string | null; assigned_agent_id?: string | null; priority?: string; output?: string; [k: string]: unknown }
+export interface Message { id: string; from_agent_id?: string; to_agent_id?: string; task_id?: string; body: string; kind?: string; created_at?: string }
+export interface EventItem { id: string; type?: string; event_type?: string; message?: string; payload?: unknown; created_at?: string; [k: string]: unknown }
+export interface Integration { id: string; kind: string; label: string; base_url?: string; status?: string; external_account_id?: string; [k: string]: unknown }
+export interface Skill { id: string; name: string; description?: string; content?: string; enabled?: boolean; catalog_id?: string; [k: string]: unknown }
+export interface SkillCatalogEntry { id: string; catalog_id?: string; name: string; description?: string; [k: string]: unknown }
+export interface HookPreset { preset_id: string; name: string; event: string; action: string; pattern?: string | null; description: string; installed: boolean }
+export interface Hook { id: string; event: string; action: string; pattern?: string; enabled?: boolean; [k: string]: unknown }
+export interface MemoryItem { id: string; scope: string; title: string; content: string; project_id?: string; agent_id?: string; tags?: string[]; created_at?: string; [k: string]: unknown }
+export interface Analytics { tasks_by_status?: Record<string, number>; events_by_type?: Record<string, number>; accounts_by_provider?: Record<string, number>; agents?: number; failovers?: number; messages?: number; [k: string]: unknown }
+export interface Workflow { id: string; name: string; steps?: { agent_role?: string; title?: string }[]; [k: string]: unknown }
+export interface McpTool { name: string; description?: string; inputSchema?: unknown; [k: string]: unknown }
+export interface McpServer { id: string; name: string; command?: string; args?: string[] | string; enabled?: boolean; [k: string]: unknown }
+export interface SshServer { id: string; label: string; host: string; port?: number; username?: string; allowed_paths?: string[]; [k: string]: unknown }
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${getApiBase()}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+  });
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try { const j = (await res.json()) as { detail?: string }; if (j.detail) detail = j.detail; } catch { /* keep */ }
+    throw new Error(detail);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+const post = <T,>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+const del = <T,>(path: string) => request<T>(path, { method: 'DELETE' });
+const patch = <T,>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+
+export const api = {
+  health: () => request<{ status: string; version: string }>('/health'),
+  providers: () => request<Provider[]>('/api/providers'),
+  accounts: () => request<Account[]>('/api/accounts'),
+  createAccount: (b: Record<string, unknown>) => post<Account>('/api/accounts', b),
+  testAccount: (id: string) => post<{ ok: boolean; detail: string; models: string[] }>(`/api/accounts/${id}/test`, {}),
+  patchAccount: (id: string, b: Record<string, unknown>) => patch<Account>(`/api/accounts/${id}`, b),
+  deleteAccount: (id: string) => request<void>(`/api/accounts/${id}`, { method: 'DELETE' }),
+  agents: () => request<Agent[]>('/api/agents'),
+  createAgent: (b: Record<string, unknown>) => post<Agent>('/api/agents', b),
+  patchAgent: (id: string, b: Record<string, unknown>) => patch<Agent>(`/api/agents/${id}`, b),
+  tasks: () => request<Task[]>('/api/tasks'),
+  createTask: (b: Record<string, unknown>) => post<Task>('/api/tasks', b),
+  runTask: (id: string) => post<{ status: string; account_id?: string; output?: string; events?: EventItem[] }>(`/api/tasks/${id}/run`, {}),
+  delegateTask: (id: string, to_agent_id: string, note: string) => post<Task>(`/api/tasks/${id}/delegate`, { to_agent_id, note }),
+  messages: () => request<Message[]>('/api/messages'),
+  createMessage: (b: Record<string, unknown>) => post<Message>('/api/messages', b),
+  events: (limit = 100) => request<EventItem[]>(`/api/events?limit=${limit}`),
+  integrations: () => request<Integration[]>('/api/integrations'),
+  createIntegration: (b: Record<string, unknown>) => post<Integration>('/api/integrations', b),
+  testIntegration: (id: string) => post<{ ok: boolean; detail: string }>(`/api/integrations/${id}/test`, {}),
+  skills: () => request<Skill[]>('/api/skills'),
+  createSkill: (b: Record<string, unknown>) => post<Skill>('/api/skills', b),
+  assignSkill: (id: string, agent_id: string) => post<unknown>(`/api/skills/${id}/assign`, { agent_id }),
+  mcpServers: () => request<McpServer[]>('/api/mcp-servers'),
+  createMcp: (b: Record<string, unknown>) => post<McpServer>('/api/mcp-servers', b),
+  sshServers: () => request<SshServer[]>('/api/ssh-servers'),
+  createSsh: (b: Record<string, unknown>) => post<SshServer>('/api/ssh-servers', b),
+  workspaceTree: (root = '.') => request<unknown>(`/api/workspace/tree?root=${encodeURIComponent(root)}`),
+  readFile: (path: string) => post<{ path: string; content: string }>('/api/workspace/file', { path }),
+  writeFile: (path: string, content: string) => post<unknown>('/api/workspace/file', { path, content }),
+  terminalRun: (command: string, approved: boolean) =>
+    post<{ ok?: boolean; stdout?: string; stderr?: string; exit_code?: number; detail?: string }>('/api/terminal/run', { command, approved }),
+  // Phases 5-9
+  skillCatalog: () => request<SkillCatalogEntry[]>('/api/skills/catalog'),
+  installSkill: (b: Record<string, unknown>) => post<Skill>('/api/skills/install', b),
+  patchSkill: (id: string, b: Record<string, unknown>) => patch<Skill>(`/api/skills/${id}`, b),
+  deleteSkill: (id: string) => del<void>(`/api/skills/${id}`),
+  mcpTools: (id: string) => post<{ tools?: McpTool[] } | McpTool[]>(`/api/mcp-servers/${id}/tools`, {}),
+  mcpCall: (id: string, tool: string, args: Record<string, unknown>) =>
+    post<unknown>(`/api/mcp-servers/${id}/call`, { tool, arguments: args }),
+  hooks: () => request<Hook[]>('/api/hooks'),
+  createHook: (b: Record<string, unknown>) => post<Hook>('/api/hooks', b),
+  deleteHook: (id: string) => del<void>(`/api/hooks/${id}`),
+  hookPresets: () => request<HookPreset[]>('/api/hooks/presets'),
+  installHookPreset: (preset_id: string) => post<Hook>('/api/hooks/install-preset', { preset_id }),
+  sshExec: (id: string, command: string, approved: boolean) =>
+    post<{ ok?: boolean; stdout?: string; stderr?: string; exit_code?: number; detail?: string }>(`/api/ssh-servers/${id}/exec`, { command, approved }),
+  memory: () => request<MemoryItem[]>('/api/memory'),
+  searchMemory: (q: string, scope?: string) =>
+    request<MemoryItem[]>(`/api/memory/search?q=${encodeURIComponent(q)}${scope ? `&scope=${encodeURIComponent(scope)}` : ''}`),
+  createMemory: (b: Record<string, unknown>) => post<MemoryItem>('/api/memory', b),
+  deleteMemory: (id: string) => del<void>(`/api/memory/${id}`),
+  analytics: () => request<Analytics>('/api/analytics'),
+  workflows: () => request<Workflow[]>('/api/workflows'),
+  createWorkflow: (b: Record<string, unknown>) => post<Workflow>('/api/workflows', b),
+  runWorkflow: (id: string, goal: string) => post<unknown>(`/api/workflows/${id}/run`, { goal }),
+  gitStatus: (root = '.') => request<unknown>(`/api/git/status?root=${encodeURIComponent(root)}`),
+  gitLog: (root = '.', limit = 20) => request<unknown>(`/api/git/log?root=${encodeURIComponent(root)}&limit=${limit}`),
+  gitDiff: (root = '.') => request<unknown>(`/api/git/diff?root=${encodeURIComponent(root)}`),
+  gitCommit: (root: string, message: string, approved: boolean) =>
+    post<unknown>('/api/git/commit', { root, message, approved }),
+  pauseTask: (id: string) => post<Task>(`/api/tasks/${id}/pause`, {}),
+  resumeTask: (id: string) => post<Task>(`/api/tasks/${id}/resume`, {}),
+  cancelTask: (id: string) => post<Task>(`/api/tasks/${id}/cancel`, {}),
+  oauthStart: (provider: string, clientId: string, redirectUri: string) =>
+    request<{ provider: string; authorize_url: string; code_verifier: string; state: string }>(
+      `/api/oauth/${provider}/start?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}`),
+  retryTask: (id: string) => post<Task>(`/api/tasks/${id}/retry`, {}),
+};
+
+export function connectEvents(onEvent: (e: EventItem) => void): WebSocket | null {
+  try {
+    const wsBase = getApiBase().replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+    const ws = new WebSocket(`${wsBase}/ws/events`);
+    ws.onmessage = (ev) => { try { onEvent(JSON.parse(String(ev.data)) as EventItem); } catch { /* ignore */ } };
+    return ws;
+  } catch { return null; }
+}
