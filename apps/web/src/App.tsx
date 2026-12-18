@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import {
-  api, asList, connectEvents, extractToken, getApiBase, getSessionToken, setApiBase, setSessionToken,
+  api, asList, connectEvents, extractToken, getApiBase, getSessionToken, setApiBase, setSessionToken, streamSessionMessage,
   type Account, type Agent, type Approval, type AuditLog, type EventItem, type FileChange,
   type Integration, type McpServer, type Message, type Project, type Provider, type Skill,
   type SshServer, type Task, type UsageRecord, type User, type Workspace,
-  type Analytics, type Hook, type HookPreset, type McpTool, type MemoryItem, type SkillCatalogEntry, type Workflow,
+  type Analytics, type Hook, type HookPreset, type McpTool, type MemoryItem, type SkillCatalogEntry, type Workflow, type CodingSession, type SessionMessage, type ToolCall,
 } from './api';
 import { dict, isRtl, type Lang } from './i18n';
 
-type View = 'home' | 'connect' | 'more' | 'auth' | 'projects' | 'approvals' | 'workspace' | 'agents' | 'accounts' | 'integrations' | 'skills' | 'mcp' | 'servers' | 'tasks' | 'settings' | 'memory' | 'analytics' | 'workflows' | 'git';
+type View = 'code' | 'home' | 'connect' | 'more' | 'auth' | 'projects' | 'approvals' | 'workspace' | 'agents' | 'accounts' | 'integrations' | 'skills' | 'mcp' | 'servers' | 'tasks' | 'settings' | 'memory' | 'analytics' | 'workflows' | 'git';
 type CenterTab = 'board' | 'conversation' | 'editor';
 const TASK_COLUMNS = ['pending', 'running', 'blocked', 'completed', 'failed'] as const;
 
@@ -17,7 +17,7 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('easydev-lang') as Lang) || 'en');
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (localStorage.getItem('easydev-theme') as 'dark' | 'light') || 'light');
   const t = dict[lang];
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<View>('code');
   const [tab, setTab] = useState<CenterTab>('board');
   const [online, setOnline] = useState<boolean | null>(null);
   const [version, setVersion] = useState('');
@@ -127,7 +127,7 @@ export default function App() {
   const providerName = (id?: string) => providers.find((p) => p.id === id)?.name ?? id ?? '—';
 
   const nav: { id: View; label: string; count?: number }[] = [
-    { id: 'home', label: t.home }, { id: 'connect', label: t.connect, count: accounts.length + integrations.length },
+    { id: 'code', label: t.code }, { id: 'home', label: t.home }, { id: 'connect', label: t.connect, count: accounts.length + integrations.length },
     { id: 'projects', label: t.projects, count: projects.length },
     { id: 'approvals', label: t.approvals, count: approvals.filter((x) => (x.status ?? 'pending') === 'pending').length },
     { id: 'workspace', label: t.workspace }, { id: 'tasks', label: t.tasks, count: tasks.length },
@@ -206,6 +206,9 @@ export default function App() {
           )}
           <div className="view">
             {notice && <div className={`notice ${notice.err ? 'err' : ''}`}>{notice.text}</div>}
+            {view === 'code' && (
+              <CodeView t={t} accounts={accounts} agents={agents} projects={projects} events={events} act={act} go={setView} />
+            )}
             {view === 'home' && (
               <HomeView t={t} online={online} accounts={accounts} agents={agents} tasks={tasks}
                 integrations={integrations} go={setView} />
@@ -216,7 +219,7 @@ export default function App() {
             )}
             {view === 'more' && (
               <div><h2>{t.more}</h2><p className="sub">EASY DEV</p>
-                <div className="grid">{nav.filter((n) => !['home','connect','more'].includes(n.id)).map((n) => (
+                <div className="grid">{nav.filter((n) => !['code','connect','more'].includes(n.id)).map((n) => (
                   <button key={n.id} className="card" style={{ textAlign: 'start' }} onClick={() => setView(n.id)}>
                     <h3>{n.label}{n.count !== undefined ? ` · ${n.count}` : ''}</h3></button>
                 ))}</div></div>
@@ -321,7 +324,7 @@ export default function App() {
       <Terminal t={t} height={bottomH} open={showBottom} toggle={() => setShowBottom((v) => !v)} />
 
       <nav className="bottomnav" aria-label="Primary">
-        {([['home', t.home], ['agents', t.agents], ['tasks', t.tasks], ['connect', t.connect], ['more', t.more]] as [View, string][]).map(([id, label]) => (
+        {([['code', t.code], ['agents', t.agents], ['tasks', t.tasks], ['connect', t.connect], ['more', t.more]] as [View, string][]).map(([id, label]) => (
           <button key={id} className={view === id ? 'active' : ''} aria-current={view === id ? 'page' : undefined}
             onClick={() => setView(id)}>{label}</button>
         ))}
@@ -1451,6 +1454,384 @@ function ConnectWizard({ t, agents, act }: { t: T; agents: Agent[]; act: Act }) 
             return `${t.assign}: ${account!.label}${model ? ` · ${model}` : ''}`;
           })}>{t.finish}</button></div>
       </>)}
+    </div>
+  );
+}
+
+/* ---------------- Coding workspace (CONTRACT4) ---------------- */
+
+function parseToolCalls(m: SessionMessage): ToolCall[] {
+  const raw = m.tool_calls;
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try { const v = JSON.parse(raw) as unknown; return Array.isArray(v) ? (v as ToolCall[]) : []; } catch { return []; }
+  }
+  return [];
+}
+function argsSummary(tc: ToolCall): string {
+  const a = tc.args ?? tc.arguments;
+  if (a == null) return '';
+  const s = typeof a === 'string' ? a : JSON.stringify(a);
+  return s.length > 140 ? `${s.slice(0, 140)}…` : s;
+}
+function resultText(tc: ToolCall): string {
+  if (tc.result_summary) return tc.result_summary;
+  if (tc.result == null) return '';
+  return typeof tc.result === 'string' ? tc.result : JSON.stringify(tc.result, null, 2);
+}
+
+function DiffView({ diff }: { diff: string }) {
+  return (
+    <pre className="diffview" dir="ltr">
+      {diff.split('\n').map((line, i) => (
+        <span key={i} className={
+          line.startsWith('+') && !line.startsWith('+++') ? 'diff-add'
+          : line.startsWith('-') && !line.startsWith('---') ? 'diff-del'
+          : line.startsWith('@@') ? 'diff-hunk' : undefined}>{line}{'\n'}</span>
+      ))}
+    </pre>
+  );
+}
+
+function ToolCard({ t, tc }: { t: T; tc: ToolCall }) {
+  const res = resultText(tc);
+  return (
+    <details className="toolcard">
+      <summary>
+        <span className="badge">{t.toolCall}</span>{' '}
+        <code dir="ltr">{tc.name}</code>{' '}
+        <span className="toolargs" dir="ltr">{argsSummary(tc)}</span>
+      </summary>
+      {res && <pre className="toolresult" dir="ltr">{res}</pre>}
+    </details>
+  );
+}
+
+function CodeView({ t, accounts, agents, projects, events, act, go }: {
+  t: T; accounts: Account[]; agents: Agent[]; projects: Project[]; events: EventItem[];
+  act: Act; go: (v: View) => void;
+}) {
+  const [sessions, setSessions] = useState<CodingSession[]>([]);
+  const [activeId, setActiveId] = useState('');
+  const [msgs, setMsgs] = useState<SessionMessage[]>([]);
+  const [search, setSearch] = useState('');
+  const [title, setTitle] = useState('');
+  const [root, setRoot] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [agentId, setAgentId] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [model, setModel] = useState('');
+  const [perm, setPerm] = useState<'ask' | 'auto'>('ask');
+  const [plan, setPlan] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [liveText, setLiveText] = useState('');
+  const [liveTools, setLiveTools] = useState<ToolCall[]>([]);
+  const [liveDiff, setLiveDiff] = useState('');
+  const [liveFiles, setLiveFiles] = useState<string[]>([]);
+  const [failover, setFailover] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [tree, setTree] = useState<string[]>([]);
+  const [treeQ, setTreeQ] = useState('');
+  const [gitInfo, setGitInfo] = useState('');
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const active = sessions.find((s) => s.id === activeId);
+  const loadSessions = useCallback(async (q = '') => {
+    try {
+      const list = asList<CodingSession>(await api.sessions(q));
+      setSessions(list);
+      return list;
+    } catch { return []; }
+  }, []);
+  const loadMsgs = useCallback(async (id: string) => {
+    if (!id) { setMsgs([]); return; }
+    try { setMsgs(asList<SessionMessage>(await api.sessionMessages(id))); }
+    catch { setMsgs([]); }
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const list = await loadSessions();
+      const first = list.find((s) => !s.archived) ?? list[0];
+      if (first) { setActiveId(first.id); await loadMsgs(first.id); }
+    })();
+  }, [loadSessions, loadMsgs]);
+
+  useEffect(() => {
+    const r = active?.root || root || '.';
+    void api.workspaceTree(r).then((v) => {
+      const flat: string[] = [];
+      const walk = (n: unknown, depth: number) => {
+        if (typeof n === 'string') { flat.push(n); return; }
+        if (Array.isArray(n)) { n.forEach((x) => walk(x, depth)); return; }
+        if (n && typeof n === 'object') {
+          const o = n as Record<string, unknown>;
+          const name = String(o.path ?? o.name ?? '');
+          if (name) flat.push(`${'  '.repeat(depth)}${name}${o.type === 'dir' || o.children ? '/' : ''}`);
+          if (o.children) walk(o.children, depth + 1);
+          if (o.entries) walk(o.entries, depth);
+          if (o.files) walk(o.files, depth);
+          if (o.tree) walk(o.tree, depth);
+        }
+      };
+      walk(v, 0); setTree(flat.slice(0, 400));
+    }).catch(() => setTree([]));
+    void api.gitStatus(r).then((v) => setGitInfo(
+      typeof v === 'string' ? v : JSON.stringify(v, null, 2))).catch(() => setGitInfo(''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [msgs, liveText, liveTools, busy]);
+
+  const select = (s: CodingSession) => {
+    setActiveId(s.id); setDrawer(false);
+    if (s.account_id) setAccountId(s.account_id);
+    if (s.model) setModel(s.model);
+    void loadMsgs(s.id);
+  };
+  const create = () => void act(async () => {
+    const s = await api.createSession({
+      title: title.trim() || undefined, root: root.trim() || undefined,
+      project_id: projectId || undefined, agent_id: agentId || undefined,
+      account_id: accountId || undefined, model: model.trim() || undefined,
+    });
+    setTitle('');
+    await loadSessions(search);
+    if (s.id) { setActiveId(s.id); setMsgs([]); }
+    return `${t.newSession}: ${s.title ?? s.id}`;
+  });
+  const rename = (s: CodingSession) => {
+    const next = window.prompt(t.sessionTitle, s.title ?? '');
+    if (next == null || !next.trim()) return;
+    void act(async () => {
+      await api.patchSession(s.id, { title: next.trim() });
+      await loadSessions(search);
+      return `${t.rename}: ${next.trim()}`;
+    });
+  };
+  const toggleArchive = (s: CodingSession) => void act(async () => {
+    await api.patchSession(s.id, { archived: !s.archived });
+    await loadSessions(search);
+    return s.archived ? t.unarchive : t.archive;
+  });
+  const remove = (s: CodingSession) => {
+    if (!window.confirm(`${t.delete}: ${s.title ?? s.id}?`)) return;
+    void act(async () => {
+      await api.deleteSession(s.id);
+      if (activeId === s.id) { setActiveId(''); setMsgs([]); }
+      await loadSessions(search);
+      return t.delete;
+    });
+  };
+
+  const send = async () => {
+    const content = draft.trim();
+    if (!content || busy) return;
+    let sid = activeId;
+    setBusy(true); setLiveText(''); setLiveTools([]); setLiveDiff(''); setLiveFiles([]); setFailover(false);
+    try {
+      if (!sid) {
+        const s = await api.createSession({
+          title: content.slice(0, 60), root: root.trim() || undefined,
+          project_id: projectId || undefined, agent_id: agentId || undefined,
+          account_id: accountId || undefined, model: model.trim() || undefined,
+        });
+        sid = s.id; setActiveId(sid);
+        await loadSessions(search);
+      }
+      setDraft('');
+      setMsgs((prev) => [...prev, { id: `local-${Date.now()}`, role: 'user', content }]);
+      const body: Record<string, unknown> = {
+        content, permission_mode: perm, plan_only: plan,
+        ...(accountId ? { account_id: accountId } : {}),
+        ...(model.trim() ? { model: model.trim() } : {}),
+        ...(agentId ? { agent_id: agentId } : {}),
+      };
+      let streamed = false;
+      try {
+        const reply = await streamSessionMessage(sid, body, (ev) => {
+          streamed = true;
+          if (ev.type === 'token' || ev.type === 'chunk') setLiveText((p) => p + (ev.token ?? ev.content ?? ''));
+          if (ev.type === 'tool_call') {
+            const tc = ev.tool_call ?? { name: ev.name ?? 'tool', args: ev.args };
+            setLiveTools((p) => [...p, tc]);
+          }
+          if (ev.type === 'tool_result') {
+            setLiveTools((p) => {
+              const copy = [...p];
+              const idx = copy.map((x) => x.name).lastIndexOf(ev.name ?? '');
+              const target = idx >= 0 ? idx : copy.length - 1;
+              if (target >= 0) copy[target] = { ...copy[target], result_summary: ev.result_summary ?? resultText(ev as ToolCall) };
+              return copy;
+            });
+          }
+          if (ev.type === 'done') {
+            if (ev.diff) setLiveDiff(ev.diff);
+            if (ev.modified_files) setLiveFiles(ev.modified_files);
+            if (ev.failovers?.length) setFailover(true);
+            if (Array.isArray(ev.tool_calls) && ev.tool_calls.length) setLiveTools(ev.tool_calls as ToolCall[]);
+          }
+        });
+        if (reply.diff) setLiveDiff(reply.diff);
+        if (reply.modified_files) setLiveFiles(reply.modified_files);
+        if (reply.failovers?.length) setFailover(true);
+      } catch (streamErr) {
+        if (streamed) throw streamErr;
+        const reply = await api.sendSessionMessage(sid, body);
+        setLiveText(reply.reply ?? reply.content ?? '');
+        if (reply.tool_calls) setLiveTools(reply.tool_calls);
+        if (reply.diff) setLiveDiff(reply.diff);
+        if (reply.modified_files) setLiveFiles(reply.modified_files);
+        if (reply.failovers?.length) setFailover(true);
+      }
+      await loadMsgs(sid);
+      await loadSessions(search);
+    } catch (e) {
+      setLiveText((p) => p || (e instanceof Error ? e.message : String(e)));
+    } finally { setBusy(false); }
+  };
+
+  const sessionList = (
+    <div className="sessionlist">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h3>{t.sessions}</h3>
+        <button className="primary" onClick={create}>{t.newSession}</button>
+      </div>
+      <input placeholder={t.searchSessions} value={search}
+        onChange={(e) => { setSearch(e.target.value); void loadSessions(e.target.value); }} />
+      <div className="formgrid" style={{ marginTop: 10 }}>
+        <label>{t.sessionTitle}<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label>{t.projectRoot}<input dir="ltr" value={root} onChange={(e) => setRoot(e.target.value)} placeholder="." /></label>
+        <label>{t.projects}
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">—</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
+        <label>{t.agents}
+          <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+            <option value="">—</option>
+            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select></label>
+      </div>
+      {sessions.length === 0 ? <div className="empty">{t.noSessions}</div> : sessions.map((s) => (
+        <div key={s.id} className={`sessionitem ${s.id === activeId ? 'active' : ''}`}>
+          <button className="sessionmain" onClick={() => select(s)}>
+            <strong>{s.title || s.id}</strong>
+            <small>{[s.model, s.root, s.archived ? t.archived : s.status].filter(Boolean).join(' · ')}</small>
+          </button>
+          <div className="row sessionactions">
+            <button onClick={() => rename(s)}>{t.rename}</button>
+            <button onClick={() => toggleArchive(s)}>{s.archived ? t.unarchive : t.archive}</button>
+            <button onClick={() => remove(s)}>{t.delete}</button>
+          </div>
+        </div>
+      ))}
+      <h3 style={{ marginTop: 18 }}>{t.projectFiles}</h3>
+      <input placeholder={t.search} value={treeQ} onChange={(e) => setTreeQ(e.target.value)} />
+      <pre className="filetree" dir="ltr">
+        {tree.filter((x) => x.toLowerCase().includes(treeQ.toLowerCase())).join('\n') || t.empty}
+      </pre>
+      <h3 style={{ marginTop: 14 }}>{t.gitChanges}</h3>
+      <pre className="filetree" dir="ltr">{gitInfo || t.empty}</pre>
+    </div>
+  );
+
+  return (
+    <div className="codewrap">
+      <aside className="codeleft">{sessionList}</aside>
+      <div className="codecenter">
+        <div className="row codehead">
+          <button className="drawertoggle" onClick={() => setDrawer((v) => !v)}>{t.sessionsDrawer}</button>
+          <h2 className="grow">{active?.title || t.code}</h2>
+          {accounts.length === 0 && <button className="primary" onClick={() => go('connect')}>{t.connectAi}</button>}
+        </div>
+        {drawer && <div className="drawer">{sessionList}</div>}
+        <div className="chatlog" ref={scrollRef}>
+          {msgs.length === 0 && !busy && <div className="empty">{t.noSessions}</div>}
+          {msgs.map((m) => (
+            <div key={m.id} className={`chatmsg ${m.role === 'user' ? 'user' : 'assistant'}`}>
+              <div className="who">{m.role}{m.model ? ` · ${m.model}` : ''}</div>
+              {m.content && <p>{m.content}</p>}
+              {parseToolCalls(m).map((tc, i) => <ToolCard key={i} t={t} tc={tc} />)}
+              {m.modified_files && m.modified_files.length > 0 && (
+                <p className="hint">{t.modifiedFiles}: {m.modified_files.join(', ')}</p>
+              )}
+              {m.diff && <DiffView diff={m.diff} />}
+            </div>
+          ))}
+          {busy && (
+            <div className="chatmsg assistant">
+              <div className="who">{t.thinking}</div>
+              {liveText && <p>{liveText}</p>}
+              {liveTools.map((tc, i) => <ToolCard key={i} t={t} tc={tc} />)}
+            </div>
+          )}
+          {!busy && (liveDiff || liveFiles.length > 0 || failover) && (
+            <div className="chatmsg assistant">
+              {failover && <p className="hint">{t.failoverNote}</p>}
+              {liveFiles.length > 0 && <p className="hint">{t.modifiedFiles}: {liveFiles.join(', ')}</p>}
+              {liveDiff && <DiffView diff={liveDiff} />}
+            </div>
+          )}
+        </div>
+        <div className="composer">
+          <div className="row composerrow">
+            <label className="grow">{t.account}
+              <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                <option value="">{t.autoAccount}</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>{a.label} · {a.provider_id}</option>
+                ))}
+              </select></label>
+            <label className="grow">{t.model}
+              <input dir="ltr" value={model} onChange={(e) => setModel(e.target.value)} placeholder="auto" /></label>
+          </div>
+          <div className="row composerrow" role="group" aria-label={t.permissionMode}>
+            <span className="badge">{t.permissionMode}</span>
+            <button className={`tab ${perm === 'ask' ? 'active' : ''}`} onClick={() => setPerm('ask')}>{t.askMode}</button>
+            <button className={`tab ${perm === 'auto' ? 'active' : ''}`} onClick={() => setPerm('auto')}>{t.autoMode}</button>
+            <label className="row" style={{ margin: 0 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={plan}
+                onChange={(e) => setPlan(e.target.checked)} /> {t.planMode}
+            </label>
+          </div>
+          <div className="row composerrow">
+            <textarea className="grow" rows={3} placeholder={t.composer} value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); }
+              }} />
+            <button className="primary sendbtn" disabled={busy || !draft.trim()} onClick={() => void send()}>
+              {busy ? '…' : t.send}
+            </button>
+          </div>
+        </div>
+      </div>
+      <aside className="coderight">
+        <h3>{t.activity}</h3>
+        {agents.slice(0, 8).map((a) => (
+          <div className="row" key={a.id} style={{ justifyContent: 'space-between', padding: '3px 0' }}>
+            <span>{a.name}</span>
+            <span className={`badge ${a.enabled === false ? 'warn' : 'ok'}`}>{a.status ?? 'ready'}</span>
+          </div>
+        ))}
+        <h3 style={{ marginTop: 16 }}>{t.context}</h3>
+        <p className="hint">{active ? `${active.title ?? active.id} · ${active.model ?? model ?? 'auto'} · ${perm}${plan ? ' · plan' : ''}` : t.empty}</p>
+        {liveTools.length > 0 && (<>
+          <h3 style={{ marginTop: 14 }}>{t.tools}</h3>
+          {liveTools.map((tc, i) => <ToolCard key={i} t={t} tc={tc} />)}
+        </>)}
+        <h3 style={{ marginTop: 16 }}>{t.events}</h3>
+        {events.slice(0, 20).map((e, i) => (
+          <div className="event" key={e.id ?? i}>
+            <span className="t">{e.type ?? e.event_type ?? 'event'}</span>
+            <p>{e.message ?? ''}</p>
+          </div>
+        ))}
+      </aside>
     </div>
   );
 }

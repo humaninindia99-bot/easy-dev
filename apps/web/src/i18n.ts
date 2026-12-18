@@ -46,6 +46,15 @@ const en = {
   authHint: 'Your EASY DEV account (separate from AI provider accounts).',
   noApprovals: 'No pending approvals.', load: 'Load', selectIntegration: 'Select integration',
   runWorkflow: 'Run workflow', results: 'Results', failovers: 'Failovers', totalMessages: 'Messages',
+  code: 'Code', sessions: 'Sessions', newSession: 'New session', sessionTitle: 'Session title',
+  rename: 'Rename', archive: 'Archive', unarchive: 'Unarchive', archived: 'Archived',
+  searchSessions: 'Search sessions…', noSessions: 'No coding sessions yet. Create one and ask the agent to analyze your project.',
+  composer: 'Ask the coding agent… e.g. Analyze this project and fix all failing tests',
+  permissionMode: 'Permissions', askMode: 'Ask first', autoMode: 'Auto-apply', planMode: 'Plan only',
+  toolCall: 'Tool call', modifiedFiles: 'Modified files', projectFiles: 'Project files',
+  gitChanges: 'Git changes', context: 'Context', thinking: 'Agent is working…',
+  account: 'Account', autoAccount: 'Auto (router)', projectRoot: 'Project root (optional)',
+  sessionsDrawer: 'Sessions', failoverNote: 'Account failover happened during this reply',
 };
 export type Dict = typeof en;
 const fa: Dict = {
@@ -94,6 +103,15 @@ const fa: Dict = {
   authHint: 'حساب EASY DEV شما (جدا از حساب‌های ارائه‌دهنده هوش مصنوعی).',
   noApprovals: 'تأیید در انتظاری نیست.', load: 'بارگذاری', selectIntegration: 'انتخاب اتصال',
   runWorkflow: 'اجرای گردش‌کار', results: 'نتیجه‌ها', failovers: 'جایگزینی‌ها', totalMessages: 'پیام‌ها',
+  code: 'کد', sessions: 'جلسه‌ها', newSession: 'جلسه‌ی جدید', sessionTitle: 'عنوان جلسه',
+  rename: 'تغییر نام', archive: 'بایگانی', unarchive: 'خروج از بایگانی', archived: 'بایگانی‌شده',
+  searchSessions: 'جستجوی جلسه‌ها…', noSessions: 'هنوز جلسه‌ی کدنویسی نیست. یکی بساز و از ایجنت بخواه پروژه‌ات را تحلیل کند.',
+  composer: 'از ایجنت کدنویسی بپرس… مثلاً: این پروژه را تحلیل کن و تست‌های ناموفق را درست کن',
+  permissionMode: 'مجوزها', askMode: 'اول بپرس', autoMode: 'اعمال خودکار', planMode: 'فقط برنامه‌ریزی',
+  toolCall: 'فراخوانی ابزار', modifiedFiles: 'فایل‌های تغییرکرده', projectFiles: 'فایل‌های پروژه',
+  gitChanges: 'تغییرات گیت', context: 'زمینه', thinking: 'ایجنت در حال کار است…',
+  account: 'حساب', autoAccount: 'خودکار (مسیریاب)', projectRoot: 'ریشه‌ی پروژه (اختیاری)',
+  sessionsDrawer: 'جلسه‌ها', failoverNote: 'در این پاسخ، حساب جایگزین شد',
 };
 export const dict: Record<Lang, Dict> = { en, fa };
 export const isRtl = (l: Lang) => l === 'fa';

@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS usage_records(
 CREATE TABLE IF NOT EXISTS audit_logs(
  id TEXT PRIMARY KEY, actor TEXT, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}',
  created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS coding_sessions(
+ id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT 'Coding session', project_id TEXT,
+ agent_id TEXT, account_id TEXT, model TEXT, root TEXT,
+ status TEXT NOT NULL DEFAULT 'active', permission_mode TEXT NOT NULL DEFAULT 'ask',
+ modified_files TEXT NOT NULL DEFAULT '[]', read_hashes TEXT NOT NULL DEFAULT '{}',
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS session_messages(
+ id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
+ tool_calls TEXT NOT NULL DEFAULT '[]', tool_results TEXT NOT NULL DEFAULT '[]',
+ account_id TEXT, model TEXT, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_session_messages_session ON session_messages(session_id, created_at);
 CREATE TABLE IF NOT EXISTS schema_migrations(
  version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
 """
@@ -98,7 +109,7 @@ MIGRATIONS = [
     ("events", "workspace_id", "ALTER TABLE events ADD COLUMN workspace_id TEXT"),
     ("events", "project_id", "ALTER TABLE events ADD COLUMN project_id TEXT"),
 ]
-SCHEMA_VERSION = "2026.12-platform-v3"
+SCHEMA_VERSION = "2026.12-coding-runtime-v4"
 
 class DB:
     def __init__(self, path: str | None = None):

@@ -1,5 +1,19 @@
 # EASY DEV — Roadmap
 
+## Direction (2026-12-18): coding agent first
+
+EASY DEV is an OpenCode-class coding agent platform first — persistent
+coding sessions in a real project, a model→tool→result execution loop,
+permission profiles (build/plan), diffs and approvals — with the
+multi-account, multi-agent engineering team as the differentiating layer on
+top. See [OPENCODE_ARCHITECTURE_ANALYSIS.md](OPENCODE_ARCHITECTURE_ANALYSIS.md)
+for the verified OpenCode research and the honest gap table (notably: LSP,
+plugin runtime, project config file, and context compaction are still gaps).
+
+Priority order: coding runtime → provider/account engine → file & terminal
+tools → persistent sessions → routing/failover → multi-agent orchestration →
+git/integrations → MCP/skills → Android/Windows → UI refinement.
+
 Phases 1–9 were implemented in one combined build; a phase is only marked
 done when its features actually function and tests pass — UI alone does
 not count. Implemented-vs-limitation detail per phase: [PHASES.md](PHASES.md).

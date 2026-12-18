@@ -1216,6 +1216,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         app.include_router(_execution_router)
     except Exception:
         pass
+    from .coding_runtime import router as _coding_router
+    app.include_router(_coding_router)
 
     return app
 

@@ -53,6 +53,11 @@ export interface FileChange { id: string; path?: string; status?: string; diff?:
 export interface UsageRecord { id?: string; account_id?: string; provider_id?: string; model?: string; tokens?: number; input_tokens?: number; output_tokens?: number; cost?: number; created_at?: string; [k: string]: unknown }
 export interface AuditLog { id?: string; action?: string; actor?: string; detail?: string; created_at?: string; [k: string]: unknown }
 export interface Settings { auto_failover?: boolean; routing_strategy?: string; [k: string]: unknown }
+export interface ToolCall { name: string; args?: unknown; arguments?: unknown; result?: unknown; result_summary?: string; [k: string]: unknown }
+export interface CodingSession { id: string; title?: string; project_id?: string; agent_id?: string; account_id?: string; model?: string; root?: string; status?: string; archived?: boolean; created_at?: string; updated_at?: string; [k: string]: unknown }
+export interface SessionMessage { id: string; session_id?: string; role: string; content?: string; tool_calls?: ToolCall[] | string; tool_results?: unknown; diff?: string; modified_files?: string[]; account_id?: string; model?: string; created_at?: string; [k: string]: unknown }
+export interface SessionReply { reply?: string; content?: string; tool_calls?: ToolCall[]; modified_files?: string[]; diff?: string; account_id?: string; model?: string; failovers?: unknown[]; [k: string]: unknown }
+export interface SessionStreamEvent { type: string; token?: string; content?: string; tool_call?: ToolCall; tool_result?: unknown; name?: string; args?: unknown; result_summary?: string; reply?: string; diff?: string; modified_files?: string[]; account_id?: string; model?: string; failovers?: unknown[]; error?: string; detail?: string; [k: string]: unknown }
 export type RoutingStrategy = 'priority' | 'cheapest' | 'capability' | 'fastest' | 'context' | 'balanced';
 
 /** Unwrap list endpoints that may return an array or {items|results|data: []}. */
@@ -217,6 +222,13 @@ export const api = {
   cloudflareDns: (id: string, zoneId: string) =>
     request<unknown>(`/api/integrations/${id}/cloudflare/zones/${encodeURIComponent(zoneId)}/dns_records`),
   cloudflareWorkers: (id: string) => request<unknown>(`/api/integrations/${id}/cloudflare/workers`),
+  // Coding sessions (CONTRACT4)
+  sessions: (q = '') => request<CodingSession[] | { items: CodingSession[] }>(`/api/sessions${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  createSession: (b: Record<string, unknown>) => post<CodingSession>('/api/sessions', b),
+  patchSession: (id: string, b: Record<string, unknown>) => patch<CodingSession>(`/api/sessions/${id}`, b),
+  deleteSession: (id: string) => del<void>(`/api/sessions/${id}`),
+  sessionMessages: (id: string) => request<SessionMessage[] | { items: SessionMessage[] }>(`/api/sessions/${id}/messages`),
+  sendSessionMessage: (id: string, b: Record<string, unknown>) => post<SessionReply>(`/api/sessions/${id}/message`, b),
   cloudflarePages: (id: string) => request<unknown>(`/api/integrations/${id}/cloudflare/pages`),
 };
 
@@ -227,4 +239,50 @@ export function connectEvents(onEvent: (e: EventItem) => void): WebSocket | null
     ws.onmessage = (ev) => { try { onEvent(JSON.parse(String(ev.data)) as EventItem); } catch { /* ignore */ } };
     return ws;
   } catch { return null; }
+}
+
+/** Stream a session message via SSE (POST + fetch reader). Throws if the
+ *  stream endpoint is unavailable before any event, so callers can fall back. */
+export async function streamSessionMessage(
+  id: string, body: Record<string, unknown>,
+  onEvent: (e: SessionStreamEvent) => void,
+): Promise<SessionReply> {
+  const res = await fetch(`${getApiBase()}/api/sessions/${id}/message/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json', Accept: 'text/event-stream',
+      ...(getSessionToken() ? { Authorization: `Bearer ${getSessionToken()}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok || !res.body) {
+    let detail = `${res.status} ${res.statusText}`;
+    try { const j = (await res.json()) as { detail?: string }; if (j.detail) detail = j.detail; } catch { /* keep */ }
+    throw new Error(detail);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = ''; let reply: SessionReply = {}; let sawEvent = false;
+  const handle = (raw: string) => {
+    for (const line of raw.split('\n')) {
+      const m = line.match(/^data:\s?(.*)$/);
+      if (!m || m[1] === '[DONE]') continue;
+      try {
+        const ev = JSON.parse(m[1]) as SessionStreamEvent;
+        sawEvent = true; onEvent(ev);
+        if (ev.type === 'done') reply = { ...reply, ...ev, reply: ev.reply ?? ev.content ?? reply.reply };
+        if (ev.type === 'error') throw new Error(ev.error ?? ev.detail ?? 'stream error');
+      } catch (e) { if (e instanceof SyntaxError) continue; throw e; }
+    }
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const parts = buf.split('\n\n'); buf = parts.pop() ?? '';
+    for (const part of parts) handle(part);
+  }
+  if (buf.trim()) handle(buf);
+  if (!sawEvent) throw new Error('empty stream');
+  return reply;
 }

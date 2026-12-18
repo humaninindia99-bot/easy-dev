@@ -2,13 +2,23 @@
 
 **Your AI Engineering Team. One Workspace.**
 
-EASY DEV is a user-owned, multi-provider AI development workspace. Instead of one
-assistant in one chat window, you connect several AI accounts you control and
-assign them to a team of specialised agents — project manager, architect,
-backend, frontend, security, QA, reviewer, and more — that can message each
-other, delegate subtasks, share project context, and hand work over to another
-connected account when one is rate-limited or unavailable.
+EASY DEV is a **real AI coding agent platform** in the class of OpenCode,
+Claude Code, and Codex: open a project, start a coding session, and the agent
+reads and searches real files, plans, modifies code through a tool execution
+loop, runs terminal commands and tests, shows diffs, and asks for approval.
 
+Its differentiator is the layer on top of that engine: instead of one
+credential per provider, you connect **multiple independent AI accounts you
+control** (several OpenAI, Anthropic, Gemini, OpenRouter, local Ollama, …)
+and assign them to a team of specialised agents — architect, backend,
+frontend, security, QA, reviewer, and more — that message each other,
+delegate subtasks, share project context, and hand work over to another
+connected account, preserving the session, when one is rate-limited or
+unavailable. The router selects **provider + account + model**, not just a
+model.
+
+Architecture reference and honest gap analysis:
+[docs/OPENCODE_ARCHITECTURE_ANALYSIS.md](docs/OPENCODE_ARCHITECTURE_ANALYSIS.md).
 Inspired by OpenCode, Claude Code, OpenAI Codex, and Cursor. Not affiliated
 with any of them.
 
