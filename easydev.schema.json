@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Easy Dev config",
+  "type": "object",
+  "properties": {
+    "model": {
+      "type": "string"
+    },
+    "small_model": {
+      "type": "string"
+    },
+    "theme": {
+      "type": "string"
+    },
+    "provider": {
+      "type": "object"
+    },
+    "agent": {
+      "type": "object"
+    },
+    "command": {
+      "type": "object"
+    },
+    "mcp": {
+      "type": "object"
+    },
+    "permission": {
+      "type": "object"
+    },
+    "tools": {
+      "type": "object"
+    },
+    "keybinds": {
+      "type": "object"
+    },
+    "server": {
+      "type": "object"
+    },
+    "formatter": {
+      "type": "object"
+    },
+    "lsp": {
+      "type": "object"
+    },
+    "instructions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "plugin": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "disabled_providers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "share": {
+      "enum": [
+        "manual",
+        "auto",
+        "disabled"
+      ]
+    },
+    "autoupdate": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Easy Dev</title>
+<style>
+body{font-family:ui-monospace,monospace;background:#0d1117;color:#e6edf3;margin:0;display:flex;height:100vh}
+#side{width:240px;border-right:1px solid #30363d;padding:12px;overflow:auto}
+#main{flex:1;display:flex;flex-direction:column}
+#log{flex:1;overflow:auto;padding:16px;white-space:pre-wrap}
+#bar{display:flex;gap:8px;padding:12px;border-top:1px solid #30363d}
+input,select,button{background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px}
+#prompt{flex:1}.user{color:#58a6ff}.tool{color:#8b949e;font-size:12px}
+</style></head><body>
+<div id="side"><h3>Easy Dev</h3><button id="new">+ New session</button><div id="sessions"></div></div>
+<div id="main"><div id="log"></div>
+<div id="bar"><select id="agent"><option>build</option><option>plan</option></select>
+<input id="prompt" placeholder="Ask Easy Dev… (Enter to send)"><button id="send">Send</button></div></div>
+<script>
+let sessionID=null;const log=document.getElementById('log');
+const add=(text,cls='')=>{const d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d};
+async function refresh(){const s=await(await fetch('/session')).json();
+ document.getElementById('sessions').innerHTML=s.map(x=>`<div><a href="#" data-id="${x.id}" style="color:#58a6ff">${x.title}</a></div>`).join('');
+ document.querySelectorAll('#sessions a').forEach(a=>a.onclick=async e=>{e.preventDefault();sessionID=a.dataset.id;log.innerHTML='';
+  const msgs=await(await fetch(`/session/${sessionID}/message`)).json();msgs.forEach(m=>add(m.content,m.role));});}
+document.getElementById('new').onclick=async()=>{const s=await(await fetch('/session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();sessionID=s.id;log.innerHTML='';refresh();};
+const events=new EventSource('/event');
+events.addEventListener('message.token',e=>{const d=JSON.parse(e.data);const last=log.lastChild;if(last&&last.dataset.stream)last.textContent+=d.data.token;});
+events.addEventListener('tool.called',e=>{const d=JSON.parse(e.data);add('⚙ '+d.data.name,'tool');});
+async function send(){const input=document.getElementById('prompt');const text=input.value.trim();if(!text)return;input.value='';
+ if(!sessionID)await document.getElementById('new').onclick();
+ add('› '+text,'user');const stream=add('');stream.dataset.stream=1;
+ const r=await(await fetch(`/session/${sessionID}/message`,{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({text,agent:document.getElementById('agent').value})})).json();
+ if(!stream.textContent)stream.textContent=r.content||r.error||'';delete stream.dataset.stream;refresh();}
+document.getElementById('send').onclick=send;
+document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter')send();});
+refresh();
+</script></body></html>

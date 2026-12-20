@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">EASY DEV</string>
-    <string name="title_activity_main">EASY DEV</string>
-    <string name="package_name">com.easydev.app</string>
-    <string name="custom_url_scheme">com.easydev.app</string>
-</resources>
