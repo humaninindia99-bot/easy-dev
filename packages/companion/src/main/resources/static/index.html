@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Easy Dev Companion</title>
+<style>
+:root{--bg:#07130c;--panel:#0c1f13;--panel2:#10291a;--border:#1e4630;--text:#e6f4ea;--muted:#9db8a6;--accent:#3fb950;--accent2:#2ea043;--red:#f85149}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,Tahoma,sans-serif;line-height:1.7}
+a{color:var(--accent)}header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--border);background:var(--panel);position:sticky;top:0}
+.logo{font-size:22px;font-weight:800;flex:1}.logo span{color:var(--accent)}
+main{max-width:920px;margin:0 auto;padding:24px 16px 60px}
+.hero{text-align:center;padding:36px 10px}.hero h1{font-size:34px;margin:8px 0}.hero p{color:var(--muted);max-width:640px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px;margin:18px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+input,button,select{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font:inherit;width:100%}
+button{cursor:pointer;width:auto}button.primary{background:var(--accent2);border-color:var(--accent2);color:#04160a;font-weight:700;width:100%}
+button.ghost{background:transparent}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
+.err{color:var(--red);min-height:22px;font-size:14px}.ok{color:var(--accent)}
+code,pre{direction:ltr;text-align:left;background:#04100a;border:1px solid var(--border);border-radius:8px;padding:2px 7px;font-family:ui-monospace,monospace;font-size:13px}
+pre{padding:12px;overflow:auto;white-space:pre-wrap}
+.server{border:1px solid var(--border);border-radius:12px;padding:14px;margin:10px 0;background:var(--panel2)}
+.server .meta{color:var(--muted);font-size:13px;word-break:break-all}
+.hidden{display:none}nav button{margin-inline-start:6px}
+</style></head><body>
+<header><div class="logo">easy<span>dev</span> companion</div>
+<nav><button class="ghost" id="langBtn">English</button>
+<button class="ghost hidden" id="logoutBtn" data-i18n="logout"></button></nav></header>
+<main>
+<section class="hero"><h1 data-i18n="heroTitle"></h1><p data-i18n="heroText"></p>
+<p style="margin-top:18px"><a href="/download/apk"><button class="primary" style="width:auto;padding:12px 26px" data-i18n="downloadApk"></button></a></p></section>
+
+<div class="grid">
+ <div class="card"><h3 data-i18n="feat1t"></h3><p data-i18n="feat1"></p></div>
+ <div class="card"><h3 data-i18n="feat2t"></h3><p data-i18n="feat2"></p></div>
+ <div class="card"><h3 data-i18n="feat3t"></h3><p data-i18n="feat3"></p><pre>easydev serve --hostname 0.0.0.0 --port 4096</pre></div>
+</div>
+
+<section class="card" id="authCard">
+ <div class="row"><button id="tabLogin" class="primary" data-i18n="login"></button>
+ <button id="tabRegister" data-i18n="register"></button></div>
+ <div id="nameRow" class="hidden"><label data-i18n="name"></label><input id="authName" autocomplete="name"></div>
+ <label data-i18n="email"></label><input id="authEmail" type="email" dir="ltr" autocomplete="email">
+ <label data-i18n="password"></label><input id="authPass" type="password" dir="ltr" autocomplete="current-password">
+ <div class="err" id="authErr"></div>
+ <button class="primary" id="authBtn" data-i18n="login"></button>
+</section>
+
+<section class="card hidden" id="dashCard">
+ <h2 data-i18n="dashboard"></h2><div class="meta" id="meLine" style="color:var(--muted)"></div>
+ <h3 data-i18n="myServers"></h3><div id="serverList"></div>
+ <h3 data-i18n="addServer"></h3>
+ <label data-i18n="serverName"></label><input id="srvName" placeholder="My VPS">
+ <label data-i18n="serverUrl"></label><input id="srvUrl" dir="ltr" placeholder="http://192.168.1.10:4096">
+ <label data-i18n="serverToken"></label><input id="srvToken" type="password" dir="ltr" autocomplete="off">
+ <div class="err" id="srvErr"></div>
+ <button class="primary" id="addSrvBtn" data-i18n="addServer"></button>
+ <p style="color:var(--muted);font-size:13px" data-i18n="tokenNote"></p>
+</section>
+
+<section class="card"><h2 data-i18n="apiDocs"></h2>
+<pre>GET  /health                     { ok, version }
+POST /auth/register              { email, password, name? }
+POST /auth/login                 { email, password }
+POST /auth/refresh               { refreshToken }   (rotates)
+POST /auth/logout                { refreshToken }
+GET  /me                         Authorization: Bearer &lt;accessToken&gt;
+GET  /servers                    my saved easydev servers
+POST /servers                    { name, url, token? }  (token AES-GCM encrypted)
+PUT  /servers/{id}               token: null=keep, ""=clear, value=replace
+DELETE /servers/{id}
+ANY  /proxy/{serverId}/...       forwards to that easydev server
+                                 with its stored token (SSE streamed)</pre>
+<p data-i18n="proxyNote"></p></section>
+</main>
+<script>
+"use strict";
+const I18N={
+fa:{logout:"خروج",heroTitle:"Easy Dev رو از هرجا کنترل کن",heroText:"حساب بساز، سرورهای easydev خودت رو ذخیره کن و از اپ موبایل یا مرورگر — بدون باز کردن پورت سرورت به اینترنت — بهشون وصل شو.",
+downloadApk:"دانلود اپ اندروید (APK)",feat1t:"🔐 حساب و توکن امن",feat1:"رمز با bcrypt و توکن سرورها با AES-GCM رمزنگاری می‌شن؛ توکن هیچ‌وقت به مرورگر برگردونده نمی‌شه.",
+feat2t:"🛰 پروکسی امن",feat2:"اپ از طریق companion به سرور easydev تو وصل می‌شه؛ پورت ۴۰۹۶ رو لازم نیست روی اینترنت باز کنی.",
+feat3t:"💻 روی کامپیوترت اجرا کن",feat3:"سرور easydev رو این‌طوری روشن کن و آدرسش رو اینجا ذخیره کن:",
+login:"ورود",register:"ثبت‌نام",name:"نام",email:"ایمیل",password:"رمز عبور (حداقل ۸ حرف)",
+dashboard:"داشبورد",myServers:"سرورهای من",addServer:"افزودن سرور",serverName:"نام سرور",serverUrl:"آدرس سرور easydev",
+serverToken:"توکن / رمز سرور (اختیاری)",tokenNote:"توکن رمزنگاری‌شده ذخیره می‌شه و فقط برای پروکسی استفاده می‌شه.",
+apiDocs:"مستندات API",proxyNote:"در اپ موبایل، به‌جای آدرس مستقیم سرور، آدرس پروکسی سرورت رو وارد کن (مثلاً ‎/proxy/1‎ روی همین دامنه) و توکن دسترسی companion رو بذار.",
+hasToken:"توکن ذخیره شده",noToken:"بدون توکن",test:"تست اتصال",del:"حذف",copyProxy:"کپی آدرس پروکسی",copied:"کپی شد ✓",testing:"در حال تست…",testOk:"متصل شد ✓ نسخه ",testFail:"اتصال نشد: "},
+en:{logout:"Log out",heroTitle:"Control Easy Dev from anywhere",heroText:"Create an account, save your easydev servers, and connect from the mobile app or browser — without exposing your server port to the internet.",
+downloadApk:"Download Android app (APK)",feat1t:"🔐 Secure accounts & tokens",feat1:"Passwords are bcrypt-hashed and server tokens AES-GCM encrypted; tokens are never sent back to the browser.",
+feat2t:"🛰 Secure proxy",feat2:"The app reaches your easydev server through the companion, so port 4096 never has to face the internet.",
+feat3t:"💻 Run it on your machine",feat3:"Start the easydev server like this, then save its address here:",
+login:"Log in",register:"Register",name:"Name",email:"Email",password:"Password (min 8 chars)",
+dashboard:"Dashboard",myServers:"My servers",addServer:"Add server",serverName:"Server name",serverUrl:"easydev server URL",
+serverToken:"Server token / password (optional)",tokenNote:"The token is stored encrypted and only used for proxying.",
+apiDocs:"API docs",proxyNote:"In the mobile app, enter your server's proxy address (e.g. /proxy/1 on this domain) with your companion access token instead of the direct server address.",
+hasToken:"token saved",noToken:"no token",test:"Test connection",del:"Delete",copyProxy:"Copy proxy URL",copied:"Copied ✓",testing:"Testing…",testOk:"Connected ✓ version ",testFail:"Connection failed: "}};
+let lang=localStorage.getItem("edc.lang")||"fa", mode="login";
+const $=id=>document.getElementById(id), t=k=>I18N[lang][k]||k;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function applyLang(){document.documentElement.lang=lang;document.documentElement.dir=lang==="fa"?"rtl":"ltr";
+ document.querySelectorAll("[data-i18n]").forEach(e=>e.textContent=t(e.dataset.i18n));
+ $("langBtn").textContent=lang==="fa"?"English":"فارسی";setMode(mode);renderServers(window._servers||[]);}
+$("langBtn").onclick=()=>{lang=lang==="fa"?"en":"fa";localStorage.setItem("edc.lang",lang);applyLang();};
+function setMode(m){mode=m;$("nameRow").classList.toggle("hidden",m!=="register");
+ $("authBtn").textContent=t(m);$("tabLogin").className=m==="login"?"primary":"";$("tabRegister").className=m==="register"?"primary":"";}
+$("tabLogin").onclick=()=>setMode("login");$("tabRegister").onclick=()=>setMode("register");
+
+const NOT_API="This address is not an Easy Dev API (got HTML). Check the URL and port.";
+async function api(path,init={},retry=true){
+ const token=localStorage.getItem("edc.access");
+ const r=await fetch(path,{...init,headers:{"content-type":"application/json",accept:"application/json",
+  ...(token?{authorization:"Bearer "+token}:{}),...(init.headers||{})}});
+ if(!(r.headers.get("content-type")||"").includes("application/json")){await r.text().catch(()=> "");throw new Error(NOT_API);}
+ const data=await r.json().catch(()=>{throw new Error(NOT_API);});
+ if(r.status===401&&retry&&localStorage.getItem("edc.refresh")&&!path.startsWith("/auth/")){
+   if(await refreshTokens())return api(path,init,false);}
+ if(!r.ok)throw new Error(data.error||("HTTP "+r.status));
+ return data;}
+async function refreshTokens(){try{
+ const r=await fetch("/auth/refresh",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},
+  body:JSON.stringify({refreshToken:localStorage.getItem("edc.refresh")})});
+ if(!r.ok)return false;const d=await r.json();saveTokens(d);return true;}catch(e){return false;}}
+function saveTokens(d){localStorage.setItem("edc.access",d.accessToken);localStorage.setItem("edc.refresh",d.refreshToken);}
+function clearTokens(){localStorage.removeItem("edc.access");localStorage.removeItem("edc.refresh");}
+
+$("authBtn").onclick=async()=>{$("authErr").textContent="";
+ try{const body={email:$("authEmail").value.trim(),password:$("authPass").value};
+  if(mode==="register")body.name=$("authName").value.trim()||undefined;
+  const d=await api("/auth/"+mode,{method:"POST",body:JSON.stringify(body)},false);
+  saveTokens(d);await showDashboard();
+ }catch(e){$("authErr").textContent=e.message;}};
+$("logoutBtn").onclick=async()=>{try{await api("/auth/logout",{method:"POST",
+ body:JSON.stringify({refreshToken:localStorage.getItem("edc.refresh")})},false);}catch(e){}
+ clearTokens();$("dashCard").classList.add("hidden");$("authCard").classList.remove("hidden");$("logoutBtn").classList.add("hidden");};
+
+async function showDashboard(){const me=await api("/me");
+ $("meLine").textContent=me.email;$("authCard").classList.add("hidden");
+ $("dashCard").classList.remove("hidden");$("logoutBtn").classList.remove("hidden");
+ const {servers}=await api("/servers");window._servers=servers;renderServers(servers);}
+function renderServers(servers){const box=$("serverList");if(!box)return;box.innerHTML="";
+ servers.forEach(s=>{const d=document.createElement("div");d.className="server";
+  d.innerHTML=`<b>${esc(s.name)}</b> <span class="meta">${s.hasToken?"🔐 "+t("hasToken"):t("noToken")}</span>
+   <div class="meta" dir="ltr">${esc(s.url)}</div>
+   <div class="meta" dir="ltr">proxy: ${esc(location.origin+s.proxyPath)}</div>
+   <div class="row" style="margin-top:8px"><button data-act="test">${t("test")}</button>
+   <button data-act="copy">${t("copyProxy")}</button>
+   <button data-act="del" style="color:var(--red)">${t("del")}</button></div>
+   <div class="meta" data-out></div>`;
+  d.querySelector('[data-act="del"]').onclick=async()=>{await api("/servers/"+s.id,{method:"DELETE"});showDashboard();};
+  d.querySelector('[data-act="copy"]').onclick=e=>{navigator.clipboard.writeText(location.origin+s.proxyPath);
+   e.target.textContent=t("copied");setTimeout(()=>e.target.textContent=t("copyProxy"),1500);};
+  d.querySelector('[data-act="test"]').onclick=async()=>{const out=d.querySelector("[data-out]");out.textContent=t("testing");
+   try{const h=await api(s.proxyPath+"/health");out.innerHTML='<span class="ok">'+t("testOk")+esc(h.version||"")+"</span>";}
+   catch(e){out.innerHTML='<span class="err">'+t("testFail")+esc(e.message)+"</span>";}};
+  box.appendChild(d);});}
+$("addSrvBtn").onclick=async()=>{$("srvErr").textContent="";
+ try{await api("/servers",{method:"POST",body:JSON.stringify({name:$("srvName").value.trim(),
+   url:$("srvUrl").value.trim(),token:$("srvToken").value||undefined})});
+  $("srvName").value=$("srvUrl").value=$("srvToken").value="";await showDashboard();
+ }catch(e){$("srvErr").textContent=e.message;}};
+
+applyLang();
+if(localStorage.getItem("edc.refresh"))showDashboard().catch(()=>clearTokens());
+</script></body></html>

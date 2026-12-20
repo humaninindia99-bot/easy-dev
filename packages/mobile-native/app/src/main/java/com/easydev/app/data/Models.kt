@@ -1,0 +1,64 @@
+package com.easydev.app.data
+
+data class ServerProfile(
+    val id: String,
+    val name: String,
+    val url: String,
+    val token: String = "",
+)
+
+data class SessionInfo(
+    val id: String,
+    val title: String,
+    val agent: String = "build",
+    val model: String? = null,
+    val directory: String = "",
+    val shareId: String? = null,
+    val cost: Double = 0.0,
+    val inputTokens: Long = 0,
+    val outputTokens: Long = 0,
+    val created: Long = 0,
+    val updated: Long = 0,
+)
+
+enum class MsgRole { USER, ASSISTANT, SYSTEM, TOOL }
+
+data class ChatMessage(
+    val id: String,
+    val role: MsgRole,
+    val content: String,
+    val toolName: String? = null,
+    val toolOutput: String? = null,
+    val created: Long = 0,
+    val streaming: Boolean = false,
+    val error: Boolean = false,
+)
+
+data class AgentInfo(val name: String, val description: String = "", val mode: String = "primary")
+
+data class ModelInfo(val id: String, val providerId: String, val providerName: String) {
+    val fullId: String get() = "$providerId/$id"
+}
+
+data class PermissionRequest(
+    val id: String,
+    val sessionId: String = "",
+    val tool: String,
+    val target: String,
+    val created: Long = 0,
+)
+
+data class TodoItem(val content: String, val status: String, val priority: String = "medium")
+
+data class AppSettings(
+    val language: String = "fa",           // fa | en
+    val theme: String = "dark",            // dark | light | system
+    val fontScale: Float = 1.0f,
+    val notifications: Boolean = true,
+    val biometricLock: Boolean = false,
+    val autoApprove: Boolean = false,
+    val agent: String = "build",
+    val model: String = "",
+)
+
+enum class Screen { AUTH, CONNECT, CHAT, SESSIONS, FILES, TERMINAL, GIT, SETTINGS }

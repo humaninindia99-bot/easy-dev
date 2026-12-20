@@ -17,21 +17,39 @@ input,select,button{background:#161b22;color:#e6edf3;border:1px solid #30363d;bo
 <script>
 let sessionID=null;const log=document.getElementById('log');
 const add=(text,cls='')=>{const d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d};
-async function refresh(){const s=await(await fetch('/session')).json();
+const NOT_API="This address is not an Easy Dev API (got HTML). Check the URL and port.";
+async function api(path,init={}){const r=await fetch(path,{...init,headers:{'content-type':'application/json',accept:'application/json',...(init.headers||{})}});
+ if(!(r.headers.get('content-type')||'').includes('application/json')){await r.text().catch(()=> '');throw new Error(NOT_API);}
+ let data;try{data=await r.json();}catch(e){throw new Error(NOT_API);}
+ if(!r.ok)throw new Error('HTTP '+r.status+': '+(data&&data.error?data.error:JSON.stringify(data).slice(0,300)));
+ return data;}
+// Connectivity test before anything else: /health must be JSON {ok:true}
+// (older servers: /global/health {healthy:true}); HTML = wrong address/port.
+async function testConnection(){for(const path of ['/health','/global/health']){
+  const r=await fetch(path,{headers:{accept:'application/json'}});
+  if(r.status===404){await r.text().catch(()=> '');continue;}
+  if(!(r.headers.get('content-type')||'').includes('application/json'))throw new Error(NOT_API);
+  const data=await r.json().catch(()=>{throw new Error(NOT_API);});
+  if(data.ok!==true&&data.healthy!==true)throw new Error(NOT_API);
+  return data;}
+ throw new Error(NOT_API);}
+async function refresh(){const s=await api('/session');
  document.getElementById('sessions').innerHTML=s.map(x=>`<div><a href="#" data-id="${x.id}" style="color:#58a6ff">${x.title}</a></div>`).join('');
  document.querySelectorAll('#sessions a').forEach(a=>a.onclick=async e=>{e.preventDefault();sessionID=a.dataset.id;log.innerHTML='';
-  const msgs=await(await fetch(`/session/${sessionID}/message`)).json();msgs.forEach(m=>add(m.content,m.role));});}
-document.getElementById('new').onclick=async()=>{const s=await(await fetch('/session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();sessionID=s.id;log.innerHTML='';refresh();};
+  const msgs=await api(`/session/${sessionID}/message`);msgs.forEach(m=>add(m.content,m.role));});}
+document.getElementById('new').onclick=async()=>{try{const s=await api('/session',{method:'POST',body:'{}'});sessionID=s.id;log.innerHTML='';refresh();}catch(e){add('⚠ '+e.message,'tool');}};
 const events=new EventSource('/event');
 events.addEventListener('message.token',e=>{const d=JSON.parse(e.data);const last=log.lastChild;if(last&&last.dataset.stream)last.textContent+=d.data.token;});
 events.addEventListener('tool.called',e=>{const d=JSON.parse(e.data);add('⚙ '+d.data.name,'tool');});
 async function send(){const input=document.getElementById('prompt');const text=input.value.trim();if(!text)return;input.value='';
+ try{
  if(!sessionID)await document.getElementById('new').onclick();
  add('› '+text,'user');const stream=add('');stream.dataset.stream=1;
- const r=await(await fetch(`/session/${sessionID}/message`,{method:'POST',headers:{'content-type':'application/json'},
-  body:JSON.stringify({text,agent:document.getElementById('agent').value})})).json();
- if(!stream.textContent)stream.textContent=r.content||r.error||'';delete stream.dataset.stream;refresh();}
+ const r=await api(`/session/${sessionID}/message`,{method:'POST',
+  body:JSON.stringify({text,agent:document.getElementById('agent').value})});
+ if(!stream.textContent)stream.textContent=r.content||r.error||'';delete stream.dataset.stream;refresh();
+ }catch(e){add('⚠ '+e.message,'tool');}}
 document.getElementById('send').onclick=send;
 document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter')send();});
-refresh();
+testConnection().then(()=>refresh()).catch(e=>add('⚠ '+e.message+'\nRun: easydev serve --hostname 0.0.0.0 --port 4096','tool'));
 </script></body></html>

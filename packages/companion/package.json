@@ -1,0 +1,3 @@
+{"name":"@easydev/companion","version":"0.1.0","private":true,"license":"MIT",
+ "description":"Easy Dev companion server (Kotlin/Ktor): accounts, encrypted server tokens, proxy, website",
+ "scripts":{"build":"./gradlew installDist --no-daemon","test":"./gradlew test --no-daemon","start":"./run.sh"}}

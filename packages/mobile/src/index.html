@@ -105,8 +105,8 @@ header button{padding:6px 10px}
 <script>
 "use strict";
 const I18N={
- en:{setupHint:"Run  easydev serve --hostname 0.0.0.0  on your computer or VPS, then enter its address here.",serverUrl:"Server URL",password:"Password (if set)",connect:"Connect",sessions:"Sessions",newSession:"+ New session",close:"Close",settings:"Settings",autoApprove:"Auto-approve tool permissions",save:"Save",changes:"Modified files / diff",permission:"Permission requested",reject:"Reject",allowAlways:"Allow always",allowOnce:"Allow once",send:"Send",ask:"Ask Easy Dev…",noDiff:"No changes.",defaultModel:"Default model",connected:"Connected",connectFail:"Could not connect. Check the address, that the server is running, and the password.",cost:"cost"},
- fa:{setupHint:"روی کامپیوتر یا سرورت بزن  easydev serve --hostname 0.0.0.0  و آدرسش رو اینجا وارد کن.",serverUrl:"آدرس سرور",password:"رمز (اگه گذاشتی)",connect:"اتصال",sessions:"سشن‌ها",newSession:"+ سشن جدید",close:"بستن",settings:"تنظیمات",autoApprove:"تأیید خودکار مجوز ابزارها",save:"ذخیره",changes:"فایل‌های تغییرکرده / دیف",permission:"درخواست مجوز",reject:"رد کن",allowAlways:"همیشه اجازه بده",allowOnce:"یک بار اجازه بده",send:"بفرست",ask:"از Easy Dev بپرس…",noDiff:"تغییری نیست.",defaultModel:"مدل پیش‌فرض",connected:"متصل شد",connectFail:"اتصال نشد. آدرس، روشن بودن سرور و رمز رو چک کن.",cost:"هزینه"}};
+ en:{setupHint:"Run  easydev serve --hostname 0.0.0.0  on your computer or VPS, then enter its address here.",serverUrl:"Server URL",password:"Password (if set)",connect:"Connect",sessions:"Sessions",newSession:"+ New session",close:"Close",settings:"Settings",autoApprove:"Auto-approve tool permissions",save:"Save",changes:"Modified files / diff",permission:"Permission requested",reject:"Reject",allowAlways:"Allow always",allowOnce:"Allow once",send:"Send",ask:"Ask Easy Dev…",noDiff:"No changes.",defaultModel:"Default model",connected:"Connected",connectFail:"Could not connect. Check the address, that the server is running, and the password.",cost:"cost",notApi:"This address is not an Easy Dev API (got HTML). Check the URL and port.",testing:"Testing connection…"},
+ fa:{setupHint:"روی کامپیوتر یا سرورت بزن  easydev serve --hostname 0.0.0.0  و آدرسش رو اینجا وارد کن.",serverUrl:"آدرس سرور",password:"رمز (اگه گذاشتی)",connect:"اتصال",sessions:"سشن‌ها",newSession:"+ سشن جدید",close:"بستن",settings:"تنظیمات",autoApprove:"تأیید خودکار مجوز ابزارها",save:"ذخیره",changes:"فایل‌های تغییرکرده / دیف",permission:"درخواست مجوز",reject:"رد کن",allowAlways:"همیشه اجازه بده",allowOnce:"یک بار اجازه بده",send:"بفرست",ask:"از Easy Dev بپرس…",noDiff:"تغییری نیست.",defaultModel:"مدل پیش‌فرض",connected:"متصل شد",connectFail:"اتصال نشد. آدرس، روشن بودن سرور و رمز رو چک کن.",cost:"هزینه",notApi:"این آدرس API ایزی‌دِو نیست (HTML برگشت). آدرس و پورت رو چک کن.",testing:"در حال تست اتصال…"}};
 const $=id=>document.getElementById(id);
 const store={get server(){return localStorage.getItem("ed.server")||""},set server(v){localStorage.setItem("ed.server",v)},
  get pass(){return localStorage.getItem("ed.pass")||""},set pass(v){localStorage.setItem("ed.pass",v)},
@@ -124,9 +124,26 @@ function toggleLang(){lang=lang==="fa"?"en":"fa";store.lang=lang;applyLang();ren
 $("langBtn1").onclick=toggleLang;$("langBtn2").onclick=toggleLang;
 
 function normalizeUrl(u){u=(u||"").trim().replace(/\/+$/,"");if(u&&!/^https?:\/\//i.test(u))u="http://"+u;return u;}
+const NOT_API="This address is not an Easy Dev API (got HTML). Check the URL and port.";
+async function parseJson(r){const ct=r.headers.get("content-type")||"";
+ if(!ct.includes("application/json")){await r.text().catch(()=> "");throw new Error(t("notApi")||NOT_API);}
+ try{return await r.json();}catch(e){throw new Error(t("notApi")||NOT_API);}}
 async function api(path,init={}){const r=await fetch(store.server+path,{...init,headers:{"content-type":"application/json",
- ...(store.pass?{authorization:"Bearer "+store.pass}:{}),...(init.headers||{})}});
- if(!r.ok)throw new Error("HTTP "+r.status+": "+(await r.text()).slice(0,300));return r.json();}
+ accept:"application/json",...(store.pass?{authorization:"Bearer "+store.pass}:{}),...(init.headers||{})}});
+ const data=await parseJson(r);
+ if(!r.ok)throw new Error("HTTP "+r.status+": "+(data&&data.error?data.error:JSON.stringify(data).slice(0,300)));
+ return data;}
+// Connectivity test BEFORE connect/login: GET /health must return JSON {ok:true}
+// (older servers: /global/health {healthy:true}). HTML here = wrong address/port.
+async function testConnection(url,pass){const base=normalizeUrl(url);
+ for(const path of ["/health","/global/health"]){
+  const r=await fetch(base+path,{headers:{accept:"application/json",...(pass?{authorization:"Bearer "+pass}:{})}});
+  if(r.status===404){await r.text().catch(()=> "");continue;}
+  const data=await parseJson(r);
+  if(!r.ok)throw new Error("HTTP "+r.status+": "+(data&&data.error?data.error:"health check failed"));
+  if(data.ok!==true&&data.healthy!==true)throw new Error(t("notApi")||NOT_API);
+  return data;}
+ throw new Error(t("notApi")||NOT_API);}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function md(s){let h=esc(s);h=h.replace(/```(\w*)\n([\s\S]*?)```/g,(m,l,c)=>"<pre>"+c+"</pre>");
  h=h.replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g,"<b>$1</b>");return h;}
@@ -135,8 +152,8 @@ function addMsg(text,cls){const d=document.createElement("div");d.className="msg
  $("log").scrollTop=$("log").scrollHeight;return d;}
 
 async function connect(url,pass){
+ await testConnection(url,pass||"");
  store.server=normalizeUrl(url);store.pass=pass||"";
- const health=await api("/global/health");if(!health.healthy)throw new Error("unhealthy");
  const [agents,providers,config]=await Promise.all([api("/agent"),api("/provider"),api("/config")]);
  const aSel=$("agentSel");aSel.innerHTML="";
  agents.filter(a=>a.mode!=="subagent").forEach(a=>{const o=document.createElement("option");
@@ -173,7 +190,8 @@ function addTool(name,output){const d=document.createElement("details");d.classN
 function startEvents(){if(esAbort)esAbort.abort();esAbort=new AbortController();
  (async()=>{let delay=1000;
   while(!esAbort.signal.aborted){try{
-   const r=await fetch(store.server+"/event",{headers:store.pass?{authorization:"Bearer "+store.pass}:{},signal:esAbort.signal});
+   const r=await fetch(store.server+"/event",{headers:{accept:"text/event-stream",...(store.pass?{authorization:"Bearer "+store.pass}:{})},signal:esAbort.signal});
+   if(!(r.headers.get("content-type")||"").includes("text/event-stream"))throw new Error(NOT_API);
    if(!r.ok)throw new Error("HTTP "+r.status);
    $("dot").classList.add("on");delay=1000;
    const reader=r.body.getReader(),dec=new TextDecoder();let buf="";

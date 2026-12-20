@@ -1,0 +1,9 @@
+.gradle/
+build/
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+secrets.properties
+.env.local

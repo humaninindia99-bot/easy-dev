@@ -1,0 +1,15 @@
+#!/bin/sh
+# Gradle wrapper launcher. The binary gradle-wrapper.jar is generated in CI
+# (`gradle wrapper --gradle-version 8.7`) to avoid committing a binary blob.
+# If the jar exists, use the real wrapper; otherwise fall back to a system
+# Gradle 8.7+ on PATH.
+APP_HOME=$(cd "$(dirname "$0")" && pwd)
+if [ -f "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" ]; then
+  exec java -classpath "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain "$@"
+fi
+if command -v gradle >/dev/null 2>&1; then
+  exec gradle "$@"
+fi
+echo "gradle-wrapper.jar missing and no system gradle found." >&2
+echo "Install Gradle 8.7 or run: gradle wrapper --gradle-version 8.7" >&2
+exit 1

@@ -1,0 +1,1080 @@
+package com.easydev.app.ui
+
+import android.app.Application
+import android.net.Uri
+import android.util.Base64
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.easydev.app.data.AgentInfo
+import com.easydev.app.data.AppSettings
+import com.easydev.app.data.ChatMessage
+import com.easydev.app.data.ModelInfo
+import com.easydev.app.data.MsgRole
+import com.easydev.app.data.PermissionRequest
+import com.easydev.app.data.Screen
+import com.easydev.app.data.ServerProfile
+import com.easydev.app.data.SessionInfo
+import com.easydev.app.data.Store
+import com.easydev.app.data.TodoItem
+import com.easydev.app.domain.Companion
+import com.easydev.app.domain.CompanionServer
+import com.easydev.app.domain.QrImport
+import com.easydev.app.domain.Urls
+import com.easydev.app.network.Api
+import com.easydev.app.network.ApiException
+import com.easydev.app.network.CompanionApi
+import com.easydev.app.network.SseEvent
+import com.easydev.app.network.TodoParser
+import com.easydev.app.work.MonitorWorker
+import com.easydev.app.work.Notifications
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.sse.EventSource
+import org.json.JSONObject
+import java.util.UUID
+
+data class UiState(
+    val loading: Boolean = true,
+    val settings: AppSettings = AppSettings(),
+    val profiles: List<ServerProfile> = emptyList(),
+    val activeProfile: ServerProfile? = null,
+    val screen: Screen = Screen.AUTH,
+    val connected: Boolean = false,
+    val serverVersion: String? = null,
+    val error: String? = null,
+    val notice: String? = null,
+    val busy: Boolean = false,
+    val sessions: List<SessionInfo> = emptyList(),
+    val aliases: Map<String, String> = emptyMap(),
+    val currentSessionId: String? = null,
+    val messages: List<ChatMessage> = emptyList(),
+    val agents: List<AgentInfo> = emptyList(),
+    val models: List<ModelInfo> = emptyList(),
+    val defaultModel: String = "",
+    val sending: Boolean = false,
+    val todos: List<TodoItem> = emptyList(),
+    val permissions: List<PermissionRequest> = emptyList(),
+    val files: List<String> = emptyList(),
+    val filesLoading: Boolean = false,
+    val fileContentPath: String? = null,
+    val fileContent: String? = null,
+    val diff: String? = null,
+    val terminalLog: List<String> = emptyList(),
+    val terminalBusy: Boolean = false,
+    val gitOutput: String = "",
+    val gitBusy: Boolean = false,
+    val shareUrl: String? = null,
+    val statsText: String? = null,
+    val unlocked: Boolean = true,
+    val mode: String = "companion", // companion | direct
+    val companionUrl: String = Companion.DEFAULT_URL,
+    val accountEmail: String? = null,
+    val accountName: String? = null,
+    val companionServers: List<CompanionServer> = emptyList(),
+    val companionServerId: Long? = null,
+    val providerKeys: Map<String, String> = emptyMap(),
+) {
+    val currentSession: SessionInfo? get() = sessions.firstOrNull { it.id == currentSessionId }
+    fun titleOf(session: SessionInfo): String = aliases[session.id] ?: session.title
+}
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = Store(app)
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var api: Api? = null
+    private var eventSource: EventSource? = null
+    private var eventsJob: Job? = null
+    private var permissionPollJob: Job? = null
+    private var sendJob: Job? = null
+    private var streamMessageId: String? = null
+    private var lastPrompt: String? = null
+    private var lastImageBase64: String? = null
+    private var lastImageMime: String = "image/jpeg"
+
+    init {
+        viewModelScope.launch {
+            val settings = store.settings.first()
+            val profiles = store.profiles.first()
+            val activeId = store.activeProfileId.first()
+            val aliases = store.titleAliases.first()
+            val active = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+            val mode = store.connectionMode.first()
+            val companionSession = store.companionSession.first()
+            _state.update {
+                it.copy(
+                    settings = settings,
+                    profiles = profiles,
+                    activeProfile = active,
+                    aliases = aliases,
+                    loading = false,
+                    unlocked = !settings.biometricLock,
+                    mode = mode,
+                    companionUrl = companionSession?.url ?: Companion.DEFAULT_URL,
+                    accountEmail = companionSession?.email,
+                    accountName = companionSession?.name,
+                    companionServerId = companionSession?.serverId,
+                    screen = if (mode == "direct" && active != null) Screen.CHAT else Screen.AUTH,
+                )
+            }
+            when {
+                mode == "companion" && companionSession != null ->
+                    restoreCompanion(companionSession)
+                mode == "direct" && active != null -> connect(active, silent = true)
+                else -> _state.update { it.copy(screen = Screen.AUTH) }
+            }
+        }
+        viewModelScope.launch {
+            store.settings.collect { s -> _state.update { it.copy(settings = s) } }
+        }
+        viewModelScope.launch {
+            store.titleAliases.collect { a -> _state.update { it.copy(aliases = a) } }
+        }
+        viewModelScope.launch {
+            store.providerKeys.collect { keys -> _state.update { it.copy(providerKeys = keys) } }
+        }
+    }
+
+    // ---- settings / profiles ---------------------------------------------
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val next = transform(_state.value.settings)
+        _state.update { it.copy(settings = next) }
+        viewModelScope.launch { store.saveSettings(next) }
+    }
+
+    fun setUnlocked() = _state.update { it.copy(unlocked = true) }
+    fun clearError() = _state.update { it.copy(error = null) }
+    fun clearNotice() = _state.update { it.copy(notice = null) }
+    fun go(screen: Screen) = _state.update { it.copy(screen = screen) }
+
+    suspend fun testConnection(url: String, token: String): Result<String?> {
+        val normalized = Urls.normalize(url)
+            ?: return Result.failure(ApiException(Strings.t(_state.value.settings.language, "invalid_url")))
+        return try {
+            val health = Api(ServerProfile("test", "test", normalized, token)).health()
+            Result.success(health.version)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun saveAndConnect(name: String, url: String, token: String) {
+        val normalized = Urls.normalize(url)
+        if (normalized == null) {
+            _state.update { it.copy(error = Strings.t(it.settings.language, "invalid_url")) }
+            return
+        }
+        val existing = _state.value.profiles.firstOrNull { it.url == normalized }
+        val profile = existing?.copy(name = name.ifBlank { existing.name }, token = token)
+            ?: ServerProfile(
+                id = UUID.randomUUID().toString(),
+                name = name.ifBlank { normalized.removePrefix("http://").removePrefix("https://") },
+                url = normalized,
+                token = token,
+            )
+        val profiles = (_state.value.profiles.filter { it.id != profile.id } + profile)
+        _state.update { it.copy(profiles = profiles, activeProfile = profile) }
+        viewModelScope.launch { store.saveProfiles(profiles, profile.id); store.setConnectionMode("direct") }
+        _state.update { it.copy(mode = "direct") }
+        connect(profile)
+    }
+
+    fun importQr(payload: String): Boolean {
+        val imported = QrImport.parse(payload) ?: return false
+        saveAndConnect(imported.name ?: "", imported.url, imported.token ?: "")
+        return true
+    }
+
+    fun deleteProfile(profile: ServerProfile) {
+        val profiles = _state.value.profiles.filter { it.id != profile.id }
+        val active = if (_state.value.activeProfile?.id == profile.id) profiles.firstOrNull()
+        else _state.value.activeProfile
+        _state.update { it.copy(profiles = profiles, activeProfile = active) }
+        viewModelScope.launch { store.saveProfiles(profiles, active?.id) }
+        if (active != null && active.id != profile.id) connect(active)
+        if (profiles.isEmpty()) disconnect()
+    }
+
+    fun selectProfile(profile: ServerProfile) {
+        _state.update { it.copy(activeProfile = profile) }
+        viewModelScope.launch { store.setActiveProfile(profile.id) }
+        connect(profile)
+    }
+
+    fun disconnect() {
+        stopEvents()
+        api = null
+        _state.update {
+            it.copy(connected = false,
+                screen = if (it.mode == "companion") Screen.AUTH else Screen.CONNECT,
+                sessions = emptyList(),
+                messages = emptyList(), currentSessionId = null, permissions = emptyList())
+        }
+    }
+
+    // ---- companion account -------------------------------------------------
+
+    private var refreshJob: Job? = null
+
+    fun showDirectMode() {
+        _state.update { it.copy(mode = "direct", screen = Screen.CONNECT) }
+        viewModelScope.launch { store.setConnectionMode("direct") }
+    }
+
+    fun showCompanionMode() {
+        _state.update { it.copy(mode = "companion", screen = Screen.AUTH) }
+        viewModelScope.launch { store.setConnectionMode("companion") }
+    }
+
+    fun login(companionUrl: String, email: String, password: String) =
+        authenticate(companionUrl, email, password, null, register = false)
+
+    fun register(companionUrl: String, email: String, password: String, name: String?) =
+        authenticate(companionUrl, email, password, name, register = true)
+
+    private fun authenticate(
+        companionUrl: String,
+        email: String,
+        password: String,
+        name: String?,
+        register: Boolean,
+    ) {
+        val lang = _state.value.settings.language
+        if (!Companion.isValidEmail(email)) {
+            _state.update { it.copy(error = Strings.t(lang, "invalid_email")) }
+            return
+        }
+        if (password.length < 8) {
+            _state.update { it.copy(error = Strings.t(lang, "password_short")) }
+            return
+        }
+        val base = Urls.normalize(companionUrl) ?: Companion.DEFAULT_URL
+        _state.update { it.copy(busy = true, error = null, companionUrl = base) }
+        viewModelScope.launch {
+            try {
+                val companion = CompanionApi(base)
+                val tokens = if (register) {
+                    companion.register(email, password, name)
+                } else {
+                    companion.login(email, password)
+                }
+                val session = Store.CompanionSession(
+                    url = base,
+                    email = tokens.user.email.ifBlank { email.trim() },
+                    name = tokens.user.name,
+                    accessToken = tokens.accessToken,
+                    refreshToken = tokens.refreshToken,
+                    serverId = null,
+                )
+                store.saveCompanionSession(session)
+                _state.update {
+                    it.copy(mode = "companion", accountEmail = session.email,
+                        accountName = session.name, companionUrl = base)
+                }
+                scheduleRefresh(tokens.expiresInSeconds)
+                loadCompanionServers(session)
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = e.message, screen = Screen.AUTH) }
+            }
+        }
+    }
+
+    private suspend fun restoreCompanion(session: Store.CompanionSession) {
+        _state.update { it.copy(busy = true, error = null) }
+        try {
+            loadCompanionServers(session)
+        } catch (e: Exception) {
+            // Access token may have expired: try one refresh, then ask to log in.
+            val refreshed = runCatching {
+                CompanionApi(session.url).refresh(session.refreshToken)
+            }.getOrNull()
+            if (refreshed != null) {
+                val next = session.copy(
+                    accessToken = refreshed.accessToken,
+                    refreshToken = refreshed.refreshToken,
+                )
+                store.saveCompanionSession(next)
+                scheduleRefresh(refreshed.expiresInSeconds)
+                runCatching { loadCompanionServers(next) }
+                    .onFailure {
+                        _state.update { s -> s.copy(busy = false, screen = Screen.AUTH, error = it.message) }
+                    }
+            } else {
+                _state.update { it.copy(busy = false, screen = Screen.AUTH) }
+            }
+        }
+    }
+
+    /** Fetches /servers, auto-selects the first (or remembered) and connects via proxy. */
+    private suspend fun loadCompanionServers(session: Store.CompanionSession) {
+        val companion = CompanionApi(session.url)
+        val servers = companion.servers(session.accessToken)
+        _state.update { it.copy(companionServers = servers, busy = false) }
+        val chosen = servers.firstOrNull { it.id == session.serverId } ?: servers.firstOrNull()
+        if (chosen == null) {
+            _state.update { it.copy(screen = Screen.AUTH, error = Strings.t(it.settings.language, "no_servers")) }
+            return
+        }
+        connectCompanionServer(session, chosen)
+    }
+
+    fun selectCompanionServer(server: CompanionServer) {
+        viewModelScope.launch {
+            val session = store.companionSession.first() ?: return@launch
+            connectCompanionServer(session, server)
+        }
+    }
+
+    private suspend fun connectCompanionServer(session: Store.CompanionSession, server: CompanionServer) {
+        val updated = session.copy(serverId = server.id)
+        store.saveCompanionSession(updated)
+        _state.update { it.copy(companionServerId = server.id, mode = "companion") }
+        val profile = ServerProfile(
+            id = "companion-${server.id}",
+            name = server.name,
+            url = Companion.proxyBase(session.url, server.id),
+            token = session.accessToken,
+        )
+        connect(profile)
+    }
+
+    fun addCompanionServer(name: String, url: String, token: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            try {
+                val session = store.companionSession.first()
+                    ?: throw ApiException("Not logged in")
+                val normalized = Urls.normalize(url)
+                    ?: throw ApiException(Strings.t(_state.value.settings.language, "invalid_url"))
+                val created = CompanionApi(session.url)
+                    .createServer(session.accessToken, name.ifBlank { normalized }, normalized, token)
+                loadCompanionServers(session.copy(serverId = created.id))
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = e.message) }
+            }
+        }
+    }
+
+    fun logout() {
+        refreshJob?.cancel()
+        viewModelScope.launch {
+            val session = store.companionSession.first()
+            if (session != null) CompanionApi(session.url).logout(session.refreshToken)
+            store.clearCompanionSession()
+            _state.update {
+                it.copy(accountEmail = null, accountName = null,
+                    companionServers = emptyList(), companionServerId = null)
+            }
+            disconnect()
+        }
+    }
+
+    /** Refreshes the JWT before expiry and swaps the proxy client token live. */
+    private fun scheduleRefresh(expiresInSeconds: Long) {
+        refreshJob?.cancel()
+        val delayMs = ((expiresInSeconds - 120).coerceAtLeast(60)) * 1000
+        refreshJob = viewModelScope.launch {
+            delay(delayMs)
+            val session = store.companionSession.first() ?: return@launch
+            val tokens = runCatching {
+                CompanionApi(session.url).refresh(session.refreshToken)
+            }.getOrNull() ?: return@launch
+            val next = session.copy(
+                accessToken = tokens.accessToken,
+                refreshToken = tokens.refreshToken,
+            )
+            store.saveCompanionSession(next)
+            val serverId = next.serverId
+            if (serverId != null && _state.value.mode == "companion") {
+                val profile = ServerProfile(
+                    id = "companion-$serverId",
+                    name = _state.value.activeProfile?.name ?: "Easy Dev",
+                    url = Companion.proxyBase(next.url, serverId),
+                    token = tokens.accessToken,
+                )
+                val client = Api(profile)
+                api = client
+                _state.update { it.copy(activeProfile = profile) }
+                startEvents(client)
+                startPermissionPolling(client)
+            }
+            scheduleRefresh(tokens.expiresInSeconds)
+        }
+    }
+
+    // ---- provider API keys ---------------------------------------------------
+
+    fun saveProviderKey(provider: String, key: String) {
+        if (provider.isBlank() || key.isBlank()) return
+        viewModelScope.launch {
+            store.saveProviderKey(provider, key.trim(), _state.value.providerKeys)
+            val lang = _state.value.settings.language
+            val sent = runCatching { api?.setProviderKey(provider, key.trim()) ?: false }
+                .getOrDefault(false)
+            _state.update {
+                it.copy(notice = Strings.t(lang, if (sent) "key_saved_server" else "key_saved_local"))
+            }
+        }
+    }
+
+    // ---- connection --------------------------------------------------------
+
+    fun connect(profile: ServerProfile, silent: Boolean = false) {
+        val client = Api(profile)
+        api = client
+        _state.update { it.copy(busy = true, error = null, activeProfile = profile) }
+        viewModelScope.launch {
+            try {
+                val health = client.health()
+                val agents = runCatching { client.agents() }.getOrDefault(emptyList())
+                val models = runCatching { client.models() }.getOrDefault(emptyList())
+                val defaultModel = runCatching { client.configModel() }.getOrDefault("")
+                _state.update {
+                    it.copy(
+                        connected = true, busy = false, serverVersion = health.version,
+                        agents = agents, models = models, defaultModel = defaultModel,
+                        screen = Screen.CHAT,
+                        notice = if (silent) null else Strings.t(it.settings.language, "connected"),
+                    )
+                }
+                startEvents(client)
+                startPermissionPolling(client)
+                refreshSessions(openFirst = true)
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        connected = false, busy = false,
+                        screen = if (it.mode == "companion") Screen.AUTH else Screen.CONNECT,
+                        error = e.message ?: "Connection failed",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startEvents(client: Api) {
+        stopEvents()
+        eventsJob = viewModelScope.launch {
+            var backoffMs = 1_000L
+            while (isActive) {
+                val failed = kotlinx.coroutines.CompletableDeferred<Throwable?>()
+                eventSource = client.openEvents(
+                    onEvent = { event ->
+                        backoffMs = 1_000L
+                        handleEvent(event)
+                    },
+                    onFailure = { t -> if (!failed.isCompleted) failed.complete(t) },
+                )
+                failed.await()
+                eventSource?.cancel()
+                if (!isActive) break
+                _state.update { it.copy(connected = false) }
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                // Re-check health before reopening the stream.
+                runCatching { client.health() }
+                    .onSuccess { _state.update { s -> s.copy(connected = true) } }
+            }
+        }
+    }
+
+    private fun stopEvents() {
+        eventsJob?.cancel()
+        eventsJob = null
+        permissionPollJob?.cancel()
+        permissionPollJob = null
+        eventSource?.cancel()
+        eventSource = null
+    }
+
+    private fun startPermissionPolling(client: Api) {
+        permissionPollJob?.cancel()
+        permissionPollJob = viewModelScope.launch {
+            while (isActive) {
+                runCatching { client.pendingPermissions() }.onSuccess { pending ->
+                    val known = _state.value.permissions.map { it.id }.toSet()
+                    val fresh = pending.filter { it.id !in known }
+                    _state.update { it.copy(permissions = pending) }
+                    if (fresh.isNotEmpty() && _state.value.settings.notifications) {
+                        fresh.forEach { perm ->
+                            Notifications.notify(
+                                getApplication(), perm.id.hashCode(),
+                                "Easy Dev — permission requested",
+                                "${perm.tool} → ${perm.target}",
+                            )
+                        }
+                    }
+                }
+                delay(10_000)
+            }
+        }
+    }
+
+    private fun handleEvent(event: SseEvent) {
+        val current = _state.value.currentSessionId
+        when (event.type) {
+            "message.token" -> {
+                if (event.sessionId != null && current != null && event.sessionId != current) return
+                val token = event.data?.optString("token") ?: return
+                val id = streamMessageId ?: return
+                _state.update { s ->
+                    s.copy(messages = s.messages.map { m ->
+                        if (m.id == id) m.copy(content = m.content + token) else m
+                    })
+                }
+            }
+            "tool.called" -> {
+                if (event.sessionId != null && current != null && event.sessionId != current) return
+                val data = event.data ?: return
+                val name = data.optString("name", "tool")
+                val args = data.optJSONObject("args")?.toString(1) ?: data.optString("args")
+                if (name == "todowrite") {
+                    val todos = TodoParser.parseTodos(
+                        data.optJSONObject("args") ?: JSONObject().put("todos", data.optJSONArray("args"))
+                    )
+                    if (todos.isNotEmpty()) _state.update { it.copy(todos = todos) }
+                }
+                val msg = ChatMessage(
+                    id = "tool_" + data.optString("id", UUID.randomUUID().toString()),
+                    role = MsgRole.TOOL, content = args, toolName = name, toolOutput = args,
+                )
+                _state.update { s ->
+                    // Keep tool cards above the still-streaming assistant bubble.
+                    val streamIdx = s.messages.indexOfFirst { it.id == streamMessageId }
+                    val next = if (streamIdx >= 0) {
+                        s.messages.toMutableList().apply { add(streamIdx, msg) }
+                    } else s.messages + msg
+                    s.copy(messages = next)
+                }
+            }
+            "tool.result" -> {
+                if (event.sessionId != null && current != null && event.sessionId != current) return
+                val data = event.data ?: return
+                val toolId = "tool_" + data.optString("id")
+                val output = data.optString("output")
+                _state.update { s ->
+                    s.copy(messages = s.messages.map { m ->
+                        if (m.id == toolId) m.copy(content = output, toolOutput = output) else m
+                    })
+                }
+            }
+            "todo.updated" -> {
+                val todos = TodoParser.parseTodos(event.data)
+                if (todos.isNotEmpty()) _state.update { it.copy(todos = todos) }
+            }
+            "permission.request" -> {
+                val data = event.data ?: return
+                val perm = PermissionRequest(
+                    id = data.optString("id"),
+                    sessionId = event.sessionId ?: "",
+                    tool = data.optString("tool"),
+                    target = data.optString("target"),
+                )
+                if (perm.id.isBlank()) return
+                _state.update { s ->
+                    if (s.permissions.any { it.id == perm.id }) s
+                    else s.copy(permissions = s.permissions + perm)
+                }
+                if (_state.value.settings.notifications) {
+                    Notifications.notify(
+                        getApplication(), perm.id.hashCode(),
+                        "Easy Dev — permission requested", "${perm.tool} → ${perm.target}",
+                    )
+                }
+            }
+            "permission.resolved" -> {
+                val id = event.data?.optString("id") ?: return
+                _state.update { s -> s.copy(permissions = s.permissions.filter { it.id != id }) }
+            }
+            "session.idle" -> {
+                viewModelScope.launch { refreshSessions(openFirst = false) }
+            }
+        }
+    }
+
+    // ---- sessions ----------------------------------------------------------
+
+    suspend fun refreshSessions(openFirst: Boolean) {
+        val client = api ?: return
+        runCatching { client.sessions() }.onSuccess { list ->
+            _state.update { it.copy(sessions = list) }
+            if (openFirst && _state.value.currentSessionId == null && list.isNotEmpty()) {
+                val last = store.lastSessionId.first()
+                val target = list.firstOrNull { it.id == last } ?: list.first()
+                openSession(target.id)
+            }
+        }.onFailure { e ->
+            _state.update { it.copy(error = e.message) }
+        }
+    }
+
+    fun refreshSessionsAsync() {
+        viewModelScope.launch { refreshSessions(openFirst = false) }
+    }
+
+    fun newSession() {
+        val client = api ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            try {
+                val s = client.createSession(
+                    _state.value.settings.agent,
+                    _state.value.settings.model.ifBlank { null },
+                )
+                refreshSessions(openFirst = false)
+                _state.update {
+                    it.copy(busy = false, currentSessionId = s.id, messages = emptyList(),
+                        todos = emptyList(), screen = Screen.CHAT)
+                }
+                store.setLastSession(s.id)
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = e.message) }
+            }
+        }
+    }
+
+    fun openSession(id: String) {
+        val client = api ?: return
+        _state.update { it.copy(currentSessionId = id, screen = Screen.CHAT, busy = true, todos = emptyList()) }
+        viewModelScope.launch {
+            store.setLastSession(id)
+            try {
+                val msgs = client.messages(id)
+                _state.update { it.copy(messages = msgs, busy = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = e.message, messages = emptyList()) }
+            }
+        }
+    }
+
+    fun deleteSession(session: SessionInfo) {
+        val client = api ?: return
+        viewModelScope.launch {
+            try {
+                client.deleteSession(session.id)
+                if (_state.value.currentSessionId == session.id) {
+                    _state.update { it.copy(currentSessionId = null, messages = emptyList()) }
+                }
+                refreshSessions(openFirst = false)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun renameSession(session: SessionInfo, title: String) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            store.saveAlias(session.id, title.trim(), _state.value.aliases)
+            // Server may not support rename yet; local alias keeps it working.
+            runCatching { api?.renameSession(session.id, title.trim()) }
+            refreshSessions(openFirst = false)
+        }
+    }
+
+    fun forkSession(session: SessionInfo) {
+        val client = api ?: return
+        viewModelScope.launch {
+            try {
+                val forked = client.forkSession(session.id)
+                refreshSessions(openFirst = false)
+                openSession(forked.id)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun shareSession(session: SessionInfo) {
+        val client = api ?: return
+        viewModelScope.launch {
+            try {
+                val url = client.shareSession(session.id)
+                _state.update { it.copy(shareUrl = url) }
+                refreshSessions(openFirst = false)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun unshareSession(session: SessionInfo) {
+        val client = api ?: return
+        viewModelScope.launch {
+            try {
+                client.unshareSession(session.id)
+                _state.update { it.copy(shareUrl = null) }
+                refreshSessions(openFirst = false)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun clearShareUrl() = _state.update { it.copy(shareUrl = null) }
+
+    suspend fun exportSession(session: SessionInfo, format: String): Result<String> {
+        val client = api ?: return Result.failure(ApiException("Not connected"))
+        return runCatching { client.exportSession(session.id, format) }
+    }
+
+    fun revertSession(session: SessionInfo, redo: Boolean = false) {
+        val client = api ?: return
+        viewModelScope.launch {
+            try {
+                if (redo) client.redoSession(session.id) else client.undoSession(session.id)
+                loadDiff()
+                _state.update { it.copy(notice = if (redo) "Redo done" else "Reverted") }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun compactSession(session: SessionInfo) {
+        val client = api ?: return
+        viewModelScope.launch {
+            try {
+                client.compactSession(session.id)
+                refreshSessions(openFirst = false)
+                _state.update { it.copy(notice = "Compacted") }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun loadDiff() {
+        val client = api ?: return
+        val id = _state.value.currentSessionId ?: return
+        viewModelScope.launch {
+            try {
+                val diff = client.sessionDiff(id)
+                _state.update { it.copy(diff = diff) }
+            } catch (e: Exception) {
+                _state.update { it.copy(diff = null, error = e.message) }
+            }
+        }
+    }
+
+    fun clearDiff() = _state.update { it.copy(diff = null) }
+
+    fun loadStats() {
+        val client = api ?: return
+        viewModelScope.launch {
+            runCatching { client.stats() }.onSuccess { stats ->
+                _state.update {
+                    it.copy(
+                        statsText = "sessions=${stats.optLong("sessions")} " +
+                            "messages=${stats.optLong("messages")} " +
+                            "cost=$${"%.4f".format(stats.optDouble("cost"))} " +
+                            "in=${stats.optLong("inputTokens")} out=${stats.optLong("outputTokens")}"
+                    )
+                }
+            }.onFailure { e -> _state.update { it.copy(error = e.message) } }
+        }
+    }
+
+    // ---- chat --------------------------------------------------------------
+
+    fun send(text: String, imageUri: Uri? = null) {
+        val prompt = text.trim()
+        if (prompt.isEmpty() && imageUri == null) return
+        if (prompt.startsWith("!") && prompt.length > 1) {
+            runTerminal(prompt.drop(1).trim(), fromChat = true)
+            return
+        }
+        lastPrompt = prompt
+        sendJob?.cancel()
+        sendJob = viewModelScope.launch {
+            val client = api
+            if (client == null) {
+                _state.update { it.copy(error = "Not connected") }
+                return@launch
+            }
+            var imageBase64: String? = null
+            var imageMime = "image/jpeg"
+            if (imageUri != null) {
+                val encoded = encodeImage(imageUri)
+                imageBase64 = encoded?.first
+                imageMime = encoded?.second ?: imageMime
+            }
+            lastImageBase64 = imageBase64
+            lastImageMime = imageMime
+            doSend(client, prompt, imageBase64, imageMime)
+        }
+    }
+
+    fun retryLast() {
+        val prompt = lastPrompt ?: return
+        val client = api ?: return
+        sendJob?.cancel()
+        sendJob = viewModelScope.launch { doSend(client, prompt, lastImageBase64, lastImageMime) }
+    }
+
+    private suspend fun doSend(client: Api, prompt: String, imageBase64: String?, imageMime: String) {
+        _state.update { it.copy(sending = true, error = null) }
+        try {
+            var sessionId = _state.value.currentSessionId
+            if (sessionId == null) {
+                val created = client.createSession(
+                    _state.value.settings.agent,
+                    _state.value.settings.model.ifBlank { null },
+                )
+                sessionId = created.id
+                _state.update { it.copy(currentSessionId = sessionId) }
+                store.setLastSession(sessionId)
+                refreshSessions(openFirst = false)
+            }
+            val displayText = if (imageBase64 != null) {
+                (prompt + "\n[" + Strings.t(_state.value.settings.language, "image_attached") + "]").trim()
+            } else prompt
+            val userMsg = ChatMessage(
+                id = "local_" + UUID.randomUUID().toString(),
+                role = MsgRole.USER, content = displayText,
+                created = System.currentTimeMillis(),
+            )
+            val streamId = "stream_" + UUID.randomUUID().toString()
+            streamMessageId = streamId
+            val streamMsg = ChatMessage(
+                id = streamId, role = MsgRole.ASSISTANT, content = "",
+                created = System.currentTimeMillis(), streaming = true,
+            )
+            _state.update { it.copy(messages = it.messages + userMsg + streamMsg) }
+
+            val profile = _state.value.activeProfile
+            val startUpdated = _state.value.currentSession?.updated ?: System.currentTimeMillis()
+            if (profile != null && _state.value.settings.notifications) {
+                MonitorWorker.enqueue(getApplication(), profile, sessionId, startUpdated)
+            }
+
+            val finalContent = client.sendMessage(
+                sessionId = sessionId,
+                text = prompt.ifBlank { "Describe this image." },
+                agent = _state.value.settings.agent,
+                model = _state.value.settings.model.ifBlank { null },
+                autoApprove = _state.value.settings.autoApprove,
+                imageBase64 = imageBase64,
+                imageMime = imageMime,
+            )
+            _state.update { s ->
+                s.copy(messages = s.messages.map { m ->
+                    if (m.id == streamId) {
+                        m.copy(
+                            content = m.content.ifBlank { finalContent },
+                            streaming = false,
+                        )
+                    } else m
+                }.filter { !(it.id == streamId && it.content.isBlank()) })
+            }
+            if (_state.value.settings.notifications) {
+                Notifications.notify(
+                    getApplication(), sessionId.hashCode(),
+                    "Easy Dev — finished",
+                    finalContent.take(140).ifBlank { "Done" },
+                )
+            }
+            refreshSessions(openFirst = false)
+        } catch (e: CancellationException) {
+            _state.update { s ->
+                s.copy(messages = s.messages.map { m ->
+                    if (m.streaming) m.copy(streaming = false, content = m.content + "\n[stopped]") else m
+                })
+            }
+            throw e
+        } catch (e: Exception) {
+            val streamId = streamMessageId
+            _state.update { s ->
+                s.copy(
+                    error = e.message,
+                    messages = s.messages.map { m ->
+                        if (m.id == streamId) {
+                            m.copy(streaming = false, error = true,
+                                content = m.content.ifBlank { "⚠ ${e.message}" })
+                        } else m
+                    },
+                )
+            }
+        } finally {
+            streamMessageId = null
+            _state.update { it.copy(sending = false) }
+        }
+    }
+
+    fun abort() {
+        val sessionId = _state.value.currentSessionId
+        sendJob?.cancel()
+        _state.update { it.copy(sending = false) }
+        if (sessionId != null) {
+            viewModelScope.launch { runCatching { api?.abortSession(sessionId) } }
+        }
+    }
+
+    private fun encodeImage(uri: Uri): Pair<String, String>? {
+        return try {
+            val resolver = getApplication<Application>().contentResolver
+            val mime = resolver.getType(uri) ?: "image/jpeg"
+            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            // Cap at ~4 MB to keep the request sane.
+            val capped = if (bytes.size > 4 * 1024 * 1024) bytes.copyOf(4 * 1024 * 1024) else bytes
+            Base64.encodeToString(capped, Base64.NO_WRAP) to mime
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // ---- permissions ---------------------------------------------------------
+
+    fun answerPermission(perm: PermissionRequest, reply: String) {
+        _state.update { s -> s.copy(permissions = s.permissions.filter { it.id != perm.id }) }
+        viewModelScope.launch {
+            try {
+                api?.answerPermission(perm.id, reply)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    // ---- files ---------------------------------------------------------------
+
+    fun loadFiles(query: String = "") {
+        val client = api ?: return
+        _state.update { it.copy(filesLoading = true) }
+        viewModelScope.launch {
+            try {
+                val files = client.files(query)
+                _state.update { it.copy(files = files, filesLoading = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(filesLoading = false, error = e.message) }
+            }
+        }
+    }
+
+    suspend fun searchFiles(query: String): List<String> =
+        runCatching { api?.files(query) ?: emptyList() }.getOrDefault(emptyList())
+
+    fun openFile(path: String) {
+        val client = api ?: return
+        _state.update { it.copy(fileContentPath = path, fileContent = null, busy = true) }
+        viewModelScope.launch {
+            try {
+                val content = client.fileContent(path)
+                _state.update { it.copy(fileContent = content, busy = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(fileContent = "⚠ ${e.message}", busy = false) }
+            }
+        }
+    }
+
+    fun closeFile() = _state.update { it.copy(fileContentPath = null, fileContent = null) }
+
+    // ---- terminal --------------------------------------------------------------
+
+    fun runTerminal(command: String, fromChat: Boolean = false) {
+        val cmd = command.trim().removePrefix("!")
+        if (cmd.isBlank()) return
+        val client = api
+        _state.update {
+            it.copy(
+                terminalBusy = true,
+                terminalLog = it.terminalLog + "$ $cmd",
+                screen = if (fromChat) it.screen else Screen.TERMINAL,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                if (client == null) throw ApiException("Not connected")
+                val output = try {
+                    client.terminal(cmd, _state.value.currentSessionId, _state.value.settings.autoApprove)
+                } catch (e: ApiException) {
+                    if (e.status == 404) {
+                        // Fallback: ask the agent to run it in the session.
+                        var sessionId = _state.value.currentSessionId
+                        if (sessionId == null) {
+                            val created = client.createSession(_state.value.settings.agent, null)
+                            sessionId = created.id
+                            _state.update { it.copy(currentSessionId = sessionId) }
+                        }
+                        client.sendMessage(
+                            sessionId,
+                            "Run this shell command and reply with only its output:\n```sh\n$cmd\n```",
+                            _state.value.settings.agent,
+                            _state.value.settings.model.ifBlank { null },
+                            autoApprove = _state.value.settings.autoApprove,
+                        )
+                    } else throw e
+                }
+                _state.update {
+                    it.copy(terminalBusy = false, terminalLog = it.terminalLog + output.ifBlank { "(no output)" })
+                }
+                if (fromChat) {
+                    val msg = ChatMessage(
+                        id = "term_" + UUID.randomUUID().toString(),
+                        role = MsgRole.TOOL, content = output,
+                        toolName = "!$cmd", toolOutput = output,
+                    )
+                    _state.update { it.copy(messages = it.messages + msg) }
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(terminalBusy = false, terminalLog = it.terminalLog + "⚠ ${e.message}")
+                }
+            }
+        }
+    }
+
+    // ---- git -------------------------------------------------------------------
+
+    fun git(action: String, commitMessage: String = "") {
+        val client = api ?: return
+        _state.update { it.copy(gitBusy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val output = when (action) {
+                    "status" -> client.gitStatus()
+                    "diff" -> client.gitDiff()
+                    "branch" -> client.gitBranches()
+                    "commit" -> client.gitCommit(commitMessage, _state.value.settings.autoApprove)
+                    "push" -> client.gitPush(_state.value.settings.autoApprove)
+                    else -> ""
+                }
+                _state.update { it.copy(gitBusy = false, gitOutput = output.ifBlank { "(empty)" }) }
+            } catch (e: ApiException) {
+                val hint = if (e.status == 404) {
+                    "\n\nThis server version has no /git endpoint yet. " +
+                        "Use the session Diff button, or ask the agent / terminal to run git."
+                } else ""
+                _state.update { it.copy(gitBusy = false, gitOutput = "⚠ ${e.message}$hint") }
+            } catch (e: Exception) {
+                _state.update { it.copy(gitBusy = false, gitOutput = "⚠ ${e.message}") }
+            }
+        }
+    }
+
+    // ---- misc --------------------------------------------------------------------
+
+    fun clearCache() {
+        viewModelScope.launch {
+            store.clearCache()
+            _state.update {
+                it.copy(aliases = emptyMap(), notice = Strings.t(it.settings.language, "cache_cleared"))
+            }
+        }
+    }
+
+    override fun onCleared() {
+        stopEvents()
+        super.onCleared()
+    }
+}

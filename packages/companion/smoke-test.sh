@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Smoke test against a running companion: /health, register, login, /me, save server.
+# Usage: BASE_URL=http://127.0.0.1:8080 ./smoke-test.sh
+set -euo pipefail
+BASE="${BASE_URL:-http://127.0.0.1:8080}"
+EMAIL="smoke-$(date +%s)-$RANDOM@example.com"
+PASS="smoke-password-123"
+json_field() { grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed 's/.*:[[:space:]]*"//;s/"$//'; }
+
+echo "== GET /health"
+HEALTH=$(curl -fsS -H 'Accept: application/json' "$BASE/health"); echo "$HEALTH"
+echo "$HEALTH" | grep -q '"ok":true' || { echo "FAIL: health not ok"; exit 1; }
+
+echo "== POST /auth/register ($EMAIL)"
+REG=$(curl -fsS -X POST "$BASE/auth/register" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"name\":\"Smoke\"}"); echo "$REG" | head -c 200; echo
+ACCESS=$(echo "$REG" | json_field accessToken); [ -n "$ACCESS" ] || { echo "FAIL: no accessToken"; exit 1; }
+
+echo "== POST /auth/login"
+LOGIN=$(curl -fsS -X POST "$BASE/auth/login" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\"}")
+ACCESS=$(echo "$LOGIN" | json_field accessToken); [ -n "$ACCESS" ] || { echo "FAIL: login"; exit 1; }
+
+echo "== GET /me"
+curl -fsS "$BASE/me" -H "Authorization: Bearer $ACCESS" -H 'Accept: application/json'; echo
+
+echo "== POST /servers (save easydev server with token)"
+SRV=$(curl -fsS -X POST "$BASE/servers" -H "Authorization: Bearer $ACCESS" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json' \
+  -d '{"name":"smoke-server","url":"http://127.0.0.1:4096","token":"smoke-token"}'); echo "$SRV"
+echo "$SRV" | grep -q 'smoke-token' && { echo "FAIL: token leaked in response"; exit 1; }
+echo "$SRV" | grep -q '"hasToken":true' || { echo "FAIL: hasToken"; exit 1; }
+
+echo "== GET /servers"
+curl -fsS "$BASE/servers" -H "Authorization: Bearer $ACCESS" -H 'Accept: application/json'; echo
+echo "SMOKE OK"
