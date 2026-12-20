@@ -2,8 +2,42 @@ package com.easydev.companion
 
 import kotlinx.serialization.Serializable
 
-@Serializable data class ErrorResponse(val error: String)
-@Serializable data class HealthResponse(val ok: Boolean, val version: String, val service: String = "easydev-companion")
+/**
+ * Structured error. `error` keeps the human-readable message for backwards
+ * compatibility with existing clients; `code` is the stable machine-readable
+ * identifier and `requestId` correlates with the X-Request-Id header / logs.
+ */
+@Serializable
+data class ErrorResponse(
+    val error: String,
+    val code: String = "error",
+    val message: String = error,
+    val requestId: String? = null,
+)
+
+@Serializable data class DbHealth(val ok: Boolean, val latencyMs: Long)
+@Serializable data class UpstreamHealth(
+    val configured: Boolean,
+    val ok: Boolean,
+    val latencyMs: Long? = null,
+    val version: String? = null,
+)
+
+/**
+ * Deep health. `ok`/`version`/`service` are the original fields; `status` is
+ * "ok" | "degraded" (db fine, upstream down) | "down" (db unreachable).
+ */
+@Serializable
+data class HealthResponse(
+    val ok: Boolean,
+    val version: String,
+    val service: String = "easydev-companion",
+    val status: String = if (ok) "ok" else "down",
+    val uptimeSeconds: Long = 0,
+    val db: DbHealth? = null,
+    val upstream: UpstreamHealth? = null,
+)
+
 @Serializable data class RegisterRequest(val email: String, val password: String, val name: String? = null)
 @Serializable data class LoginRequest(val email: String, val password: String)
 @Serializable data class RefreshRequest(val refreshToken: String)
@@ -21,3 +55,63 @@ import kotlinx.serialization.Serializable
 )
 @Serializable data class ServerListResponse(val servers: List<ServerDto>)
 @Serializable data class OkResponse(val ok: Boolean)
+
+@Serializable
+data class AuditEventDto(
+    val id: Long,
+    val event: String,
+    val ip: String?,
+    val userAgent: String?,
+    val detail: String?,
+    val createdAt: Long,
+)
+@Serializable data class AuditListResponse(val events: List<AuditEventDto>)
+
+@Serializable
+data class SessionDto(
+    /** Refresh-token family id; one per login/device. */
+    val id: String,
+    val createdAt: Long,
+    val expiresAt: Long,
+    val ip: String?,
+    val userAgent: String?,
+)
+@Serializable data class SessionListResponse(val sessions: List<SessionDto>)
+
+@Serializable
+data class LatencySnapshot(
+    val count: Long,
+    val avgMs: Double,
+    val maxMs: Long,
+    /** Cumulative histogram bucket upper bounds (ms) -> count. */
+    val buckets: Map<String, Long>,
+)
+
+@Serializable
+data class MetricsSnapshot(
+    val service: String = "easydev-companion",
+    val version: String,
+    val uptimeSeconds: Long,
+    val requestsTotal: Long,
+    val errorsTotal: Long,
+    val clientErrorsTotal: Long,
+    val rateLimitedTotal: Long,
+    val authFailuresTotal: Long,
+    val refreshReuseDetectedTotal: Long,
+    val proxyRequestsTotal: Long,
+    val proxyErrorsTotal: Long,
+    val proxyRetriesTotal: Long,
+    val requestsByRoute: Map<String, Long>,
+    val requestsByStatusClass: Map<String, Long>,
+    val latency: LatencySnapshot,
+    val proxyLatency: LatencySnapshot,
+    val dbPool: DbPoolSnapshot? = null,
+)
+
+@Serializable
+data class DbPoolSnapshot(
+    val activeConnections: Int,
+    val idleConnections: Int,
+    val totalConnections: Int,
+    val threadsAwaitingConnection: Int,
+)

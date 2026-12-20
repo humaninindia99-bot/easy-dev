@@ -26,6 +26,8 @@ import okhttp3.sse.EventSources
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -59,18 +61,31 @@ class Api(private val profile: ServerProfile) {
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
+        /**
+         * Regular requests: bounded end-to-end by callTimeout so a hung
+         * server can never wedge the UI; retryOnConnectionFailure lets
+         * OkHttp transparently retry idempotent connection drops.
+         */
         val client: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
 
-        /** Long-lived client for SSE + prompt POSTs (agent runs can take minutes). */
+        /**
+         * Long-lived client for SSE + prompt POSTs (agent runs can take
+         * minutes): no read/call timeout, but connect/write stay bounded and
+         * HTTP/2 pings every 20s detect dead peers so SSE can reconnect.
+         */
         val streamingClient: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            .pingInterval(30, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -89,24 +104,41 @@ class Api(private val profile: ServerProfile) {
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resumeWithException(
-                        ApiException("Cannot reach $baseUrl (${e.message ?: "network error"}). Is the server running?")
-                    )
+                    if (cont.isActive) cont.resumeWithException(ApiException(describe(e)))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    response.use {
-                        val body = it.body?.string() ?: ""
-                        val contentType = it.header("Content-Type")
-                        if (ApiValidation.looksLikeHtml(contentType, body)) {
-                            if (cont.isActive) cont.resumeWithException(ApiException(ApiValidation.HTML_ERROR, it.code))
-                            return
+                    try {
+                        response.use {
+                            val body = it.body?.string() ?: ""
+                            val contentType = it.header("Content-Type")
+                            if (ApiValidation.looksLikeHtml(contentType, body)) {
+                                if (cont.isActive) {
+                                    cont.resumeWithException(
+                                        ApiException(ApiValidation.HTML_ERROR, it.code)
+                                    )
+                                }
+                                return
+                            }
+                            if (cont.isActive) cont.resume(it.code to body)
                         }
-                        if (cont.isActive) cont.resume(it.code to body)
+                    } catch (e: IOException) {
+                        // Body read failed mid-response (drop/timeout): surface
+                        // it instead of crashing the OkHttp dispatcher thread.
+                        if (cont.isActive) cont.resumeWithException(ApiException(describe(e)))
                     }
                 }
             })
         }
+
+    private fun describe(e: IOException): String = when (e) {
+        is SocketTimeoutException ->
+            "Timed out reaching $baseUrl. Check the connection and retry."
+        is UnknownHostException ->
+            "Cannot resolve the server address in $baseUrl. Check the URL / DNS."
+        else ->
+            "Cannot reach $baseUrl (${e.message ?: "network error"}). Is the server running?"
+    }
 
     private suspend fun raw(
         method: String,
@@ -228,9 +260,9 @@ class Api(private val profile: ServerProfile) {
         id = o.optString("id"),
         title = o.optString("title", "New session"),
         agent = o.optString("agent", "build"),
-        model = o.optString("model").ifBlank { null },
+        model = if (o.isNull("model")) null else o.optString("model").ifBlank { null },
         directory = o.optString("directory"),
-        shareId = o.optString("shareID").ifBlank { null },
+        shareId = if (o.isNull("shareID")) null else o.optString("shareID").ifBlank { null },
         cost = o.optDouble("cost", 0.0),
         inputTokens = o.optLong("inputTokens", 0),
         outputTokens = o.optLong("outputTokens", 0),
@@ -505,12 +537,20 @@ class Api(private val profile: ServerProfile) {
      * Opens GET /event. Server frames: `event: <type>\ndata: {"type":..,"sessionID":..,"data":..}`.
      * Returns the EventSource so the caller can cancel/reconnect.
      */
-    fun openEvents(onEvent: (SseEvent) -> Unit, onFailure: (Throwable?) -> Unit): EventSource {
+    fun openEvents(
+        onEvent: (SseEvent) -> Unit,
+        onFailure: (Throwable?) -> Unit,
+        onOpen: () -> Unit = {},
+    ): EventSource {
         val request = requestBuilder("/event")
             .header("Accept", "text/event-stream")
             .get()
             .build()
         val listener = object : EventSourceListener() {
+            override fun onOpen(eventSource: EventSource, response: Response) {
+                onOpen()
+            }
+
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 try {
                     val root = if (data.isBlank()) JSONObject() else JSONObject(data)

@@ -68,7 +68,7 @@ describe("server + sdk", () => {
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src/app.ts"), "export const needle = 1;\n");
     await sh("git add -A && git commit -qm init");
-    await sh(`git remote add origin ${bare}`);
+    await sh(`git remote add origin "${bare.replaceAll("\\","/")}"`);
     writeFileSync(join(dir, "src/app.ts"), "export const needle = 2;\n");
     const started = await startServer({ directory: dir, port: 0 });
     try {

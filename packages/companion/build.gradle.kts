@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.easydev"
-version = "0.1.0"
+version = "0.2.0"
 
 repositories { mavenCentral() }
 
@@ -25,6 +25,7 @@ dependencies {
     implementation("io.ktor:ktor-client-cio:$ktorVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
     implementation("org.xerial:sqlite-jdbc:3.45.3.0")
+    implementation("com.zaxxer:HikariCP:5.1.0")
     implementation("at.favre.lib:bcrypt:0.10.2")
     implementation("ch.qos.logback:logback-classic:1.4.14")
 

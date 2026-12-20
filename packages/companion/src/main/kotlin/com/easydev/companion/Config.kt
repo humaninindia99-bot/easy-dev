@@ -17,13 +17,66 @@ data class AppConfig(
     val defaultEasydevToken: String? = null,
     val accessTokenTtlSeconds: Long = 15 * 60,
     val refreshTokenTtlSeconds: Long = 30L * 24 * 3600,
+    // --- database pool ---
+    /** Bounded HikariCP pool size. SQLite/WAL: many readers, one writer. */
+    val dbPoolSize: Int = 8,
+    /** How long a writer waits for the SQLite write lock before failing. */
+    val dbBusyTimeoutMs: Int = 5_000,
+    // --- request handling ---
+    /** Overall timeout for non-proxy API requests (proxy/SSE excluded). */
+    val requestTimeoutMs: Long = 30_000,
+    /** Max JSON body size for companion API endpoints. */
+    val maxBodyBytes: Long = 1_048_576,
+    /** Max buffered request body size for proxied calls. */
+    val proxyMaxBodyBytes: Long = 32L * 1_048_576,
+    // --- upstream (easydev server) proxy ---
+    val proxyConnectTimeoutMs: Long = 10_000,
+    /** Max inactivity gap on an upstream response before it is aborted. */
+    val proxySocketTimeoutMs: Long = 120_000,
+    /** Overall upstream request timeout for non-streaming proxy calls. */
+    val proxyRequestTimeoutMs: Long = 15 * 60_000,
+    /** SSE comment heartbeat sent to the client while upstream is idle. 0 = off. */
+    val sseHeartbeatMs: Long = 15_000,
+    /** Attempts (incl. first) for idempotent GET/HEAD proxy + health calls. */
+    val upstreamRetryAttempts: Int = 3,
+    val upstreamRetryBaseDelayMs: Long = 200,
+    // --- health ---
+    val healthUpstreamTimeoutMs: Long = 2_000,
+    /** Upstream health result cache; protects easydev from health-check spam. */
+    val healthCacheMs: Long = 5_000,
+    // --- rate limiting (per minute, sliding window) ---
+    val authRateLimitPerMinute: Int = 20,
+    val generalRateLimitPerMinute: Int = 600,
+    /** Additional limit keyed by authenticated user id. */
+    val userRateLimitPerMinute: Int = 1_200,
+    // --- metrics ---
+    /** If set, /metrics also accepts this token (X-Metrics-Token or Bearer). */
+    val metricsToken: String? = null,
+    /** Allow /metrics from loopback without a token (ignored when trustProxy). */
+    val metricsAllowLocalhost: Boolean = true,
+    // --- refresh tokens ---
+    /**
+     * Grace window after a refresh-token rotation during which presenting the
+     * old token again is treated as a client retry instead of token reuse.
+     * 0 (default) = strict: any reuse revokes the whole token family.
+     */
+    val refreshReuseLeewayMs: Long = 0,
+    /** Audit log rows older than this are pruned at startup. */
+    val auditRetentionDays: Long = 180,
+    // --- shutdown ---
+    val shutdownGraceMs: Long = 5_000,
+    val shutdownTimeoutMs: Long = 15_000,
 )
 
 /**
  * Env: PORT, JWT_SECRET, ENCRYPTION_KEY, DB_URL (jdbc:sqlite:/path or plain path),
- * APK_URL, TRUST_PROXY. Missing JWT_SECRET / ENCRYPTION_KEY are generated once and
- * persisted next to the database (secrets.properties, owner-only where possible),
- * so restarts keep existing logins and encrypted server tokens readable.
+ * APK_URL, TRUST_PROXY, DEFAULT_EASYDEV_URL, DEFAULT_EASYDEV_TOKEN, METRICS_TOKEN,
+ * DB_POOL_SIZE, REQUEST_TIMEOUT_MS, AUTH_RATE_LIMIT_PER_MINUTE,
+ * GENERAL_RATE_LIMIT_PER_MINUTE, USER_RATE_LIMIT_PER_MINUTE,
+ * REFRESH_REUSE_LEEWAY_MS, SSE_HEARTBEAT_MS, UPSTREAM_RETRY_ATTEMPTS.
+ * Missing JWT_SECRET / ENCRYPTION_KEY are generated once and persisted next to
+ * the database (secrets.properties, owner-only where possible), so restarts keep
+ * existing logins and encrypted server tokens readable.
  */
 fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
     val dbUrl = env["DB_URL"]?.takeIf { it.isNotBlank() } ?: "jdbc:sqlite:data/companion.db"
@@ -47,6 +100,11 @@ fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
         return value
     }
 
+    fun longEnv(name: String, default: Long): Long =
+        env[name]?.toLongOrNull()?.takeIf { it >= 0 } ?: default
+    fun intEnv(name: String, default: Int): Int =
+        env[name]?.toIntOrNull()?.takeIf { it > 0 } ?: default
+
     return AppConfig(
         port = env["PORT"]?.toIntOrNull() ?: 8080,
         jwtSecret = secret("JWT_SECRET"),
@@ -55,7 +113,16 @@ fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
         apkUrl = env["APK_URL"]?.takeIf { it.isNotBlank() }
             ?: "https://github.com/humaninindia99-bot/easy-dev/releases/latest",
         trustProxy = env["TRUST_PROXY"] == "true" || env["TRUST_PROXY"] == "1",
-        defaultEasydevUrl = env["DEFAULT_EASYDEV_URL"]?.takeIf { it.isNotBlank() },
+        defaultEasydevUrl = env["DEFAULT_EASYDEV_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/'),
         defaultEasydevToken = env["DEFAULT_EASYDEV_TOKEN"]?.takeIf { it.isNotBlank() },
+        dbPoolSize = intEnv("DB_POOL_SIZE", 8).coerceIn(1, 64),
+        requestTimeoutMs = longEnv("REQUEST_TIMEOUT_MS", 30_000),
+        sseHeartbeatMs = longEnv("SSE_HEARTBEAT_MS", 15_000),
+        upstreamRetryAttempts = intEnv("UPSTREAM_RETRY_ATTEMPTS", 3).coerceIn(1, 10),
+        authRateLimitPerMinute = intEnv("AUTH_RATE_LIMIT_PER_MINUTE", 20),
+        generalRateLimitPerMinute = intEnv("GENERAL_RATE_LIMIT_PER_MINUTE", 600),
+        userRateLimitPerMinute = intEnv("USER_RATE_LIMIT_PER_MINUTE", 1_200),
+        metricsToken = env["METRICS_TOKEN"]?.takeIf { it.isNotBlank() },
+        refreshReuseLeewayMs = longEnv("REFRESH_REUSE_LEEWAY_MS", 0),
     )
 }

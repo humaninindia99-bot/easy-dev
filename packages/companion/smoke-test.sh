@@ -10,6 +10,13 @@ json_field() { grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | s
 echo "== GET /health"
 HEALTH=$(curl -fsS -H 'Accept: application/json' "$BASE/health"); echo "$HEALTH"
 echo "$HEALTH" | grep -q '"ok":true' || { echo "FAIL: health not ok"; exit 1; }
+echo "$HEALTH" | grep -q '"status":"ok"' || { echo "FAIL: health status not ok"; exit 1; }
+echo "$HEALTH" | grep -q '"db":{"ok":true' || { echo "FAIL: health db not ok"; exit 1; }
+
+echo "== structured 404"
+NOTFOUND=$(curl -sS -H 'Accept: application/json' "$BASE/definitely-not-a-route"); echo "$NOTFOUND"
+echo "$NOTFOUND" | grep -q '"code":"not_found"' || { echo "FAIL: structured error missing"; exit 1; }
+echo "$NOTFOUND" | grep -q '"requestId"' || { echo "FAIL: requestId missing"; exit 1; }
 
 echo "== POST /auth/register ($EMAIL)"
 REG=$(curl -fsS -X POST "$BASE/auth/register" -H 'Content-Type: application/json' -H 'Accept: application/json' \

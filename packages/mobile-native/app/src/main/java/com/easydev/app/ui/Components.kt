@@ -91,7 +91,28 @@ fun EmptyState(text: String, actionLabel: String? = null, onAction: (() -> Unit)
 }
 
 @Composable
-fun ErrorBanner(message: String, onDismiss: () -> Unit) {
+fun ErrorState(message: String, retryLabel: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("⚠", fontSize = 28.sp, color = MaterialTheme.colorScheme.error,
+            fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onRetry) { Text("↻ $retryLabel") }
+    }
+}
+
+@Composable
+fun ErrorBanner(
+    message: String,
+    onDismiss: (() -> Unit)? = null,
+    retryLabel: String? = null,
+    onRetry: (() -> Unit)? = null,
+) {
     Surface(
         color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
         shape = RoundedCornerShape(10.dp),
@@ -104,7 +125,12 @@ fun ErrorBanner(message: String, onDismiss: () -> Unit) {
             Text("⚠ $message", modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDismiss) { Text("✕") }
+            if (retryLabel != null && onRetry != null) {
+                TextButton(onClick = onRetry) { Text("↻ $retryLabel") }
+            }
+            if (onDismiss != null) {
+                TextButton(onClick = onDismiss) { Text("✕") }
+            }
         }
     }
 }
@@ -348,7 +374,9 @@ fun DiffView(diff: String, lang: String, modifier: Modifier = Modifier) {
                         .horizontalScroll(rememberScrollState())
                         .padding(10.dp),
                 ) {
-                    for (line in lines) {
+                    // Cap rendering: a giant diff in a plain Column can
+                    // jank or OOM; the full text stays copyable via export.
+                    for (line in lines.take(MAX_DIFF_LINES)) {
                         val color = when (line.kind) {
                             DiffLines.Kind.FILE -> BlueAccent
                             DiffLines.Kind.HUNK -> Amber
@@ -364,11 +392,20 @@ fun DiffView(diff: String, lang: String, modifier: Modifier = Modifier) {
                             fontWeight = if (line.kind == DiffLines.Kind.FILE) FontWeight.Bold else FontWeight.Normal,
                         )
                     }
+                    if (lines.size > MAX_DIFF_LINES) {
+                        Text(
+                            "+${lines.size - MAX_DIFF_LINES} ${Strings.t(lang, "more_lines")}",
+                            color = Amber, fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp, modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+private const val MAX_DIFF_LINES = 2_000
 
 @Composable
 fun SectionTitle(text: String) {

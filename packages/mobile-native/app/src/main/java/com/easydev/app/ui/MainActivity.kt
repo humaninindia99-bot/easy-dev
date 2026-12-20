@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -183,7 +184,9 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
         return
     }
 
-    val showNav = state.connected && state.screen != Screen.CONNECT && state.screen != Screen.AUTH
+    // Offline mode (cached data) keeps the full UI reachable read-only.
+    val showNav = (state.connected || state.offline) &&
+        state.screen != Screen.CONNECT && state.screen != Screen.AUTH
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
@@ -213,13 +216,32 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (state.reconnecting) {
+                ErrorBanner(
+                    "${Strings.t(lang, "reconnecting")} (${state.reconnectAttempt})",
+                    retryLabel = Strings.t(lang, "retry"),
+                    onRetry = { vm.retryError() },
+                )
+            } else if (state.offline && !state.connected) {
+                ErrorBanner(
+                    Strings.t(lang, "offline_cached"),
+                    retryLabel = Strings.t(lang, "retry"),
+                    onRetry = { vm.retryError() },
+                )
+            }
             state.error?.let { error ->
-                ErrorBanner(error) { vm.clearError() }
+                ErrorBanner(
+                    error,
+                    onDismiss = { vm.clearError() },
+                    retryLabel = Strings.t(lang, "retry"),
+                    onRetry = { vm.retryError() },
+                )
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     state.screen == Screen.AUTH -> AuthScreen(state, vm)
-                    !state.connected || state.screen == Screen.CONNECT ->
+                    state.screen == Screen.CONNECT ||
+                        (!state.connected && !state.offline) ->
                         ConnectScreen(state, vm)
                     state.screen == Screen.CHAT -> ChatScreen(state, vm)
                     state.screen == Screen.SESSIONS -> SessionsScreen(state, vm)
@@ -241,6 +263,50 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                 }
             }
         }
+    }
+
+    // Last-crash dialog (recorded by CrashHandler on a previous run)
+    state.lastCrash?.let { crash ->
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = { vm.dismissCrash() },
+            title = { Text("⚠ ${Strings.t(lang, "crash_title")}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        Strings.t(lang, "crash_hint"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        color = CodeBg, shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                crash,
+                                color = TextDark, fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp, lineHeight = 14.sp,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { copyToClipboard(context, "crash log", crash) }) {
+                        Text(Strings.t(lang, "copy"))
+                    }
+                    Button(onClick = { vm.dismissCrash() }) {
+                        Text(Strings.t(lang, "dismiss"))
+                    }
+                }
+            },
+        )
     }
 
     // Permission dialog (queue head)

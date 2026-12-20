@@ -16,7 +16,7 @@ import javax.crypto.spec.SecretKeySpec
 
 const val JWT_ISSUER = "easydev-companion"
 const val JWT_AUDIENCE = "easydev-clients"
-const val VERSION = "0.1.0"
+const val VERSION = "0.2.0"
 
 // ---- passwords (bcrypt) ----
 fun hashPassword(password: String): String =

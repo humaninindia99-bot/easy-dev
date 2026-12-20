@@ -193,6 +193,12 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.busy && state.messages.isEmpty() -> LoadingState(Strings.t(lang, "loading"))
+                state.messages.isEmpty() && (state.offline || state.error != null) ->
+                    ErrorState(
+                        state.error ?: Strings.t(lang, "offline_cached"),
+                        retryLabel = Strings.t(lang, "retry"),
+                        onRetry = { vm.retryError() },
+                    )
                 state.messages.isEmpty() -> EmptyState(
                     Strings.t(lang, "no_messages"),
                     actionLabel = Strings.t(lang, "new_session"),
@@ -203,7 +209,11 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(state.messages, key = { it.id }) { message ->
+                    items(
+                        state.messages,
+                        key = { it.id },
+                        contentType = { it.role },
+                    ) { message ->
                         MessageBubble(message, lang)
                     }
                 }
@@ -276,18 +286,23 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val agentOptions = remember(state.agents) {
+                state.agents.filter { it.mode != "subagent" }
+                    .map { it.name }.ifEmpty { listOf("build", "plan") }
+            }
             PickerButton(
                 label = "${Strings.t(lang, "agent")}: ${state.settings.agent}",
-                options = state.agents.filter { it.mode != "subagent" }
-                    .map { it.name }.ifEmpty { listOf("build", "plan") },
+                options = agentOptions,
                 selected = state.settings.agent,
                 modifier = Modifier.weight(1f),
             ) { chosen -> vm.updateSettings { it.copy(agent = chosen) } }
 
-            val modelOptions = listOf("" to
-                Strings.t(lang, "default_model") +
-                if (state.defaultModel.isNotBlank()) " (${state.defaultModel})" else "") +
-                state.models.map { it.fullId to "${it.providerName} · ${it.id}" }
+            val modelOptions = remember(state.models, state.defaultModel, lang) {
+                listOf("" to
+                    Strings.t(lang, "default_model") +
+                    if (state.defaultModel.isNotBlank()) " (${state.defaultModel})" else "") +
+                    state.models.map { it.fullId to "${it.providerName} · ${it.id}" }
+            }
             PickerButton(
                 label = "${Strings.t(lang, "model")}: " +
                     (state.settings.model.ifBlank { Strings.t(lang, "default_model") }),

@@ -11,6 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 
 /**
  * Companion account server client:
@@ -46,13 +47,21 @@ class CompanionApi(companionUrl: String) {
         }
         val response = try {
             Api.client.newCall(builder.build()).execute()
+        } catch (e: SocketTimeoutException) {
+            throw ApiException("Timed out reaching companion server at $baseUrl. Retry.")
         } catch (e: Exception) {
             throw ApiException(
                 "Cannot reach companion server at $baseUrl (${e.message ?: "network error"})."
             )
         }
         response.use {
-            val text = it.body?.string() ?: ""
+            val text = try {
+                it.body?.string() ?: ""
+            } catch (e: Exception) {
+                throw ApiException(
+                    "Connection dropped while reading the companion response. Retry."
+                )
+            }
             if (ApiValidation.looksLikeHtml(it.header("Content-Type"), text)) {
                 throw ApiException(ApiValidation.HTML_ERROR, it.code)
             }

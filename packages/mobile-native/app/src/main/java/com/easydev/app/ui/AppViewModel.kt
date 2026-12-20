@@ -9,13 +9,16 @@ import com.easydev.app.data.AgentInfo
 import com.easydev.app.data.AppSettings
 import com.easydev.app.data.ChatMessage
 import com.easydev.app.data.ModelInfo
+import com.easydev.app.CrashHandler
 import com.easydev.app.data.MsgRole
+import com.easydev.app.data.OfflineCache
 import com.easydev.app.data.PermissionRequest
 import com.easydev.app.data.Screen
 import com.easydev.app.data.ServerProfile
 import com.easydev.app.data.SessionInfo
 import com.easydev.app.data.Store
 import com.easydev.app.data.TodoItem
+import com.easydev.app.domain.Backoff
 import com.easydev.app.domain.Companion
 import com.easydev.app.domain.CompanionServer
 import com.easydev.app.domain.QrImport
@@ -38,6 +41,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.sse.EventSource
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
 import org.json.JSONObject
 import java.util.UUID
 
@@ -81,6 +86,13 @@ data class UiState(
     val companionServers: List<CompanionServer> = emptyList(),
     val companionServerId: Long? = null,
     val providerKeys: Map<String, String> = emptyMap(),
+    /** Showing cached sessions/messages because the server is unreachable. */
+    val offline: Boolean = false,
+    /** SSE stream dropped; auto-reconnect with backoff is in progress. */
+    val reconnecting: Boolean = false,
+    val reconnectAttempt: Int = 0,
+    /** Stack trace recorded by the global crash handler on a previous run. */
+    val lastCrash: String? = null,
 ) {
     val currentSession: SessionInfo? get() = sessions.firstOrNull { it.id == currentSessionId }
     fun titleOf(session: SessionInfo): String = aliases[session.id] ?: session.title
@@ -88,6 +100,24 @@ data class UiState(
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
+    private val offlineCache = OfflineCache(app)
+
+    /** Cache scope: per server profile (+ account in companion mode). */
+    private fun cacheScope(): String? {
+        val profile = _state.value.activeProfile ?: return null
+        val account = if (_state.value.mode == "companion") {
+            "|" + (_state.value.accountEmail ?: "")
+        } else ""
+        return "${profile.id}|${profile.url}$account"
+    }
+
+    private suspend fun persistSessions(sessions: List<SessionInfo>) {
+        cacheScope()?.let { offlineCache.saveSessions(it, sessions) }
+    }
+
+    private suspend fun persistMessages(sessionId: String, messages: List<ChatMessage>) {
+        cacheScope()?.let { offlineCache.saveMessages(it, sessionId, messages) }
+    }
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -126,6 +156,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     screen = if (mode == "direct" && active != null) Screen.CHAT else Screen.AUTH,
                 )
             }
+            _state.update {
+                it.copy(lastCrash = CrashHandler.readLastCrash(getApplication()))
+            }
+            preloadCache(mode, active, companionSession)
             when {
                 mode == "companion" && companionSession != null ->
                     restoreCompanion(companionSession)
@@ -142,6 +176,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             store.providerKeys.collect { keys -> _state.update { it.copy(providerKeys = keys) } }
         }
+    }
+
+    /**
+     * Offline-first start: show cached sessions/messages immediately while
+     * the connection is established; live data replaces them on success and
+     * they stay on screen (offline mode) when the server is unreachable.
+     */
+    private suspend fun preloadCache(
+        mode: String,
+        active: ServerProfile?,
+        companionSession: Store.CompanionSession?,
+    ) {
+        val serverId = companionSession?.serverId
+        val scope = when {
+            mode == "companion" && companionSession != null && serverId != null ->
+                "companion-$serverId|" +
+                    Companion.proxyBase(companionSession.url, serverId) +
+                    "|" + companionSession.email
+            mode == "direct" && active != null -> "${active.id}|${active.url}"
+            else -> return
+        }
+        val cached = offlineCache.loadSessions(scope)
+        if (cached.isEmpty()) return
+        val last = store.lastSessionId.first()
+        val target = cached.firstOrNull { it.id == last } ?: cached.first()
+        val messages = offlineCache.loadMessages(scope, target.id)
+        _state.update {
+            if (it.sessions.isNotEmpty()) it else it.copy(
+                sessions = cached,
+                currentSessionId = target.id,
+                messages = messages,
+                offline = true,
+            )
+        }
+    }
+
+    /** Retry whatever the visible error most likely came from. */
+    fun retryError() {
+        val state = _state.value
+        _state.update { it.copy(error = null) }
+        val profile = state.activeProfile
+        val sessionId = state.currentSessionId
+        when {
+            !state.connected && profile != null -> connect(profile)
+            sessionId != null -> {
+                refreshSessionsAsync()
+                openSession(sessionId)
+            }
+            else -> refreshSessionsAsync()
+        }
+    }
+
+    fun dismissCrash() {
+        CrashHandler.clearLastCrash(getApplication())
+        _state.update { it.copy(lastCrash = null) }
     }
 
     // ---- settings / profiles ---------------------------------------------
@@ -215,7 +304,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stopEvents()
         api = null
         _state.update {
-            it.copy(connected = false,
+            it.copy(connected = false, offline = false, reconnecting = false,
                 screen = if (it.mode == "companion") Screen.AUTH else Screen.CONNECT,
                 sessions = emptyList(),
                 messages = emptyList(), currentSessionId = null, permissions = emptyList())
@@ -371,6 +460,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val session = store.companionSession.first()
             if (session != null) CompanionApi(session.url).logout(session.refreshToken)
             store.clearCompanionSession()
+            offlineCache.clearAll()
             _state.update {
                 it.copy(accountEmail = null, accountName = null,
                     companionServers = emptyList(), companionServerId = null)
@@ -441,7 +531,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val defaultModel = runCatching { client.configModel() }.getOrDefault("")
                 _state.update {
                     it.copy(
-                        connected = true, busy = false, serverVersion = health.version,
+                        connected = true, offline = false, reconnecting = false,
+                        busy = false, serverVersion = health.version,
                         agents = agents, models = models, defaultModel = defaultModel,
                         screen = Screen.CHAT,
                         notice = if (silent) null else Strings.t(it.settings.language, "connected"),
@@ -451,39 +542,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 startPermissionPolling(client)
                 refreshSessions(openFirst = true)
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        connected = false, busy = false,
-                        screen = if (it.mode == "companion") Screen.AUTH else Screen.CONNECT,
-                        error = e.message ?: "Connection failed",
-                    )
+                // Offline fallback: cached sessions/messages stay usable
+                // (read-only) with a retry banner instead of a dead end.
+                val scope = cacheScope()
+                val cached = if (scope != null) offlineCache.loadSessions(scope)
+                else emptyList()
+                if (cached.isNotEmpty() && scope != null) {
+                    val last = store.lastSessionId.first()
+                    val target = cached.firstOrNull { it.id == last } ?: cached.first()
+                    val messages = offlineCache.loadMessages(scope, target.id)
+                    _state.update {
+                        it.copy(
+                            connected = false, offline = true, busy = false,
+                            sessions = cached, currentSessionId = target.id,
+                            messages = messages, screen = Screen.CHAT,
+                            error = e.message ?: "Connection failed",
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            connected = false, offline = false, busy = false,
+                            screen = if (it.mode == "companion") Screen.AUTH else Screen.CONNECT,
+                            error = e.message ?: "Connection failed",
+                        )
+                    }
                 }
             }
         }
     }
 
+    /**
+     * SSE with auto-reconnect: exponential backoff (1s -> 30s cap, +/-25%
+     * jitter via [Backoff]). The attempt counter only resets when a stream
+     * survived at least 15s, so a flapping server backs off instead of
+     * hammering. Reconnect state is exposed for the UI banner.
+     */
     private fun startEvents(client: Api) {
         stopEvents()
         eventsJob = viewModelScope.launch {
-            var backoffMs = 1_000L
-            while (isActive) {
-                val failed = kotlinx.coroutines.CompletableDeferred<Throwable?>()
-                eventSource = client.openEvents(
-                    onEvent = { event ->
-                        backoffMs = 1_000L
-                        handleEvent(event)
-                    },
-                    onFailure = { t -> if (!failed.isCompleted) failed.complete(t) },
-                )
-                failed.await()
-                eventSource?.cancel()
-                if (!isActive) break
-                _state.update { it.copy(connected = false) }
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
-                // Re-check health before reopening the stream.
-                runCatching { client.health() }
-                    .onSuccess { _state.update { s -> s.copy(connected = true) } }
+            var attempt = 0
+            try {
+                while (isActive && api === client) {
+                    val openedAt = AtomicLong(0L)
+                    val failed = kotlinx.coroutines.CompletableDeferred<Throwable?>()
+                    eventSource = client.openEvents(
+                        onOpen = {
+                            openedAt.set(System.currentTimeMillis())
+                            _state.update {
+                                it.copy(connected = true, offline = false,
+                                    reconnecting = false, reconnectAttempt = 0)
+                            }
+                        },
+                        onEvent = { event -> handleEvent(event) },
+                        onFailure = { t -> if (!failed.isCompleted) failed.complete(t) },
+                    )
+                    failed.await()
+                    eventSource?.cancel()
+                    if (!isActive || api !== client) break
+                    val opened = openedAt.get()
+                    val uptimeMs = if (opened > 0) System.currentTimeMillis() - opened else 0L
+                    if (uptimeMs >= 15_000L) attempt = 0
+                    attempt++
+                    _state.update {
+                        it.copy(connected = false, reconnecting = true,
+                            reconnectAttempt = attempt)
+                    }
+                    delay(Backoff.delayMs(attempt, random = Random.nextDouble()))
+                }
+            } finally {
+                if (api === client) {
+                    _state.update { it.copy(reconnecting = false, reconnectAttempt = 0) }
+                }
             }
         }
     }
@@ -500,8 +630,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun startPermissionPolling(client: Api) {
         permissionPollJob?.cancel()
         permissionPollJob = viewModelScope.launch {
+            var pollDelayMs = 10_000L
             while (isActive) {
-                runCatching { client.pendingPermissions() }.onSuccess { pending ->
+                val result = runCatching { client.pendingPermissions() }
+                result.onSuccess { pending ->
                     val known = _state.value.permissions.map { it.id }.toSet()
                     val fresh = pending.filter { it.id !in known }
                     _state.update { it.copy(permissions = pending) }
@@ -515,7 +647,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
-                delay(10_000)
+                pollDelayMs = if (result.isSuccess) 10_000L
+                else (pollDelayMs * 2).coerceAtMost(60_000L)
+                delay(pollDelayMs)
             }
         }
     }
@@ -605,16 +739,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- sessions ----------------------------------------------------------
 
     suspend fun refreshSessions(openFirst: Boolean) {
-        val client = api ?: return
+        val client = api
+        if (client == null) {
+            // Offline with no client (e.g. after disconnect): serve cache.
+            val scope = cacheScope() ?: return
+            val cached = offlineCache.loadSessions(scope)
+            if (cached.isNotEmpty()) {
+                _state.update { it.copy(sessions = cached, offline = true) }
+            }
+            return
+        }
         runCatching { client.sessions() }.onSuccess { list ->
-            _state.update { it.copy(sessions = list) }
+            _state.update { it.copy(sessions = list, offline = false) }
+            persistSessions(list)
             if (openFirst && _state.value.currentSessionId == null && list.isNotEmpty()) {
                 val last = store.lastSessionId.first()
                 val target = list.firstOrNull { it.id == last } ?: list.first()
                 openSession(target.id)
+            } else if (openFirst && _state.value.currentSessionId != null &&
+                _state.value.messages.isEmpty()
+            ) {
+                // Cache preload picked the session; fetch its live messages.
+                openSession(_state.value.currentSessionId!!)
             }
         }.onFailure { e ->
-            _state.update { it.copy(error = e.message) }
+            val scope = cacheScope()
+            val cached = if (_state.value.sessions.isEmpty() && scope != null) {
+                offlineCache.loadSessions(scope)
+            } else _state.value.sessions
+            _state.update {
+                it.copy(
+                    sessions = cached,
+                    offline = cached.isNotEmpty() || it.offline,
+                    error = e.message,
+                )
+            }
         }
     }
 
@@ -644,15 +803,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSession(id: String) {
-        val client = api ?: return
+        val client = api
         _state.update { it.copy(currentSessionId = id, screen = Screen.CHAT, busy = true, todos = emptyList()) }
         viewModelScope.launch {
             store.setLastSession(id)
+            // Cache-first: paint instantly, then replace with live data.
+            val scope = cacheScope()
+            val cached = if (scope != null) offlineCache.loadMessages(scope, id)
+            else emptyList()
+            if (cached.isNotEmpty() && _state.value.currentSessionId == id) {
+                _state.update { it.copy(messages = cached) }
+            }
+            if (client == null) {
+                _state.update {
+                    it.copy(busy = false, offline = cached.isNotEmpty() || it.offline,
+                        messages = cached)
+                }
+                return@launch
+            }
             try {
                 val msgs = client.messages(id)
-                _state.update { it.copy(messages = msgs, busy = false) }
+                if (_state.value.currentSessionId == id) {
+                    _state.update { it.copy(messages = msgs, busy = false, offline = false) }
+                } else {
+                    _state.update { it.copy(busy = false) }
+                }
+                persistMessages(id, msgs)
             } catch (e: Exception) {
-                _state.update { it.copy(busy = false, error = e.message, messages = emptyList()) }
+                // Keep cached messages on screen instead of blanking the chat.
+                _state.update {
+                    it.copy(
+                        busy = false, error = e.message,
+                        offline = cached.isNotEmpty() || it.offline,
+                        messages = if (it.currentSessionId == id) cached else it.messages,
+                    )
+                }
             }
         }
     }
@@ -662,6 +847,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 client.deleteSession(session.id)
+                cacheScope()?.let { offlineCache.removeSession(it, session.id) }
                 if (_state.value.currentSessionId == session.id) {
                     _state.update { it.copy(currentSessionId = null, messages = emptyList()) }
                 }
@@ -877,6 +1063,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     } else m
                 }.filter { !(it.id == streamId && it.content.isBlank()) })
             }
+            persistMessages(sessionId, _state.value.messages)
             if (_state.value.settings.notifications) {
                 Notifications.notify(
                     getApplication(), sessionId.hashCode(),
@@ -894,9 +1081,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             throw e
         } catch (e: Exception) {
             val streamId = streamMessageId
+            // status 0 = transport failure (timeout/unreachable), not an
+            // HTTP/model error from a reachable server.
+            val networkFailure = (e as? ApiException)?.status == 0
             _state.update { s ->
                 s.copy(
                     error = e.message,
+                    offline = networkFailure || s.offline,
                     messages = s.messages.map { m ->
                         if (m.id == streamId) {
                             m.copy(streaming = false, error = true,
@@ -905,6 +1096,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     },
                 )
             }
+            _state.value.currentSessionId?.let { persistMessages(it, _state.value.messages) }
         } finally {
             streamMessageId = null
             _state.update { it.copy(sending = false) }
@@ -1067,6 +1259,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearCache() {
         viewModelScope.launch {
             store.clearCache()
+            offlineCache.clearAll()
             _state.update {
                 it.copy(aliases = emptyMap(), notice = Strings.t(it.settings.language, "cache_cleared"))
             }

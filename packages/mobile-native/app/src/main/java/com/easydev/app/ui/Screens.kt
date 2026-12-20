@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -286,15 +288,29 @@ fun SessionsScreen(state: UiState, vm: AppViewModel) {
         }
         Spacer(Modifier.height(8.dp))
 
-        val filtered = state.sessions.filter {
-            query.isBlank() || state.titleOf(it).contains(query, ignoreCase = true) ||
-                it.agent.contains(query, ignoreCase = true)
+        val filtered = remember(state.sessions, state.aliases, query) {
+            state.sessions.filter {
+                query.isBlank() || state.titleOf(it).contains(query, ignoreCase = true) ||
+                    it.agent.contains(query, ignoreCase = true)
+            }
         }
-        if (filtered.isEmpty()) {
-            EmptyState(Strings.t(lang, "no_sessions"))
+        if (filtered.isEmpty() && state.sessions.isEmpty() &&
+            (state.offline || state.error != null)
+        ) {
+            ErrorState(
+                state.error ?: Strings.t(lang, "offline_cached"),
+                retryLabel = Strings.t(lang, "retry"),
+                onRetry = { vm.retryError() },
+            )
+        } else if (filtered.isEmpty()) {
+            EmptyState(
+                Strings.t(lang, "no_sessions"),
+                actionLabel = Strings.t(lang, "new_session"),
+                onAction = { vm.newSession() },
+            )
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filtered, key = { it.id }) { session ->
+                items(filtered, key = { it.id }, contentType = { "session" }) { session ->
                     var menuOpen by remember(session.id) { mutableStateOf(false) }
                     val active = session.id == state.currentSessionId
                     Card(
@@ -473,15 +489,26 @@ fun FilesScreen(state: UiState, vm: AppViewModel) {
 
         when {
             state.filesLoading && state.files.isEmpty() -> LoadingState(Strings.t(lang, "loading"))
-            state.files.isEmpty() -> EmptyState(Strings.t(lang, "empty_files"))
+            state.files.isEmpty() && (state.offline || state.error != null) -> ErrorState(
+                state.error ?: Strings.t(lang, "offline_cached"),
+                retryLabel = Strings.t(lang, "retry"),
+                onRetry = { vm.loadFiles(query) },
+            )
+            state.files.isEmpty() -> EmptyState(
+                Strings.t(lang, "empty_files"),
+                actionLabel = Strings.t(lang, "refresh"),
+                onAction = { vm.loadFiles(query) },
+            )
             else -> {
                 // Tree: group by top-level directory, collapsible.
-                val groups = state.files.groupBy { path ->
-                    if (path.contains('/')) path.substringBefore('/') else "."
-                }.toSortedMap()
+                val groups = remember(state.files) {
+                    state.files.groupBy { path ->
+                        if (path.contains('/')) path.substringBefore('/') else "."
+                    }.toSortedMap().mapValues { (_, paths) -> paths.sorted() }
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     groups.forEach { (dir, paths) ->
-                        item(key = "dir:$dir") {
+                        item(key = "dir:$dir", contentType = "dir") {
                             Row(
                                 modifier = Modifier.fillMaxWidth()
                                     .clickable {
@@ -500,7 +527,7 @@ fun FilesScreen(state: UiState, vm: AppViewModel) {
                             }
                         }
                         if (dir !in collapsed) {
-                            items(paths.sorted(), key = { it }) { path ->
+                            items(paths, key = { it }, contentType = { "file" }) { path ->
                                 Text(
                                     path,
                                     fontFamily = FontFamily.Monospace, fontSize = 12.5.sp,
@@ -542,8 +569,12 @@ fun FilesScreen(state: UiState, vm: AppViewModel) {
 fun TerminalScreen(state: UiState, vm: AppViewModel) {
     val lang = state.settings.language
     var command by remember { mutableStateOf("") }
-    val scroll = rememberScrollState()
-    LaunchedEffect(state.terminalLog.size) { scroll.animateScrollTo(scroll.maxValue) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.terminalLog.size) {
+        if (state.terminalLog.isNotEmpty()) {
+            listState.animateScrollToItem(state.terminalLog.lastIndex)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
         Text(Strings.t(lang, "terminal"), style = MaterialTheme.typography.titleLarge,
@@ -558,14 +589,22 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
             color = CodeBg, shape = RoundedCornerShape(10.dp),
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(12.dp),
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (state.terminalLog.isEmpty()) {
-                    Text("$ _", color = MutedDark, fontFamily = FontFamily.Monospace)
+                    item(key = "empty", contentType = "line") {
+                        Text("$ _", color = MutedDark, fontFamily = FontFamily.Monospace)
+                    }
                 }
-                state.terminalLog.forEach { line ->
+                // Append-only log: index is a stable key.
+                itemsIndexed(
+                    state.terminalLog,
+                    key = { index, _ -> index },
+                    contentType = { _, _ -> "line" },
+                ) { _, line ->
                     Text(
                         line,
                         color = if (line.startsWith("$")) AccentGreen else TextDark,
@@ -573,12 +612,14 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
                     )
                 }
                 if (state.terminalBusy) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            Modifier.height(14.dp).width(14.dp), strokeWidth = 2.dp, color = AccentGreen,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(Strings.t(lang, "thinking"), color = MutedDark, fontSize = 12.sp)
+                    item(key = "busy", contentType = "busy") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                Modifier.height(14.dp).width(14.dp), strokeWidth = 2.dp, color = AccentGreen,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(Strings.t(lang, "thinking"), color = MutedDark, fontSize = 12.sp)
+                        }
                     }
                 }
             }

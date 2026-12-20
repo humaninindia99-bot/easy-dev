@@ -123,6 +123,12 @@ object Strings {
         "no_servers" to "No server on your account yet. Add one below or ask the admin.",
         "add_my_server" to "Add my own server",
         "welcome" to "Welcome",
+        "offline_cached" to "Offline — showing saved sessions and messages",
+        "reconnecting" to "Connection lost — reconnecting",
+        "crash_title" to "Easy Dev crashed last time",
+        "crash_hint" to "Sorry about that. The crash log below was saved on this device; copy it if you want to report the problem.",
+        "dismiss" to "Dismiss",
+        "more_lines" to "more lines not shown",
     )
 
     private val fa = mapOf(
@@ -246,6 +252,12 @@ object Strings {
         "no_servers" to "هنوز سروری روی حسابت نیست. پایین یکی اضافه کن یا به ادمین بگو.",
         "add_my_server" to "افزودن سرور خودم",
         "welcome" to "خوش اومدی",
+        "offline_cached" to "آفلاین — سشن‌ها و پیام‌های ذخیره‌شده نمایش داده می‌شن",
+        "reconnecting" to "اتصال قطع شد — در حال اتصال دوباره",
+        "crash_title" to "Easy Dev دفعه قبل کرش کرد",
+        "crash_hint" to "ببخشید. لاگ کرش پایین روی همین گوشی ذخیره شده؛ اگه خواستی گزارش بدی کپیش کن.",
+        "dismiss" to "بستن",
+        "more_lines" to "خط دیگه نمایش داده نشده",
     )
 
     fun t(lang: String, key: String): String =

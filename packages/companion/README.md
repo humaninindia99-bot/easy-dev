@@ -5,17 +5,33 @@ your `easydev` server from the mobile app / browser **without exposing the
 easydev port (4096) to the internet**:
 
 - Register / login (bcrypt passwords), JWT access tokens (15 min) +
-  rotating, revocable refresh tokens (30 days, stored hashed).
+  rotating, revocable refresh tokens (30 days, stored hashed) with
+  **reuse detection**: presenting an already-rotated refresh token revokes
+  the whole session family (one login/device). Sessions are listable and
+  revocable (`/me/sessions`, `/auth/logout-all`), and security events land
+  in a per-user audit log (`/me/audit`).
 - Save your easydev servers (`name`, `url`, `token`); tokens are encrypted
   at rest with AES-256-GCM and are **never returned** by the API.
 - Proxy mode: `ANY /proxy/{serverId}/...` forwards to that easydev server
-  with `Authorization: Bearer <stored token>`, streaming responses (SSE
-  `/event`, `/terminal/exec` keep flowing).
+  with `Authorization: Bearer <stored token>`, streaming responses chunk by
+  chunk with flush (SSE `/event`, `/terminal/exec` keep flowing), SSE
+  heartbeat comments on idle streams, upstream cancellation when the client
+  disconnects, and retry-with-backoff for idempotent GET/HEAD calls
+  (connect failures and upstream 502/503/504). Connect/socket/request
+  timeouts are enforced separately so dead upstreams fail fast while long
+  model calls and streams are not cut off.
 - Website (FA/EN, RTL, dark green) served by Ktor at `/`: landing,
   register/login, dashboard for servers/tokens, APK download (`/download/apk`),
   API docs. JSON API docs at `/api/docs`.
-- Rate limiting (auth 20/min/IP, general 600/min/IP), CORS, security headers
-  (CSP, nosniff, frame deny, …), input validation, SQLite storage.
+- Hardening: bounded HikariCP connection pool over SQLite/WAL, per-IP **and**
+  per-user sliding-window rate limiting (auth 20/min/IP, general 600/min/IP,
+  1200/min/user), request timeouts, body-size caps, structured errors
+  (`{error, code, message, requestId}` + `X-Request-Id` header, `error`
+  kept for older clients), deep `/health` (db + upstream easydev probe,
+  version, uptime; `/health/ready` for readiness), `/metrics` (JSON or
+  Prometheus; localhost or `METRICS_TOKEN`), CORS, security headers
+  (CSP, nosniff, frame deny, …), input validation, graceful shutdown that
+  drains in-flight requests on SIGTERM.
 
 ## Run
 
@@ -38,6 +54,16 @@ Requires JDK 17+ for `./run.sh` (Gradle wrapper downloads Gradle 8.2.1).
 | `DB_URL` | `jdbc:sqlite:data/companion.db` | SQLite location (`jdbc:sqlite:/path` or plain path) |
 | `APK_URL` | GitHub releases page | target of `/download/apk` |
 | `TRUST_PROXY` | unset | `true` behind Caddy/nginx so rate limiting uses `X-Forwarded-For` |
+| `DEFAULT_EASYDEV_URL` / `DEFAULT_EASYDEV_TOKEN` | unset | hosted easydev server seeded for new users; also the upstream probed by deep `/health` |
+| `METRICS_TOKEN` | unset | token for `/metrics` (`X-Metrics-Token` header). **Set this in production**, especially behind a proxy where loopback checks don't apply |
+| `DB_POOL_SIZE` | `8` | HikariCP pool size |
+| `REQUEST_TIMEOUT_MS` | `30000` | overall timeout for non-proxy API requests |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | `20` | auth endpoints, per IP |
+| `GENERAL_RATE_LIMIT_PER_MINUTE` | `600` | all endpoints, per IP |
+| `USER_RATE_LIMIT_PER_MINUTE` | `1200` | authenticated traffic, per user |
+| `REFRESH_REUSE_LEEWAY_MS` | `0` | grace window after rotation before old-token reuse counts as theft (0 = strict) |
+| `SSE_HEARTBEAT_MS` | `15000` | SSE heartbeat interval on idle proxied streams |
+| `UPSTREAM_RETRY_ATTEMPTS` | `3` | attempts for idempotent GET/HEAD proxy + health calls |
 
 Missing `JWT_SECRET` / `ENCRYPTION_KEY` are generated on first run and
 persisted to `secrets.properties` next to the database (owner-only).
@@ -48,12 +74,18 @@ encryption key, saved server tokens cannot be decrypted; changing
 ## API
 
 ```
-GET  /health                     { ok, version }
+GET  /health                     deep health { ok, status, version, uptimeSeconds, db, upstream }
+                                 (?deep=1 -> 503 when degraded; /health/ready = readiness probe)
+GET  /metrics                    counters/latency/db-pool (localhost or X-Metrics-Token; ?format=prometheus)
 POST /auth/register              { email, password, name? } -> { user, accessToken, refreshToken, expiresIn }
 POST /auth/login                 { email, password } -> tokens
-POST /auth/refresh               { refreshToken } -> rotated tokens (old one revoked)
+POST /auth/refresh               { refreshToken } -> rotated tokens (reuse of an old token revokes the session)
 POST /auth/logout                { refreshToken } -> { ok }
+POST /auth/logout-all            revoke all my sessions (Bearer)
 GET  /me                         Bearer access token
+GET  /me/audit                   my audit log ?limit&offset (Bearer)
+GET  /me/sessions                my active sessions (Bearer)
+DELETE /me/sessions/{id}         revoke one session (Bearer)
 GET  /servers                    list mine (token never included, hasToken flag only)
 POST /servers                    { name, url, token? }
 GET  /servers/{id}
@@ -61,6 +93,12 @@ PUT  /servers/{id}               { name, url, token }  token: null=keep, ""=clea
 DELETE /servers/{id}
 ANY  /proxy/{serverId}/...       forward to that easydev server with its stored token
 ```
+
+Errors are structured: `{ "error": "...", "code": "rate_limited",
+"message": "...", "requestId": "..." }` with a matching `X-Request-Id`
+response header (send your own `X-Request-Id` to correlate). `code` is the
+stable machine-readable identifier; `error` keeps the human message for
+older clients.
 
 Clients must send `Accept: application/json` and check the response
 `Content-Type` before parsing; HTML back means the address is a web page,
