@@ -50,7 +50,7 @@ data class SseEvent(val type: String, val sessionId: String?, val data: JSONObje
  *   GET /file?query=, GET /find/file?query=
  *   GET /permission, POST /permission/{id} {reply: once|always|reject}
  * Optional / not-yet-on-server (graceful errors): PATCH /session/{id} (rename),
- *   POST /session/{id}/abort, /git/*, /terminal, /file/content.
+ *   POST /session/{id}/abort, git endpoints, /terminal, /file/content.
  */
 class Api(private val profile: ServerProfile) {
 

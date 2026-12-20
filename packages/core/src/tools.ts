@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { PermissionGate } from "./permissions.ts";
 
@@ -39,7 +39,7 @@ export function walk(root: string, dir = root, depth = 0, out: string[] = []): s
   let entries: string[] = [];
   try { entries = readdirSync(dir); } catch { return out; }
   for (const name of entries) {
-    const full = join(dir, name); const rel = relative(root, full);
+    const full = join(dir, name); const rel = relative(root, full).split(sep).join("/");
     if (isIgnored(rel, patterns)) continue;
     try {
       if (statSync(full).isDirectory()) walk(root, full, depth + 1, out);

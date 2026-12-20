@@ -130,7 +130,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
             let names: string[] = []; try { names = readdirSync(dir).sort(); } catch { return []; }
             const out: Node[] = [];
             for (const name of names) {
-              const full = join(dir, name); const r = relative(resolve(opts.directory), full);
+              const full = join(dir, name); const r = relative(resolve(opts.directory), full).split(sep).join("/");
               if (isIgnored(r, patterns)) continue;
               try {
                 const st = statSync(full);

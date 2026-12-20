@@ -26,7 +26,8 @@ jobs:
         working-directory: packages/mobile
         run: |
           bun run build
-          bunx cap sync android
+          [ -d android ] || ./node_modules/.bin/cap add android
+          ./node_modules/.bin/cap sync android || { echo "::error::cap sync failed"; ls -la; ls node_modules/.bin || true; exit 1; }
       - name: Build debug APK
         working-directory: packages/mobile/android
         run: ./gradlew assembleDebug --no-daemon

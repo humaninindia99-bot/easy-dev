@@ -25,12 +25,17 @@ jobs:
       - name: Generate Gradle wrapper (jar not committed)
         working-directory: packages/mobile-native
         run: gradle wrapper --gradle-version 8.7
-      - name: Unit tests
+      - name: Build debug APK + unit tests
         working-directory: packages/mobile-native
-        run: ./gradlew testDebugUnitTest --no-daemon
-      - name: Build debug APK
-        working-directory: packages/mobile-native
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          set +e
+          ./gradlew assembleDebug testDebugUnitTest --no-daemon > gradle.log 2>&1
+          code=$?
+          tail -100 gradle.log
+          if [ $code -ne 0 ]; then
+            grep -E '^e:|error:|FAILURE|What went wrong|FAILED' gradle.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $code
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: easy-dev-native-debug-apk

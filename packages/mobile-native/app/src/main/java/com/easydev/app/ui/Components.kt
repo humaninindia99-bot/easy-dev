@@ -213,7 +213,7 @@ fun MarkdownText(text: String, lang: String, modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontStyle = FontStyle.Italic)
                 }
-                MdBlockRule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                is com.easydev.app.domain.MdBlock.Rule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             }
         }
     }
@@ -225,7 +225,6 @@ private typealias MdBlockParagraph = com.easydev.app.domain.MdBlock.Paragraph
 private typealias MdBlockCode = com.easydev.app.domain.MdBlock.Code
 private typealias MdBlockBullet = com.easydev.app.domain.MdBlock.Bullet
 private typealias MdBlockQuote = com.easydev.app.domain.MdBlock.Quote
-private val MdBlockRule = com.easydev.app.domain.MdBlock.Rule
 
 @Composable
 fun ToolCard(message: ChatMessage, lang: String) {
