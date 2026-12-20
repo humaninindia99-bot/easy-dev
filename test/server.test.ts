@@ -25,5 +25,34 @@ describe("server + sdk", () => {
     const agents = await client.agents() as { name: string }[];
     expect(agents.map((a) => a.name)).toContain("plan");
   });
+  test("CORS preflight + remote permission approval (mobile)", async () => {
+    const started = await startServer({ directory: root, port: 0 });
+    try {
+      const pre = await fetch(`${started.url}/session`, { method: "OPTIONS",
+        headers: { origin: "https://localhost", "access-control-request-method": "POST" } });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get("access-control-allow-origin")).toBe("*");
+      const client = new EasyDevClient(started.url);
+      const session = await client.createSession({ model: "mock/mock-1", agent: "plan" });
+      const promptPromise = fetch(`${started.url}/session/${session.id}/message`, { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "create file mobile-perm.txt with content approved", agent: "plan", auto: false }) })
+        .then((r) => r.json()) as Promise<{ content: string }>;
+      let pending: { id: string; tool: string }[] = [];
+      for (let i = 0; i < 50 && !pending.length; i++) {
+        pending = await fetch(`${started.url}/permission`).then((r) => r.json()) as typeof pending;
+        if (!pending.length) await Bun.sleep(50);
+      }
+      expect(pending.length).toBe(1);
+      expect(pending[0].tool).toBe("edit");
+      const answered = await fetch(`${started.url}/permission/${pending[0].id}`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ reply: "once" }) })
+        .then((r) => r.json()) as { ok: boolean };
+      expect(answered.ok).toBe(true);
+      const result = await promptPromise;
+      expect(result.content).toContain("Done");
+      expect(await Bun.file(join(root, "mobile-perm.txt")).text()).toContain("approved");
+    } finally { started.stop(); }
+  });
 });
 afterAll(() => stop?.());

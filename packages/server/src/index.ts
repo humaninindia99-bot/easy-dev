@@ -14,7 +14,7 @@ export function openApiSpec(): Record<string, unknown> {
     "/session/{id}/message": ["get", "post"], "/session/{id}/fork": ["post"], "/session/{id}/share": ["post", "delete"],
     "/session/{id}/compact": ["post"], "/session/{id}/export": ["get"],
     "/agent": ["get"], "/provider": ["get"], "/config": ["get"], "/command": ["get"],
-    "/file": ["get"], "/find/file": ["get"], "/permission": ["get", "/post"], "/event": ["get"], "/stats": ["get"],
+    "/file": ["get"], "/find/file": ["get"], "/permission": ["get"], "/permission/{id}": ["post"], "/session/{id}/diff": ["get"], "/event": ["get"], "/stats": ["get"],
   })) paths[path] = Object.fromEntries(methods.map((m) => [m.replace("/", ""), { summary: `${m.toUpperCase()} ${path}`, responses: { 200: { description: "OK" } } }]));
   return { openapi: "3.1.0", info: { title: "Easy Dev Server", version: "0.1.0" }, paths };
 }
@@ -28,7 +28,21 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
     for (const l of listeners) l(line);
   };
   const password = opts.password ?? engine.config.server?.password ?? process.env.EASYDEV_SERVER_PASSWORD;
-  const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+  // CORS: the Android app (Capacitor, https://localhost origin) and web clients
+  // call this server cross-origin; auth is still enforced below when set.
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
+    "access-control-allow-headers": "content-type,authorization" };
+  const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...cors } });
+  type Reply = "once" | "always" | "reject";
+  const pendingPermissions = new Map<string, { id: string; sessionID: string; tool: string; target: string; created: number;
+    resolve: (r: Reply) => void }>();
+  const askPermission = (sessionID: string) => (tool: string, target: string): Promise<Reply> => new Promise((resolve) => {
+    const id = "perm_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    const entry = { id, sessionID, tool, target, created: Date.now(), resolve };
+    pendingPermissions.set(id, entry);
+    broadcast("permission.request", sessionID, { id, tool, target });
+    setTimeout(() => { if (pendingPermissions.delete(id)) { broadcast("permission.resolved", sessionID, { id, reply: "reject", timeout: true }); resolve("reject"); } }, 5 * 60_000);
+  });
   const webHtml = () => {
     const path = join(import.meta.dir, "../../web/src/index.html");
     return existsSync(path) ? readFileSync(path, "utf8") : "<h1>Easy Dev</h1>";
@@ -41,13 +55,14 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
     async fetch(req) {
       const url = new URL(req.url);
       const path = url.pathname;
+      if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
       if (password && path !== "/global/health") {
         const auth = req.headers.get("authorization") ?? "";
         const ok = auth === `Bearer ${password}` || auth === `Basic ${btoa(`easydev:${password}`)}`;
         if (!ok) return json({ error: "unauthorized" }, 401);
       }
       try {
-        if (path === "/" && opts.web) return new Response(webHtml(), { headers: { "content-type": "text/html" } });
+        if (path === "/" && opts.web) return new Response(webHtml(), { headers: { "content-type": "text/html", ...cors } });
         if (path === "/global/health") return json({ healthy: true, version: "0.1.0" });
         if (path === "/doc") return json(openApiSpec());
         if (path === "/event") {
@@ -60,7 +75,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
             },
             cancel() { listeners.delete(listener); },
           });
-          return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+          return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache", ...cors } });
         }
         if (path === "/agent") return json(engine.agents);
         if (path === "/provider") return json(loadProviders().filter((p) => !(engine.config.disabled_providers ?? []).includes(p.id)));
@@ -98,6 +113,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
             const text = body.text ?? (body.parts ?? []).filter((p) => p.type === "text").map((p) => p.text).join("\n");
             if (!text) return json({ error: "text required" }, 400);
             const result = await engine.prompt(id, text, { agent: body.agent, model: body.model, auto: body.auto ?? true,
+              ask: askPermission(id),
               onEvent: (e) => broadcast(e.type, e.sessionID, e.data) });
             return json({ content: result.content, session: result.session });
           }
@@ -105,10 +121,23 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
           if (sub === "share" && req.method === "POST") return json({ shareID: engine.store.share(id), url: `/share/${engine.store.getSession(id)?.shareID}` });
           if (sub === "share" && req.method === "DELETE") { engine.store.unshare(id); return json({ unshared: true }); }
           if (sub === "compact") return json({ sessionID: await engine.compact(id) });
-          if (sub === "export") return new Response(engine.store.exportSession(id, url.searchParams.get("format") === "markdown" ? "markdown" : "json"));
+          if (sub === "export") return new Response(engine.store.exportSession(id, url.searchParams.get("format") === "markdown" ? "markdown" : "json"), { headers: cors });
           if (sub === "undo") return json({ ok: await engine.snapshots.undo() });
           if (sub === "redo") return json({ ok: await engine.snapshots.redo() });
           if (sub === "diff") return json({ diff: await engine.snapshots.diff() });
+        }
+        if (path === "/permission" && req.method === "GET")
+          return json([...pendingPermissions.values()].map(({ resolve: _r, ...rest }) => rest));
+        const permMatch = path.match(/^\/permission\/([\w-]+)$/);
+        if (permMatch && req.method === "POST") {
+          const body = await req.json().catch(() => ({})) as { reply?: string };
+          const reply: Reply = body.reply === "once" || body.reply === "always" ? body.reply : "reject";
+          const entry = pendingPermissions.get(permMatch[1]);
+          if (!entry) return json({ error: "permission request not found (already answered or timed out)" }, 404);
+          pendingPermissions.delete(entry.id);
+          broadcast("permission.resolved", entry.sessionID, { id: entry.id, reply });
+          entry.resolve(reply);
+          return json({ ok: true, id: entry.id, reply });
         }
         if (path === "/acp" && req.method === "POST") {
           // Agent Client Protocol (JSON-RPC subset): initialize, session/new, session/prompt

@@ -41,6 +41,8 @@ build/plan agents + general/explore subagents + custom agents; tools
 allow/ask/deny permissions with patterns; MCP (stdio + remote); skills;
 plugins + custom tools; LSP diagnostics + auto-formatters; sessions with
 fork/revert/undo-redo snapshots/compaction/share/export; custom commands;
-VS Code extension; GitHub Action (`/easydev` mentions); ACP for editors.
+VS Code extension; GitHub Action (`/easydev` mentions); ACP for editors;
+Android app (`packages/mobile`, Capacitor) connecting to `easydev serve`
+— APK artifact `easy-dev-debug-apk` from the Android workflow.
 
 Docs in `docs/`. Honest unfinished list in `TODO.md`.

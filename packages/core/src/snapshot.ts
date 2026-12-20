@@ -50,7 +50,22 @@ export class Snapshots {
   }
   async diff(hash?: string): Promise<string> {
     if (!(await isGitRepo(this.root))) return "";
-    return (await git(this.root, ["diff", ...(hash ? [hash] : [])])).out;
+    const tracked = await git(this.root, ["diff", hash ?? "HEAD"]);
+    let out = tracked.code === 0 ? tracked.out : (await git(this.root, ["diff"])).out;
+    if (!hash) {
+      // Untracked files (new files the agent created) are not in `git diff`.
+      const untracked = (await git(this.root, ["ls-files", "--others", "--exclude-standard"])).out
+        .split("\n").filter(Boolean).slice(0, 50);
+      for (const file of untracked) {
+        let body = "";
+        try {
+          const text = await Bun.file(join(this.root, file)).text();
+          body = text.split("\n").slice(0, 200).map((l) => "+" + l).join("\n");
+        } catch { body = "+(binary or unreadable)"; }
+        out += `${out ? "\n" : ""}diff --git a/${file} b/${file}\nnew file\n--- /dev/null\n+++ b/${file}\n${body}`;
+      }
+    }
+    return out;
   }
 }
 export async function initAgentsFile(root: string): Promise<string> {

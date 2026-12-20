@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Easy Dev</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2129;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#3fb950;--blue:#58a6ff;--red:#f85149;--amber:#d29922}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;height:100dvh;display:flex;flex-direction:column}
+button,input,select,textarea{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;font:inherit;font-size:14px}
+button{cursor:pointer}button:active{background:var(--panel2)}button.primary{background:var(--accent);color:#04160a;border-color:var(--accent);font-weight:700}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--panel)}
+header .title{flex:1;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{padding:6px 10px}
+#dot{width:9px;height:9px;border-radius:50%;background:var(--red);flex:none}#dot.on{background:var(--accent)}
+#log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:92%;padding:10px 12px;border-radius:12px;white-space:pre-wrap;word-break:break-word;line-height:1.55;font-size:14px}
+.msg.user{align-self:flex-end;background:#12325e;border:1px solid #1f4d8a}
+[dir=rtl] .msg.user{align-self:flex-start}
+.msg.assistant{align-self:flex-start;background:var(--panel);border:1px solid var(--border)}
+[dir=rtl] .msg.assistant{align-self:flex-end}
+.msg.system{align-self:center;color:var(--muted);font-size:12px;background:none}
+.msg pre{background:#0a0e14;border:1px solid var(--border);border-radius:8px;padding:10px;overflow-x:auto;white-space:pre}
+.msg code{background:#0a0e14;padding:1px 5px;border-radius:5px}
+.tool{align-self:flex-start;max-width:92%;background:#10151d;border:1px solid var(--border);border-radius:10px;font-size:12px;color:var(--muted)}
+.tool summary{padding:8px 12px;cursor:pointer;color:var(--amber)}
+.tool pre{margin:0;padding:0 12px 10px;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto}
+#composer{border-top:1px solid var(--border);background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:8px}
+#pickers{display:flex;gap:8px}#pickers select{flex:1;min-width:0;padding:8px}
+#row{display:flex;gap:8px}#prompt{flex:1;resize:none;max-height:120px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;z-index:20}
+.overlay.open{display:flex}
+.sheet{background:var(--panel);width:min(92vw,480px);max-height:92dvh;overflow:auto;margin:auto;border:1px solid var(--border);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.sheet h2{margin:0;font-size:17px}.sheet label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+.sheet .actions{display:flex;gap:8px}.sheet .actions button{flex:1}
+#drawer{justify-content:flex-start}.drawerSheet{margin:0;height:100dvh;width:min(85vw,340px);border-radius:0;max-height:none}
+[dir=rtl] #drawer{justify-content:flex-end}
+.sessionItem{display:flex;gap:8px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--panel2)}
+.sessionItem.active{border-color:var(--accent)}
+.sessionItem .grow{flex:1;min-width:0}.sessionItem .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sessionItem .meta{font-size:11px;color:var(--muted)}
+.sessionItem button{padding:4px 8px;color:var(--red)}
+#diffBody{font-size:12px;white-space:pre;overflow:auto;background:#0a0e14;border:1px solid var(--border);border-radius:10px;padding:10px;direction:ltr;text-align:left}
+#diffBody .add{color:var(--accent)}#diffBody .del{color:var(--red)}#diffBody .file{color:var(--blue);font-weight:700}
+.err{color:var(--red);font-size:13px;white-space:pre-wrap}.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.check{flex-direction:row!important;align-items:center;gap:8px!important;font-size:14px!important;color:var(--text)!important}
+#permTarget{background:#0a0e14;border:1px solid var(--amber);border-radius:10px;padding:12px;word-break:break-all;direction:ltr;text-align:left}
+.logo{font-size:34px;font-weight:800}.logo span{color:var(--accent)}
+</style></head><body>
+<header>
+  <button id="menuBtn" aria-label="sessions">☰</button>
+  <div id="dot"></div>
+  <div class="title" id="headTitle">Easy Dev</div>
+  <button id="diffBtn" aria-label="diff">±</button>
+  <button id="settingsBtn" aria-label="settings">⚙</button>
+</header>
+<div id="log"></div>
+<div id="composer">
+  <div id="pickers"><select id="agentSel"></select><select id="modelSel"></select></div>
+  <div id="row"><textarea id="prompt" rows="1"></textarea><button id="sendBtn" class="primary"></button></div>
+</div>
+
+<div class="overlay" id="setup"><div class="sheet">
+  <div class="logo">easy<span>dev</span></div>
+  <div class="hint" data-i18n="setupHint"></div>
+  <label><span data-i18n="serverUrl"></span><input id="setupUrl" inputmode="url" placeholder="http://192.168.1.10:4096" dir="ltr"></label>
+  <label><span data-i18n="password"></span><input id="setupPass" type="password" dir="ltr"></label>
+  <div class="err" id="setupErr"></div>
+  <div class="actions"><button id="langBtn1"></button><button id="connectBtn" class="primary" data-i18n="connect"></button></div>
+</div></div>
+
+<div class="overlay" id="drawer"><div class="sheet drawerSheet">
+  <h2 data-i18n="sessions"></h2>
+  <button id="newBtn" class="primary" data-i18n="newSession"></button>
+  <div id="sessionList" style="display:flex;flex-direction:column;gap:8px"></div>
+  <button id="drawerClose" data-i18n="close"></button>
+</div></div>
+
+<div class="overlay" id="settings"><div class="sheet">
+  <h2 data-i18n="settings"></h2>
+  <label><span data-i18n="serverUrl"></span><input id="setUrl" inputmode="url" dir="ltr"></label>
+  <label><span data-i18n="password"></span><input id="setPass" type="password" dir="ltr"></label>
+  <label class="check"><input type="checkbox" id="setAuto"><span data-i18n="autoApprove"></span></label>
+  <div class="err" id="setErr"></div>
+  <div class="actions"><button id="langBtn2"></button><button id="saveSettings" class="primary" data-i18n="save"></button></div>
+  <button id="settingsClose" data-i18n="close"></button>
+</div></div>
+
+<div class="overlay" id="diffView"><div class="sheet" style="width:min(96vw,720px)">
+  <h2 data-i18n="changes"></h2>
+  <div id="diffFiles" class="hint"></div>
+  <div id="diffBody"></div>
+  <button id="diffClose" data-i18n="close"></button>
+</div></div>
+
+<div class="overlay" id="permView"><div class="sheet">
+  <h2>⚠ <span data-i18n="permission"></span></h2>
+  <div id="permTarget"></div>
+  <div class="actions">
+    <button id="permReject" style="color:var(--red)" data-i18n="reject"></button>
+    <button id="permAlways" data-i18n="allowAlways"></button>
+    <button id="permOnce" class="primary" data-i18n="allowOnce"></button>
+  </div>
+</div></div>
+
+<script>
+"use strict";
+const I18N={
+ en:{setupHint:"Run  easydev serve --hostname 0.0.0.0  on your computer or VPS, then enter its address here.",serverUrl:"Server URL",password:"Password (if set)",connect:"Connect",sessions:"Sessions",newSession:"+ New session",close:"Close",settings:"Settings",autoApprove:"Auto-approve tool permissions",save:"Save",changes:"Modified files / diff",permission:"Permission requested",reject:"Reject",allowAlways:"Allow always",allowOnce:"Allow once",send:"Send",ask:"Ask Easy Dev…",noDiff:"No changes.",defaultModel:"Default model",connected:"Connected",connectFail:"Could not connect. Check the address, that the server is running, and the password.",cost:"cost"},
+ fa:{setupHint:"روی کامپیوتر یا سرورت بزن  easydev serve --hostname 0.0.0.0  و آدرسش رو اینجا وارد کن.",serverUrl:"آدرس سرور",password:"رمز (اگه گذاشتی)",connect:"اتصال",sessions:"سشن‌ها",newSession:"+ سشن جدید",close:"بستن",settings:"تنظیمات",autoApprove:"تأیید خودکار مجوز ابزارها",save:"ذخیره",changes:"فایل‌های تغییرکرده / دیف",permission:"درخواست مجوز",reject:"رد کن",allowAlways:"همیشه اجازه بده",allowOnce:"یک بار اجازه بده",send:"بفرست",ask:"از Easy Dev بپرس…",noDiff:"تغییری نیست.",defaultModel:"مدل پیش‌فرض",connected:"متصل شد",connectFail:"اتصال نشد. آدرس، روشن بودن سرور و رمز رو چک کن.",cost:"هزینه"}};
+const $=id=>document.getElementById(id);
+const store={get server(){return localStorage.getItem("ed.server")||""},set server(v){localStorage.setItem("ed.server",v)},
+ get pass(){return localStorage.getItem("ed.pass")||""},set pass(v){localStorage.setItem("ed.pass",v)},
+ get lang(){return localStorage.getItem("ed.lang")||"fa"},set lang(v){localStorage.setItem("ed.lang",v)},
+ get auto(){return localStorage.getItem("ed.auto")==="1"},set auto(v){localStorage.setItem("ed.auto",v?"1":"0")},
+ get agent(){return localStorage.getItem("ed.agent")||"build"},set agent(v){localStorage.setItem("ed.agent",v)},
+ get model(){return localStorage.getItem("ed.model")||""},set model(v){localStorage.setItem("ed.model",v)}};
+let lang=store.lang, sessionID=null, sessions=[], sending=false, streamEl=null, toolEls={}, permQueue=[], esAbort=null;
+const t=k=>I18N[lang][k]||k;
+function applyLang(){document.documentElement.lang=lang;document.documentElement.dir=lang==="fa"?"rtl":"ltr";
+ document.querySelectorAll("[data-i18n]").forEach(e=>e.textContent=t(e.dataset.i18n));
+ $("sendBtn").textContent=t("send");$("prompt").placeholder=t("ask");
+ $("langBtn1").textContent=$("langBtn2").textContent=lang==="fa"?"English":"فارسی";}
+function toggleLang(){lang=lang==="fa"?"en":"fa";store.lang=lang;applyLang();renderSessions();}
+$("langBtn1").onclick=toggleLang;$("langBtn2").onclick=toggleLang;
+
+function normalizeUrl(u){u=(u||"").trim().replace(/\/+$/,"");if(u&&!/^https?:\/\//i.test(u))u="http://"+u;return u;}
+async function api(path,init={}){const r=await fetch(store.server+path,{...init,headers:{"content-type":"application/json",
+ ...(store.pass?{authorization:"Bearer "+store.pass}:{}),...(init.headers||{})}});
+ if(!r.ok)throw new Error("HTTP "+r.status+": "+(await r.text()).slice(0,300));return r.json();}
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function md(s){let h=esc(s);h=h.replace(/```(\w*)\n([\s\S]*?)```/g,(m,l,c)=>"<pre>"+c+"</pre>");
+ h=h.replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g,"<b>$1</b>");return h;}
+function addMsg(text,cls){const d=document.createElement("div");d.className="msg "+cls;
+ if(cls==="assistant")d.innerHTML=md(text);else d.textContent=text;$("log").appendChild(d);
+ $("log").scrollTop=$("log").scrollHeight;return d;}
+
+async function connect(url,pass){
+ store.server=normalizeUrl(url);store.pass=pass||"";
+ const health=await api("/global/health");if(!health.healthy)throw new Error("unhealthy");
+ const [agents,providers,config]=await Promise.all([api("/agent"),api("/provider"),api("/config")]);
+ const aSel=$("agentSel");aSel.innerHTML="";
+ agents.filter(a=>a.mode!=="subagent").forEach(a=>{const o=document.createElement("option");
+  o.value=a.name;o.textContent=a.name;aSel.appendChild(o);});
+ aSel.value=[...aSel.options].some(o=>o.value===store.agent)?store.agent:"build";
+ const mSel=$("modelSel");mSel.innerHTML="";
+ const def=document.createElement("option");def.value="";def.textContent=t("defaultModel")+(config.model?" ("+config.model+")":"");mSel.appendChild(def);
+ providers.forEach(p=>{if(!p.models||!p.models.length)return;const g=document.createElement("optgroup");g.label=p.name;
+  p.models.forEach(m=>{const o=document.createElement("option");o.value=p.id+"/"+m.id;o.textContent=m.id;g.appendChild(o);});mSel.appendChild(g);});
+ mSel.value=store.model||"";
+ $("dot").classList.add("on");startEvents();await refreshSessions();
+ if(sessions.length)await openSession(sessions[0].id);
+}
+async function refreshSessions(){sessions=await api("/session");renderSessions();}
+function renderSessions(){const list=$("sessionList");list.innerHTML="";
+ sessions.forEach(s=>{const d=document.createElement("div");d.className="sessionItem"+(s.id===sessionID?" active":"");
+  d.innerHTML=`<div class="grow"><div class="t">${esc(s.title)}</div><div class="meta">${esc(s.agent)}${s.model?" · "+esc(s.model):""} · ${t("cost")} $${(s.cost||0).toFixed(4)}</div></div>`;
+  const del=document.createElement("button");del.textContent="✕";
+  del.onclick=async e=>{e.stopPropagation();await api("/session/"+s.id,{method:"DELETE"});
+   if(sessionID===s.id){sessionID=null;$("log").innerHTML="";}await refreshSessions();};
+  d.appendChild(del);d.onclick=()=>{openSession(s.id);$("drawer").classList.remove("open");};
+  list.appendChild(d);});
+ const cur=sessions.find(s=>s.id===sessionID);$("headTitle").textContent=cur?cur.title:"Easy Dev";}
+async function openSession(id){sessionID=id;$("log").innerHTML="";toolEls={};
+ const msgs=await api("/session/"+id+"/message");
+ msgs.forEach(m=>{if(m.role==="user")addMsg(m.content,"user");
+  else if(m.role==="assistant"&&m.content)addMsg(m.content,"assistant");
+  else if(m.role==="tool")addTool(m.toolCalls&&m.toolCalls.name||"tool",m.content);});
+ renderSessions();}
+function addTool(name,output){const d=document.createElement("details");d.className="tool";
+ d.innerHTML=`<summary>⚙ ${esc(name)}</summary><pre>${esc(output||"")}</pre>`;
+ $("log").appendChild(d);$("log").scrollTop=$("log").scrollHeight;return d;}
+
+function startEvents(){if(esAbort)esAbort.abort();esAbort=new AbortController();
+ (async()=>{let delay=1000;
+  while(!esAbort.signal.aborted){try{
+   const r=await fetch(store.server+"/event",{headers:store.pass?{authorization:"Bearer "+store.pass}:{},signal:esAbort.signal});
+   if(!r.ok)throw new Error("HTTP "+r.status);
+   $("dot").classList.add("on");delay=1000;
+   const reader=r.body.getReader(),dec=new TextDecoder();let buf="";
+   for(;;){const{done,value}=await reader.read();if(done)break;
+    buf+=dec.decode(value,{stream:true});const chunks=buf.split("\n\n");buf=chunks.pop()||"";
+    for(const chunk of chunks){const line=chunk.split("\n").find(l=>l.startsWith("data: "));
+     if(!line)continue;try{onEvent(JSON.parse(line.slice(6)));}catch(e){}}}
+  }catch(e){if(esAbort.signal.aborted)return;$("dot").classList.remove("on");
+   await new Promise(res=>setTimeout(res,delay));delay=Math.min(delay*2,15000);}}})();}
+function onEvent(e){if(e.sessionID&&sessionID&&e.sessionID!==sessionID&&e.type!=="permission.request")return;
+ if(e.type==="message.token"&&streamEl){streamEl.dataset.raw=(streamEl.dataset.raw||"")+(e.data.token||"");
+  streamEl.innerHTML=md(streamEl.dataset.raw);$("log").scrollTop=$("log").scrollHeight;}
+ else if(e.type==="tool.called"){toolEls[e.data.id]=addTool(e.data.name,JSON.stringify(e.data.args,null,1));}
+ else if(e.type==="tool.result"&&toolEls[e.data.id]){toolEls[e.data.id].querySelector("pre").textContent=e.data.output||"";}
+ else if(e.type==="permission.request"){permQueue.push(e.data);showPerm();}
+ else if(e.type==="session.idle"){refreshSessions().catch(()=>{});}}
+function showPerm(){const p=permQueue[0];if(!p){$("permView").classList.remove("open");return;}
+ $("permTarget").textContent=p.tool+"  →  "+p.target;$("permView").classList.add("open");}
+async function answerPerm(reply){const p=permQueue.shift();showPerm();if(!p)return;
+ try{await api("/permission/"+p.id,{method:"POST",body:JSON.stringify({reply})});}catch(e){}}
+$("permOnce").onclick=()=>answerPerm("once");$("permAlways").onclick=()=>answerPerm("always");$("permReject").onclick=()=>answerPerm("reject");
+
+async function send(){const text=$("prompt").value.trim();if(!text||sending)return;
+ if(!store.server){$("setup").classList.add("open");return;}
+ sending=true;$("sendBtn").disabled=true;$("prompt").value="";
+ try{
+  if(!sessionID){const s=await api("/session",{method:"POST",body:JSON.stringify(
+   {agent:$("agentSel").value,model:$("modelSel").value||undefined})});sessionID=s.id;await refreshSessions();}
+  addMsg(text,"user");streamEl=addMsg("","assistant");streamEl.dataset.raw="";
+  const body={text,agent:$("agentSel").value,auto:store.auto};
+  if($("modelSel").value)body.model=$("modelSel").value;
+  const r=await api("/session/"+sessionID+"/message",{method:"POST",body:JSON.stringify(body)});
+  if(!streamEl.dataset.raw){streamEl.innerHTML=md(r.content||"");}
+  streamEl=null;await refreshSessions();
+ }catch(e){addMsg("⚠ "+e.message,"system");streamEl=null;}
+ sending=false;$("sendBtn").disabled=false;}
+$("sendBtn").onclick=send;
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
+$("agentSel").onchange=e=>store.agent=e.target.value;
+$("modelSel").onchange=e=>store.model=e.target.value;
+$("menuBtn").onclick=()=>{$("drawer").classList.add("open");refreshSessions().catch(()=>{});};
+$("drawerClose").onclick=()=>$("drawer").classList.remove("open");
+$("newBtn").onclick=async()=>{const s=await api("/session",{method:"POST",body:JSON.stringify(
+ {agent:$("agentSel").value,model:$("modelSel").value||undefined})});
+ $("drawer").classList.remove("open");await refreshSessions();await openSession(s.id);};
+$("settingsBtn").onclick=()=>{$("setUrl").value=store.server;$("setPass").value=store.pass;
+ $("setAuto").checked=store.auto;$("setErr").textContent="";$("settings").classList.add("open");};
+$("settingsClose").onclick=()=>$("settings").classList.remove("open");
+$("saveSettings").onclick=async()=>{store.auto=$("setAuto").checked;
+ try{await connect($("setUrl").value,$("setPass").value);$("settings").classList.remove("open");}
+ catch(e){$("setErr").textContent=t("connectFail")+" ("+e.message+")";}};
+$("diffBtn").onclick=async()=>{if(!sessionID)return;
+ try{const{diff}=await api("/session/"+sessionID+"/diff");
+  const files=[...diff.matchAll(/^diff --git a\/(.+?) b\//gm)].map(m=>m[1]);
+  $("diffFiles").textContent=files.length?files.join(" · "):"";
+  $("diffBody").innerHTML=diff?diff.split("\n").map(l=>{
+   const cls=l.startsWith("diff --git")?"file":l.startsWith("+")&&!l.startsWith("+++")?"add":l.startsWith("-")&&!l.startsWith("---")?"del":"";
+   return `<span class="${cls}">${esc(l)}</span>`;}).join("\n"):esc(t("noDiff"));
+ }catch(e){$("diffBody").textContent="⚠ "+e.message;}
+ $("diffView").classList.add("open");};
+$("diffClose").onclick=()=>$("diffView").classList.remove("open");
+$("connectBtn").onclick=async()=>{$("setupErr").textContent="";
+ try{await connect($("setupUrl").value,$("setupPass").value);$("setup").classList.remove("open");
+  addMsg("✓ "+t("connected"),"system");}
+ catch(e){$("setupErr").textContent=t("connectFail")+" ("+e.message+")";}};
+document.querySelectorAll(".overlay").forEach(o=>o.addEventListener("click",e=>{
+ if(e.target===o&&o.id!=="setup"&&o.id!=="permView")o.classList.remove("open");}));
+
+applyLang();
+if(store.server){$("setupUrl").value=store.server;$("setupPass").value=store.pass;
+ connect(store.server,store.pass).catch(()=>$("setup").classList.add("open"));}
+else $("setup").classList.add("open");
+</script></body></html>

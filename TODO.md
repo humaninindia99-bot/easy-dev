@@ -13,6 +13,8 @@
 - LSP: diagnostics/definition/references/hover/symbols implemented;
   servers must be installed by the user; no auto-download.
 - Web UI is a functional single file, not a full app (no diff viewer).
+- Android app is a Capacitor client of `easydev serve` (debug APK in CI);
+  no on-device agent, no signed Play Store release yet.
 - VS Code extension is minimal (terminal + selection); JetBrains/Zed via ACP.
 - Windows: CLI/server run under Bun; TUI raw keys and `bash` tool assume a
   POSIX shell (Git Bash/WSL recommended).
