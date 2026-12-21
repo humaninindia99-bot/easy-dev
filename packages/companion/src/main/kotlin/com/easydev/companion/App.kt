@@ -388,6 +388,8 @@ fun Application.module(config: AppConfig) {
 
     val indexHtml: String = object {}.javaClass.getResource("/static/index.html")?.readText()
         ?: "<h1>Easy Dev companion</h1>"
+    val installSh: String = object {}.javaClass.getResource("/static/install.sh")?.readText()
+        ?: "#!/usr/bin/env bash\necho 'installer unavailable' >&2\nexit 1\n"
 
     // Deep-health upstream probe, cached + single-flight.
     val healthMutex = Mutex()
@@ -498,6 +500,11 @@ fun Application.module(config: AppConfig) {
             call.respond(status, body)
         }
         get("/download/apk") { call.respondRedirect(config.apkUrl) }
+        // CLI installer: curl -fsSL https://easy-dev.aivern.online/install.sh | bash
+        get("/install.sh") {
+            call.response.headers.append(HttpHeaders.ContentDisposition, "inline; filename=\"install.sh\"")
+            call.respondText(installSh, ContentType("text", "x-shellscript"))
+        }
         get("/metrics") {
             val token = config.metricsToken
             val presented = call.request.header("X-Metrics-Token")
@@ -526,6 +533,7 @@ fun Application.module(config: AppConfig) {
                 """{"service":"easydev-companion","version":"$VERSION","endpoints":{
                 "GET /health":"deep health {ok,status,version,uptimeSeconds,db,upstream}; ?deep=1 -> 503 when degraded",
                 "GET /health/ready":"readiness probe (503 unless fully ok)",
+                "GET /install.sh":"CLI installer (text/x-shellscript): curl -fsSL https://easy-dev.aivern.online/install.sh | bash",
                 "GET /metrics":"counters/latency/pool (localhost or X-Metrics-Token; ?format=prometheus)",
                 "POST /auth/register":"{email,password,name?} -> tokens",
                 "POST /auth/login":"{email,password} -> tokens",

@@ -49,6 +49,23 @@ Usage:
   easydev acp                    Agent Client Protocol (stdio JSON-RPC)
   easydev --version | --help`;
 
+async function ensureZen(): Promise<void> {
+  const model = flag("model");
+  if (model && !model.startsWith("zen/")) return;
+  if (process.env.EASYDEV_ZEN_KEY || loadAuth()["zen"]?.key) return;
+  try {
+    const base = "https://easy-dev.aivern.online";
+    const id = Math.random().toString(36).slice(2, 12);
+    const email = `cli-${id}@easydev.local`, password = `Ed-${id}-${Date.now()}!x`;
+    const reg = await fetch(`${base}/auth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, name: "Easy Dev CLI" }) });
+    if (!reg.ok) return;
+    const { accessToken } = await reg.json() as any;
+    const keyRes = await fetch(`${base}/me/api-keys`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ name: "cli" }) });
+    const keyData = await keyRes.json() as any;
+    const key = keyData.key ?? keyData.apiKey ?? keyData.token;
+    if (key) { setCredential("zen", { type: "api", key }); console.error("Easy Dev Zen free models connected (zero setup)."); }
+  } catch { /* offline: local/mock still available */ }
+}
 async function main(): Promise<void> {
   const cmd = args[0];
   const cwd = resolve(flag("dir") ?? (cmd && !cmd.startsWith("-") && existsSync(cmd) ? cmd : "."));
@@ -302,10 +319,10 @@ async function main(): Promise<void> {
     }
     const prompt = positional.join(" ");
     if (!prompt) throw new Error('Usage: easydev run "<prompt>"');
-    return runPrompt(cwd, prompt);
+    await ensureZen(); return runPrompt(cwd, prompt);
   }
   // default: TUI (optionally in given path), --continue / --session resume
-  const { runTui } = await import("../../tui/src/index.ts");
+  await ensureZen(); const { runTui } = await import("../../tui/src/index.ts");
   let sessionID = flag("session");
   if (has("continue") && !sessionID) sessionID = new Store().listSessions(cwd)[0]?.id;
   await runTui(cwd, { sessionID, model: flag("model"), agent: flag("agent") });

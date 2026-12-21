@@ -49,7 +49,7 @@ export class Engine {
     });
   }
   defaultModel(agent: AgentDef, session?: Session): string {
-    return session?.model ?? agent.model ?? this.config.model ?? "mock/mock-1";
+    return session?.model ?? agent.model ?? this.config.model ?? "zen/easydev-free-code";
   }
   async prompt(sessionID: string, text: string, opts: RunOptions = {}): Promise<{ content: string; session: Session }> {
     const session = this.store.getSession(sessionID);
@@ -162,7 +162,7 @@ export class Engine {
     const transcript = msgs.map((m) => `${m.role}: ${m.content}`).join("\n").slice(0, 60000);
     let summary: string;
     try {
-      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "mock/mock-1", this.config);
+      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "zen/easydev-free-code", this.config);
       summary = (await llm.chat([{ role: "user", content: `Summarize this coding session, keeping decisions, files changed and open tasks:\n${transcript}` }], [])).content;
     } catch { summary = transcript.slice(0, 2000); }
     const session = this.store.getSession(sessionID)!;

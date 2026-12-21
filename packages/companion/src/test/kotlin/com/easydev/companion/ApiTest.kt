@@ -55,7 +55,23 @@ class ApiTest {
             // website is served as HTML at /
             val home = client.get("/")
             assertEquals(HttpStatusCode.OK, home.status)
-            assertTrue(home.bodyAsText().contains("easydev"))
+            val homeBody = home.bodyAsText()
+            assertTrue(homeBody.contains("easydev"))
+            // landing carries the copyable CLI install command
+            assertTrue(homeBody.contains("curl -fsSL https://easy-dev.aivern.online/install.sh | bash"))
+
+            // CLI installer script
+            val install = client.get("/install.sh")
+            assertEquals(HttpStatusCode.OK, install.status)
+            assertTrue(
+                install.headers[HttpHeaders.ContentType]?.contains("text/x-shellscript") == true,
+                "install.sh content-type: ${install.headers[HttpHeaders.ContentType]}",
+            )
+            val installBody = install.bodyAsText()
+            assertTrue(installBody.startsWith("#!/usr/bin/env bash"))
+            assertTrue(installBody.contains("bun.sh/install"))
+            assertTrue(installBody.contains("github.com/\$REPO/archive/refs/heads/\$REF.tar.gz"))
+            assertTrue(installBody.contains(".local/bin"))
 
             // validation + register
             val bad = client.post("/auth/register") {

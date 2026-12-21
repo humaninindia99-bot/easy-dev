@@ -14,8 +14,8 @@ class ValidationTest {
 
     // ---- URL normalization ------------------------------------------------
 
-    @Test fun normalizeAddsHttpScheme() {
-        assertEquals("http://192.168.1.10:4096", Urls.normalize("192.168.1.10:4096"))
+    @Test fun normalizeAddsHttpsScheme() {
+        assertEquals("https://192.168.1.10:4096", Urls.normalize("192.168.1.10:4096"))
     }
 
     @Test fun normalizeTrimsAndStripsTrailingSlash() {
@@ -28,7 +28,7 @@ class ValidationTest {
 
     @Test fun normalizeStripsPastedHealthPath() {
         assertEquals("http://host:4096", Urls.normalize("http://host:4096/global/health"))
-        assertEquals("http://host:4096", Urls.normalize("host:4096/health"))
+        assertEquals("https://host:4096", Urls.normalize("host:4096/health"))
     }
 
     @Test fun normalizeRejectsBlankAndSpaces() {
@@ -41,7 +41,7 @@ class ValidationTest {
     @Test fun normalizeRejectsBadPort() {
         assertNull(Urls.normalize("host:99999"))
         assertNull(Urls.normalize("host:abc"))
-        assertEquals("http://host:4096", Urls.normalize("host:4096"))
+        assertEquals("https://host:4096", Urls.normalize("host:4096"))
     }
 
     // ---- HTML / JSON validation -------------------------------------------
@@ -121,7 +121,7 @@ class ValidationTest {
     }
 
     @Test fun qrPlainUrlPayload() {
-        assertEquals("http://host:4096", QrImport.parse("host:4096")?.url)
+        assertEquals("https://host:4096", QrImport.parse("host:4096")?.url)
         assertNull(QrImport.parse(""))
         assertNull(QrImport.parse("   "))
     }

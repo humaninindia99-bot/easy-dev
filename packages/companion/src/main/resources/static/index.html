@@ -401,7 +401,7 @@ modelsTitle:"مدل‌ها",modelsLede:"وضعیت زنده مدل‌ها، مس
 colModel:"مدل",colOwner:"ارائه‌دهنده",colBadges:"برچسب",colCaps:"توانایی",colResolves:"الان حل می‌شه به",colChain:"زنجیره",
 modelsSignIn:"برای جدول زنده کامل وارد شو.",refresh:"تازه‌سازی",loading:"در حال بارگذاری…",
 apkTitle:"اپ اندروید",apkText:"همه قابلیت‌ها روی گوشی؛ فقط ثبت‌نام کن، بقیه‌ش آماده‌ست.",
-cliTitle:"یا از ترمینال",cliText:"سرور easy_dev رو روی ماشین خودت روشن کن و آدرسش رو توی داشبورد ذخیره کن:",
+cliTitle:"نصب CLI از ترمینال",cliText:"یه دستور، همه‌چیز: Bun و easydev نصب می‌شن و دستورهای easydev و ed آماده‌ان (لینوکس/مک). برای آپدیت دوباره همونو بزن:",copyInstall:"کپی دستور نصب",
 docsTitle:"مستندات",privacyTitle:"حریم خصوصی",
 privacyText:"رمزها با bcrypt هش می‌شن. کلید ارائه‌دهنده‌ها و توکن سرورها با AES-GCM رمزنگاری می‌شن و هیچ‌وقت به مرورگر برگردونده نمی‌شن. کلیدهای Zen فقط به‌صورت هش ذخیره می‌شن. فایل‌های آپلودی بعد از مدت نگهداری خودکار پاک می‌شن. حذف حساب، همه داده‌ها رو پاک می‌کنه.",
 zenDocsTitle:"استفاده از Zen با هر کلاینتی",zenDocsText:"مدل‌ها: easydev-free-fast / code / vision / reasoning و auto. سهمیه هر کاربر: درخواست در دقیقه و توکن در روز. Tool calling پاس داده می‌شه و خطای یک ارائه‌دهنده خودکار می‌ره سراغ بعدی — و توی هدرهای X-EasyDev-Model و X-EasyDev-Hops گزارش می‌شه.",
@@ -479,7 +479,7 @@ modelsTitle:"Models & live status",modelsLede:"Zen aliases ride on a chain of pr
 colModel:"Model",colOwner:"Provider",colBadges:"Badges",colCaps:"Capabilities",colResolves:"Resolves to now",colChain:"Chain",
 modelsSignIn:"Sign in for the full live table.",refresh:"Refresh",loading:"Loading…",
 apkTitle:"Android app",apkText:"Same account, same models, same route strip — on your phone. Server prefilled; just register.",
-cliTitle:"Or from the terminal",cliText:"Start the easy_dev server on your machine, then save its address in the dashboard:",
+cliTitle:"Install the CLI",cliText:"One command installs Bun and easydev, with easydev / ed shims in ~/.local/bin (Linux/macOS). Re-run it to update:",copyInstall:"Copy install command",
 docsTitle:"Docs",privacyTitle:"Privacy",
 privacyText:"Passwords are bcrypt-hashed. Provider keys and server tokens are AES-GCM encrypted and never returned to the browser. Zen API keys are stored hashed only. Uploaded media is auto-deleted after the retention window. Deleting your account removes all your data.",
 zenDocsTitle:"Use Zen from any client",zenDocsText:"Models: easydev-free-fast / code / vision / reasoning and auto. Per-user quotas: requests/minute and tokens/day. Tool calling is passed through and a provider failure falls back automatically — reported in the X-EasyDev-Model and X-EasyDev-Hops headers.",
@@ -761,8 +761,16 @@ function viewLanding(){
    <p style="margin-top:var(--sp-5)"><a class="btn primary" href="/download/apk">${icon("download")}${esc(t("ctaApk"))}</a></p></div>
   <div><h3 style="font-size:var(--fs-18);margin-bottom:var(--sp-2)">${icon("terminal")} ${esc(t("cliTitle"))}</h3>
    <p class="muted small" style="margin-bottom:var(--sp-3)">${esc(t("cliText"))}</p>
-   <pre class="code">easydev serve --hostname 0.0.0.0 --port 4096</pre></div>
+   <pre class="code" id="installCmd">curl -fsSL https://easy-dev.aivern.online/install.sh | bash</pre>
+   <p style="margin-top:var(--sp-3)"><button class="btn sm" type="button" id="copyInstall">${icon("copy","sm")}${esc(t("copyInstall"))}</button></p></div>
  </div></section>`;
+ const ci=$("copyInstall");
+ if(ci)ci.onclick=async()=>{
+  const cmd="curl -fsSL https://easy-dev.aivern.online/install.sh | bash";
+  try{await navigator.clipboard.writeText(cmd);}
+  catch(e){const ta=document.createElement("textarea");ta.value=cmd;document.body.appendChild(ta);
+   ta.select();document.execCommand("copy");ta.remove();}
+  toast(t("copied"));};
  document.querySelectorAll("[data-demo]").forEach(b=>b.onclick=()=>runDemo(b.dataset.demo));
  let cur="direct";
  document.querySelectorAll("[data-demo]").forEach(b=>b.addEventListener("click",()=>cur=b.dataset.demo));
@@ -1751,7 +1759,8 @@ POST|GET /chat/sessions          sessions (+ /fork /share /export /undo)
 GET|PUT /me/settings             organized settings sections
 GET  /connect/catalog            connect options + subscription note
 POST /auth/oauth/{google|github}/start   OAuth sign-in (501 when env unset)
-GET  /download/apk               Android app</pre>
+GET  /download/apk               Android app
+GET  /install.sh                 CLI installer: curl -fsSL https://easy-dev.aivern.online/install.sh | bash</pre>
    <p class="muted small" style="margin-top:var(--sp-3)">${esc(t("proxyNote"))}</p>
   </section></div>`;
 }

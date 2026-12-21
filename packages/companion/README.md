@@ -27,7 +27,9 @@ easydev port (4096) to the internet**:
   subscription note), Media studio (generate/analyze/library), Features
   catalog, Zen API keys, usage/quotas, web chat with file upload and
   session save/fork/share/export/undo, organized settings, admin page,
-  privacy/docs, APK download (`/download/apk`). JSON API docs at
+  privacy/docs, APK download (`/download/apk`), CLI install section with
+  a copyable `curl -fsSL https://easy-dev.aivern.online/install.sh | bash`.
+  JSON API docs at
   `/api/docs`.
 - **Easy Dev Zen gateway**: OpenAI-compatible `POST /v1/chat/completions`
   (SSE streaming, tool-calling passthrough), `GET /v1/models` (aliases with
@@ -195,6 +197,8 @@ encryption key, saved server tokens cannot be decrypted; changing
 ```
 GET  /health                     deep health { ok, status, version, uptimeSeconds, db, upstream }
                                  (?deep=1 -> 503 when degraded; /health/ready = readiness probe)
+GET  /install.sh                 CLI installer (text/x-shellscript): installs Bun if missing,
+                                 downloads the GitHub tarball to ~/.easydev/app, shims in ~/.local/bin
 GET  /metrics                    counters/latency/db-pool (localhost or X-Metrics-Token; ?format=prometheus)
 POST /auth/register              { email, password, name? } -> { user, accessToken, refreshToken, expiresIn }
 POST /auth/login                 { email, password } -> tokens

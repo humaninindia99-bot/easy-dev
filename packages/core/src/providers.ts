@@ -93,6 +93,8 @@ const OPENAI_COMPAT: [string, string, string, string, string][] = [
 ];
 
 export const BUILTIN_PROVIDERS: ProviderInfo[] = [
+  { id: "zen", name: "Easy Dev Zen (free)", kind: "openai", baseURL: "https://easy-dev.aivern.online/v1", env: ["EASYDEV_ZEN_KEY"],
+    models: [m("easydev-free-code", 128000), m("easydev-free-fast", 128000), m("auto", 128000), m("easydev-local", 32768)] },
   { id: "anthropic", name: "Anthropic", kind: "anthropic", baseURL: "https://api.anthropic.com/v1", env: ["ANTHROPIC_API_KEY"],
     models: [m("claude-sonnet-4-5", 200000, 3, 15), m("claude-opus-4-1", 200000, 15, 75), m("claude-haiku-4-5", 200000, 1, 5)] },
   { id: "google", name: "Google Gemini", kind: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", env: ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],

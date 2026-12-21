@@ -227,8 +227,8 @@ class ZenTest {
 
     @Test
     fun `openrouter start url carries token and redirect`() {
-        val url = Zen.openRouterStartUrl("http://116.203.60.242:18099", "a b")
-        assertTrue(url.startsWith("http://116.203.60.242:18099/me/providers/openrouter/oauth/start?"))
+        val url = Zen.openRouterStartUrl("https://easy-dev.aivern.online", "a b")
+        assertTrue(url.startsWith("https://easy-dev.aivern.online/me/providers/openrouter/oauth/start?"))
         assertTrue(url.contains("access_token=a+b"))
         assertTrue(url.contains("redirect_uri=easydev%3A%2F%2Foauth%2Fopenrouter"))
     }
