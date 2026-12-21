@@ -28,7 +28,7 @@ const OPENAI_COMPAT: [string, string, string, string, string][] = [
   ["azure", "Azure OpenAI", "https://{resource}.openai.azure.com/openai/v1", "AZURE_OPENAI_API_KEY", "gpt-5"],
   ["bedrock", "AWS Bedrock", "https://bedrock-runtime.{region}.amazonaws.com", "AWS_ACCESS_KEY_ID", "anthropic.claude-sonnet-4"],
   ["vertex", "Google Vertex AI", "https://{region}-aiplatform.googleapis.com/v1", "GOOGLE_APPLICATION_CREDENTIALS", "gemini-2.5-pro"],
-  ["github-copilot", "Muse", "https://api.githubcopilot.com", "GITHUB_TOKEN", "gpt-5"],
+  ["github-copilot", "GitHub Copilot", "https://api.githubcopilot.com", "GITHUB_TOKEN", "gpt-5"],
   ["ollama", "Ollama", "http://localhost:11434/v1", "OLLAMA_API_KEY", "llama3.3"],
   ["lmstudio", "LM Studio", "http://localhost:1234/v1", "LMSTUDIO_API_KEY", "local-model"],
   ["llamacpp", "llama.cpp", "http://localhost:8080/v1", "LLAMACPP_API_KEY", "local-model"],
@@ -97,6 +97,10 @@ export const BUILTIN_PROVIDERS: ProviderInfo[] = [
     models: [m("claude-sonnet-4-5", 200000, 3, 15), m("claude-opus-4-1", 200000, 15, 75), m("claude-haiku-4-5", 200000, 1, 5)] },
   { id: "google", name: "Google Gemini", kind: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", env: ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
     models: [m("gemini-2.5-pro", 1048576, 1.25, 10), m("gemini-2.5-flash", 1048576, 0.3, 2.5)] },
+  // Free models through the companion gateway (`easydev auth login zen`). Base URL
+  // comes from EASYDEV_ZEN_URL / auth.json (see zen.ts), not from this snapshot.
+  { id: "zen", name: "Easy Dev Zen (free models)", kind: "openai", baseURL: "http://127.0.0.1:8080/v1", env: ["EASYDEV_ZEN_API_KEY"],
+    models: ["auto", "easydev-free-fast", "easydev-free-code", "easydev-free-vision", "easydev-free-reasoning"].map((id) => m(id, 128000, 0, 0)) },
   { id: "mock", name: "Mock (offline test provider)", kind: "mock", env: [], models: [m("mock-1", 128000, 0, 0)] },
   ...OPENAI_COMPAT.map(([id, name, url, env, model]) => oa(id, name, url, env, [m(model)])),
 ];

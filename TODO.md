@@ -36,3 +36,8 @@
   need a configured provider key. Missing pieces surface as warnings.
 - Zen usage token counts fall back to a chars/4 estimate when an upstream
   does not report usage (some streaming providers).
+- Zen login from the CLI is email/password (or a pasted `edz_` key from the
+  dashboard); a Google browser/device flow for the terminal is not implemented.
+  The password prompt echoes input unless EASYDEV_ZEN_PASSWORD is set.
+- Zen live catalog reports a fixed 128k context for every model; the companion
+  does not expose per-model context sizes yet.

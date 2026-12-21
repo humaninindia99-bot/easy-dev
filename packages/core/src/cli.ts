@@ -7,6 +7,7 @@ import { Engine } from "./engine.ts";
 import { expandCommand, loadCommands } from "./extensions.ts";
 import { loadProviders, refreshRegistry } from "./providers.ts";
 import { Store } from "./session.ts";
+import { fetchZenModels, normalizeZenUrl, saveZenCredential, zenBaseURL, zenHealth, zenLogin, ZEN_DEFAULT_URL } from "./zen.ts";
 
 export const VERSION = "0.1.0";
 const args = process.argv.slice(2);
@@ -30,6 +31,7 @@ Usage:
   easydev web [--port 4096]      Server + web UI
   easydev attach <url>           TUI against a remote server
   easydev auth login|list|logout [provider]
+  easydev auth login zen [--url <companion>] [--register] [--key edz_...]   free models, no provider key
   easydev models [provider] [--refresh]
   easydev agent create|list
   easydev mcp add|list|auth
@@ -66,6 +68,26 @@ async function main(): Promise<void> {
       }
       const found = providers.find((p) => p.id === provider);
       if (!found) throw new Error(`Unknown provider ${provider}. Run \`easydev models\`.`);
+      if (provider === "zen") {
+        // Free models via the Easy Dev companion gateway (like OpenCode Zen).
+        // Usage: easydev auth login zen [--url http://host:8080] [--register] [--key edz_...]
+        const url = normalizeZenUrl(flag("url") ?? process.env.EASYDEV_ZEN_URL ?? (await askLine(`Companion URL [${ZEN_DEFAULT_URL}]: `) || ZEN_DEFAULT_URL));
+        const given = flag("key");
+        if (given && given !== "true") {
+          await zenHealth(url);
+          saveZenCredential(given, url);
+          console.log(`Saved Zen key for ${url}. Try: easydev run "hello" --model zen/auto`);
+          return;
+        }
+        const email = process.env.EASYDEV_ZEN_EMAIL ?? await askLine("Email: ");
+        const password = process.env.EASYDEV_ZEN_PASSWORD ?? await askLine("Password (input is visible; set EASYDEV_ZEN_PASSWORD to avoid typing it): ");
+        const result = await zenLogin(url, email, password, { register: has("register") });
+        saveZenCredential(result.key, result.url);
+        console.log(`Signed in as ${result.email}. Key saved to ~/.local/share/easydev/auth.json (0600).`);
+        try { console.log(`Free models: ${(await fetchZenModels(result.url, result.key)).slice(0, 8).map((m) => m.id).join(", ")}`); } catch { /* optional */ }
+        console.log("Default model is now zen/auto. Try: easydev run \"hello\"");
+        return;
+      }
       if (["github-copilot"].includes(provider)) {
         console.log("Device flow: open https://github.com/login/device and enter the code shown by GitHub CLI, then paste the token.");
       }
@@ -80,8 +102,15 @@ async function main(): Promise<void> {
   if (cmd === "models") {
     if (has("refresh")) console.log(`Refreshed registry: ${await refreshRegistry()} providers`);
     const filter = args[1] && !args[1].startsWith("-") ? args[1] : undefined;
+    // Live Zen catalog (aliases + real free models) when signed in to the companion.
+    const zenKey = loadAuth().zen?.key ?? process.env.EASYDEV_ZEN_API_KEY;
+    let zenLive: Awaited<ReturnType<typeof fetchZenModels>> | undefined;
+    if (zenKey && (!filter || filter === "zen")) {
+      try { zenLive = await fetchZenModels(zenBaseURL(), zenKey); } catch (e) { console.error(`zen: could not fetch live models (${(e as Error).message}); showing built-in list`); }
+    }
     for (const p of loadProviders()) {
       if (filter && p.id !== filter) continue;
+      if (p.id === "zen" && zenLive) { for (const m of zenLive) console.log(`zen/${m.id}\tfree`); continue; }
       for (const m of p.models) console.log(`${p.id}/${m.id}\tctx ${m.context}\t$${m.inputCost}/$${m.outputCost} per 1M`);
     }
     return;

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { dataDir } from "./config.ts";
 import type { ProviderInfo } from "./providers.ts";
 
-export interface Credential { type: "api" | "oauth"; key?: string; access?: string; refresh?: string; expires?: number }
+export interface Credential { type: "api" | "oauth"; key?: string; access?: string; refresh?: string; expires?: number; url?: string }
 export function authPath(): string { return join(dataDir(), "auth.json"); }
 export function loadAuth(): Record<string, Credential> {
   try { return existsSync(authPath()) ? JSON.parse(readFileSync(authPath(), "utf8")) : {}; } catch { return {}; }

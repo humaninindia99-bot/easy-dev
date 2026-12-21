@@ -26,6 +26,7 @@ From source: `bun install && bun packages/core/src/cli.ts --help`
 ## Quick start
 ```bash
 easydev auth login anthropic     # or export ANTHROPIC_API_KEY=...
+easydev auth login zen --url http://HOST:8080   # free models via your companion (no provider key)
 easydev                          # TUI in current project
 easydev run "add tests for src/util.ts" --model anthropic/claude-sonnet-4-5
 easydev serve --port 4096        # REST + SSE API (OpenAPI at /doc)

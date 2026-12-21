@@ -2,6 +2,7 @@ import { resolveKey } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { findModel, loadProviders, type ProviderInfo } from "./providers.ts";
 import { toolJsonSchema, type ToolDef } from "./tools.ts";
+import { zenBaseURL } from "./zen.ts";
 
 export interface ChatMessage { role: "system" | "user" | "assistant" | "tool"; content: string; toolCallID?: string; toolCalls?: ToolCall[]; name?: string; images?: string[] }
 export interface ToolCall { id: string; name: string; args: Record<string, unknown> }
@@ -16,7 +17,7 @@ export class LLM {
     if (!found) throw new Error(`Unknown provider/model "${ref}". Run \`easydev models\` or \`easydev auth login\`.`);
     this.provider = found.provider; this.modelID = found.model.id;
     const over = config.provider?.[this.provider.id];
-    this.baseURL = over?.baseURL ?? this.provider.baseURL;
+    this.baseURL = over?.baseURL ?? (this.provider.id === "zen" ? `${zenBaseURL()}/v1` : this.provider.baseURL);
     this.apiKey = resolveKey(this.provider, over?.apiKey);
     if (!this.apiKey && this.provider.kind !== "mock")
       throw new Error(`No credentials for ${this.provider.id}. Run \`easydev auth login ${this.provider.id}\` or set ${this.provider.env[0]}.`);
@@ -62,6 +63,8 @@ export class LLM {
       headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}`, ...(this.config.provider?.[this.provider.id]?.headers ?? {}) },
       body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`${this.provider.id} HTTP ${res.status}: ${(await res.text()).slice(0, 400)}`);
+    if ((res.headers.get("content-type") ?? "").includes("text/html"))
+      throw new Error(`${this.provider.id}: got HTML instead of an API response from ${this.baseURL}. Check the base URL and port.`);
     if (!onToken || !res.body) {
       const data = await res.json() as { choices: { message: { content?: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[]; usage?: { prompt_tokens: number; completion_tokens: number } };
       const msg = data.choices[0].message;
