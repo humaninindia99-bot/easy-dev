@@ -1,9 +1,7 @@
 name: Companion
 on:
   push:
-    paths:
-      - "packages/companion/**"
-      - ".github/workflows/companion.yml"
+    branches: [main]
   pull_request:
     paths:
       - "packages/companion/**"

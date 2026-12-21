@@ -1,9 +1,7 @@
 name: Android Native APK
 on:
   push:
-    paths:
-      - "packages/mobile-native/**"
-      - ".github/workflows/android-native.yml"
+    branches: [main]
   workflow_dispatch:
 jobs:
   apk:
