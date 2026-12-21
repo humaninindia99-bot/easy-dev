@@ -626,15 +626,15 @@ fun ModelPickerDialog(state: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val groups = remember(state.zenModels, query) {
         Zen.groupModels(Zen.withBuiltinModels(state.zenModels))
-            .mapValues { (_, models) ->
-                models.filter { model ->
+            .map { (group, models) ->
+                group to models.filter { model ->
                     query.isBlank() ||
                         model.name.contains(query, ignoreCase = true) ||
                         model.id.contains(query, ignoreCase = true) ||
                         model.providerName.contains(query, ignoreCase = true)
                 }
             }
-            .filterValues { it.isNotEmpty() }
+            .filter { it.second.isNotEmpty() }
     }
     AlertDialog(
         onDismissRequest = onDismiss,

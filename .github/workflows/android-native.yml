@@ -34,6 +34,12 @@ jobs:
             grep -E '^e:|error:|FAILURE|What went wrong|FAILED' gradle.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
             exit $code
           fi
+      - name: Verify APK size >= 100MB (bundled offline models)
+        run: |
+          ls -lh packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk
+          size=$(stat -c%s packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk)
+          echo "APK bytes: $size"
+          test "$size" -ge 104857600
       - uses: actions/upload-artifact@v4
         with:
           name: easy-dev-native-debug-apk

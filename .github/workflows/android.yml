@@ -1,12 +1,6 @@
 name: Android APK
 on:
-  push:
-    paths:
-      - "packages/mobile/**"
-      - "packages/server/**"
-      - "packages/core/**"
-      - ".github/workflows/android.yml"
-  workflow_dispatch:
+  workflow_dispatch: # legacy Capacitor APK (~3MB); native APK is the real one
 jobs:
   apk:
     runs-on: ubuntu-latest
