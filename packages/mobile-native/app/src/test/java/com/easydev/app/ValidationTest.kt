@@ -106,9 +106,9 @@ class ValidationTest {
     }
 
     @Test fun companionDefaultAndProxyBase() {
-        assertEquals("http://116.203.60.242:18099", CompanionDefaults.DEFAULT_URL)
+        assertEquals("https://easy-dev.aivern.online", CompanionDefaults.DEFAULT_URL)
         assertEquals(
-            "http://116.203.60.242:18099/proxy/7",
+            "https://easy-dev.aivern.online/proxy/7",
             CompanionDefaults.proxyBase(CompanionDefaults.DEFAULT_URL, 7),
         )
         assertEquals(

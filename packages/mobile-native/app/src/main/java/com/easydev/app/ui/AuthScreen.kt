@@ -127,7 +127,7 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
                         OutlinedTextField(
                             value = serverUrl, onValueChange = { serverUrl = it },
                             label = { Text(Strings.t(lang, "server_url")) },
-                            placeholder = { Text("http://host:4096") },
+                            placeholder = { Text("https://host:4096") },
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         )

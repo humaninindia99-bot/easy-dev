@@ -901,11 +901,10 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
     ) { granted -> if (granted) toggleRecording() }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(state.zenMessages.size, state.zenMessages.lastOrNull()?.content?.length) {
-        if (state.zenMessages.isNotEmpty()) {
-            listState.animateScrollToItem(state.zenMessages.lastIndex)
-        }
-    }
+    AutoScrollToBottom(
+        listState, state.zenMessages.size,
+        state.zenMessages.lastOrNull()?.content?.length ?: 0,
+    )
     LaunchedEffect(Unit) { if (state.zenModels.isEmpty()) vm.loadZen() }
 
     Column(modifier = Modifier.fillMaxSize()) {

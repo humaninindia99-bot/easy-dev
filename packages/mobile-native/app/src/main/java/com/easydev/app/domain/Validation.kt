@@ -6,7 +6,7 @@ object Urls {
     /**
      * Normalize a user-entered server address:
      *  - trims whitespace and trailing slashes
-     *  - adds http:// when no scheme is present
+     *  - adds https:// when no scheme is present (cleartext is off)
      *  - strips a trailing /health or /global/health the user may have pasted
      *  - rejects blanks / strings with spaces
      * Returns null when the input cannot be a server URL.
@@ -25,7 +25,16 @@ object Urls {
             }
         }
         if (!u.startsWith("http://", ignoreCase = true) && !u.startsWith("https://", ignoreCase = true)) {
-            u = "http://$u"
+            u = "https://$u"
+        }
+        // Our hosted endpoint is HTTPS-only, no port, never the raw IP.
+        val lower = u.lowercase()
+        if (lower.startsWith("http://easy-dev.aivern.online") ||
+            lower.startsWith("https://easy-dev.aivern.online:8444") ||
+            lower.startsWith("http://116.203.60.242:18099")
+        ) {
+            val path = u.substringAfter("://").substringAfter('/', "")
+            u = "https://easy-dev.aivern.online" + if (path.isEmpty()) "" else "/$path"
         }
         // Must have a host part after the scheme.
         val host = u.substringAfter("://").substringBefore('/')

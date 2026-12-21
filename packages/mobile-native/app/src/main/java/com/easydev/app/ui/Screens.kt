@@ -128,7 +128,7 @@ fun ConnectScreen(state: UiState, vm: AppViewModel) {
         OutlinedTextField(
             value = url, onValueChange = { url = it; testResult = null },
             label = { Text(Strings.t(lang, "server_url")) },
-            placeholder = { Text("http://192.168.1.10:4096") },
+            placeholder = { Text("https://192.168.1.10:4096") },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
@@ -1148,6 +1148,39 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // Hosted site + admin panel on the secure no-port domain.
+        val aboutContext = LocalContext.current
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        aboutContext.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://easy-dev.aivern.online")),
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) { Text(Strings.t(lang, "website"), fontSize = 13.sp) }
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        aboutContext.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://easy-dev.aivern.online/#/admin"),
+                            ),
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) { Text(Strings.t(lang, "admin_panel"), fontSize = 13.sp) }
+        }
+        LtrIsolate {
+            Text(
+                "easy-dev.aivern.online", fontFamily = JetBrainsMono, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
 
         PurchaseSection(lang)
 

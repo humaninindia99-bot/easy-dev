@@ -7,6 +7,8 @@ import java.util.Properties
 
 data class AppConfig(
     val port: Int = 8080,
+    /** Bind address; HOST=127.0.0.1 behind the HTTPS reverse proxy. */
+    val host: String = "0.0.0.0",
     val jwtSecret: String,
     val encryptionKey: String,
     /** Filesystem path of the SQLite database. */
@@ -151,6 +153,7 @@ fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
 
     return AppConfig(
         port = env["PORT"]?.toIntOrNull() ?: 8080,
+        host = env["HOST"]?.takeIf { it.isNotBlank() } ?: "0.0.0.0",
         jwtSecret = secret("JWT_SECRET"),
         encryptionKey = secret("ENCRYPTION_KEY"),
         dbPath = dbPath,

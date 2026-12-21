@@ -88,7 +88,7 @@ class Store(private val context: Context) {
         val email = prefs[Keys.companionEmail]
         if (access.isNullOrBlank() || email.isNullOrBlank()) null
         else CompanionSession(
-            url = prefs[Keys.companionUrl] ?: com.easydev.app.domain.CompanionDefaults.DEFAULT_URL,
+            url = com.easydev.app.domain.CompanionDefaults.migrate(prefs[Keys.companionUrl] ?: com.easydev.app.domain.CompanionDefaults.DEFAULT_URL),
             email = email,
             name = prefs[Keys.companionName],
             accessToken = access,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
@@ -240,6 +243,33 @@ private fun inlineAnnotated(text: String, codeColor: Color, linkColor: Color): A
         }
     }
 
+
+/**
+ * Keeps a chat pinned to the very bottom while an answer streams in.
+ * scrollToItem(last, MAX) clamps to the end of the (growing) last item;
+ * animateScrollToItem(last) only aligns its top, which pushed the text
+ * below the fold. Only sticks while the user is near the bottom, so
+ * scrolling up to read is not fought.
+ */
+@Composable
+fun AutoScrollToBottom(listState: LazyListState, itemCount: Int, lastContentLength: Int) {
+    val nearBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 2
+        }
+    }
+    LaunchedEffect(itemCount) {
+        if (itemCount > 0) listState.scrollToItem(itemCount - 1, Int.MAX_VALUE)
+    }
+    LaunchedEffect(lastContentLength) {
+        if (itemCount > 0 && nearBottom) {
+            listState.scrollToItem(itemCount - 1, Int.MAX_VALUE)
+        }
+    }
+}
+
 @Composable
 fun MarkdownText(text: String, lang: String, modifier: Modifier = Modifier) {
     val blocks = remember(text) { Markdown.parse(text) }
@@ -267,6 +297,8 @@ fun MarkdownText(text: String, lang: String, modifier: Modifier = Modifier) {
                 }
                 is MdBlockCode -> {
                     var copied by remember(block.code) { mutableStateOf(false) }
+                    // Code is always LTR/left-aligned, even in the RTL UI.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Surface(
                         color = CodeBg, shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth()
@@ -307,12 +339,15 @@ fun MarkdownText(text: String, lang: String, modifier: Modifier = Modifier) {
                                     fontFamily = JetBrainsMono,
                                     fontSize = 12.5.sp,
                                     lineHeight = 17.sp,
+                                    textAlign = TextAlign.Left,
+                                    softWrap = false,
                                     modifier = Modifier.fillMaxWidth()
                                         .horizontalScroll(rememberScrollState())
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                 )
                             }
                         }
+                    }
                     }
                 }
                 is MdBlockBullet -> Row(modifier = Modifier.padding(start = 8.dp)) {

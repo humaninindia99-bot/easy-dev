@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.CertificatePinner
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -67,7 +68,20 @@ class Api(private val profile: ServerProfile) {
          * server can never wedge the UI; retryOnConnectionFailure lets
          * OkHttp transparently retry idempotent connection drops.
          */
+
+        /**
+         * SPKI pins for easy-dev.aivern.online (leaf + Let's Encrypt YR2
+         * intermediate, taken from the server cert). Any pin in the chain
+         * matching is enough, so leaf renewal keeps working. Other hosts
+         * (self-hosted servers) are unaffected.
+         */
+        val certificatePinner: CertificatePinner = CertificatePinner.Builder()
+            .add("easy-dev.aivern.online", "sha256/3OYvORN/uwGkx6sT+KFW4Qe99agiSh++qI8nero6OB8=")
+            .add("easy-dev.aivern.online", "sha256/nWN7PSep5XDQdge5zK24CnCRXHr3KvzhKEGxsdqCX9E=")
+            .build()
+
         val client: OkHttpClient = OkHttpClient.Builder()
+            .certificatePinner(certificatePinner)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -81,6 +95,7 @@ class Api(private val profile: ServerProfile) {
          * HTTP/2 pings every 20s detect dead peers so SSE can reconnect.
          */
         val streamingClient: OkHttpClient = OkHttpClient.Builder()
+            .certificatePinner(certificatePinner)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -95,6 +110,7 @@ class Api(private val profile: ServerProfile) {
          * "uploading…" forever, but long enough for real analysis.
          */
         val uploadClient: OkHttpClient = OkHttpClient.Builder()
+            .certificatePinner(certificatePinner)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(240, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)

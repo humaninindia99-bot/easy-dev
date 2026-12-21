@@ -31,7 +31,7 @@ Biometric 1.1.0, WorkManager 2.9.1, ZXing embedded 4.3.0.
 ## Connect (out of the box)
 
 Nothing to install: the first screen is register / log in to the companion
-server, pre-filled with `http://116.203.60.242:18099` (editable under the
+server, pre-filled with `https://easy-dev.aivern.online` (editable under the
 companion-server toggle). After login the app fetches `GET /servers`,
 auto-selects the first (auto-seeded Easy Dev server), and chats through
 `{companion}/proxy/{serverId}` with the JWT (`Authorization: Bearer …`),

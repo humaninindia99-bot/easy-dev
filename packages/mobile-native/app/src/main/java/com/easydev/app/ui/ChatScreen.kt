@@ -208,11 +208,10 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.content?.length) {
-        if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
-        }
-    }
+    AutoScrollToBottom(
+        listState, state.messages.size,
+        state.messages.lastOrNull()?.content?.length ?: 0,
+    )
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Session header: title, cost, diff

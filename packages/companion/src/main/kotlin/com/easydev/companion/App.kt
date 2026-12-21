@@ -90,7 +90,7 @@ private val log = LoggerFactory.getLogger("easydev-companion")
 
 fun main() {
     val config = loadConfig()
-    val server = embeddedServer(Netty, port = config.port, host = "0.0.0.0", configure = {
+    val server = embeddedServer(Netty, port = config.port, host = config.host, configure = {
         // SSE streams are long-lived: no write timeout (heartbeat + socket
         // timeouts govern them), generous concurrency limits.
         responseWriteTimeoutSeconds = 0
@@ -247,9 +247,11 @@ fun Application.module(config: AppConfig) {
         header(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com; " +
-                "style-src 'self' 'unsafe-inline' https://accounts.google.com; " +
+                "style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com; " +
+                "font-src 'self' https://fonts.gstatic.com; " +
                 "img-src 'self' data: blob: https:; " +
-                "connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; frame-ancestors 'none'",
+                "connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; " +
+                "frame-ancestors 'none'; upgrade-insecure-requests",
         )
     }
     install(CORS) {
