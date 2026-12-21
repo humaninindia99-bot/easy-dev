@@ -1,0 +1,1525 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Easy Dev — Zen</title>
+<meta name="description" content="Easy Dev Zen: free models with visible routing. هر جواب نشون می‌ده کدوم مدل، با چه تأخیری، از چه مسیری جواب داد.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<script>/* theme before paint: no flash */
+try{var th=localStorage.getItem("edc.theme");if(!th)th=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=th;
+var lg=localStorage.getItem("edc.lang")||"fa";document.documentElement.lang=lg;document.documentElement.dir=lg==="fa"?"rtl":"ltr";}catch(e){}
+</script>
+<style>
+/* ============ tokens (mirror of /design-tokens.json — see DESIGN.md) ============ */
+:root{
+ --font:"Vazirmatn",Tahoma,system-ui,-apple-system,"Segoe UI",sans-serif;
+ --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+ --fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-14:14px;--fs-16:16px;--fs-18:18px;--fs-22:22px;--fs-28:28px;--fs-40:clamp(30px,4.6vw,44px);
+ --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--sp-7:48px;--sp-8:72px;
+ --r-1:4px;--r-2:6px;--r-3:10px;
+ --ease:cubic-bezier(.2,.7,.2,1);--dur-1:120ms;--dur-2:180ms;--dur-3:240ms;
+ --wrap:1180px;
+}
+html[data-theme="dark"]{
+ --bg:#141210;--surface:#1C1915;--surface-2:#24201A;--inset:#0F0D0B;
+ --border:#332E25;--border-strong:#4C4536;
+ --text:#EDE8DC;--muted:#ACA28F;--faint:#8A8069;
+ --accent:#C8F542;--accent-hover:#D6FF5C;--on-accent:#1B2104;--accent-text:#C8F542;--accent-wash:rgba(200,245,66,.09);
+ --ok:#93BC6E;--warn:#D9A441;--err:#DE7A68;--info:#8FA9B8;
+ --shadow:0 18px 44px rgba(0,0,0,.45);
+}
+html[data-theme="light"]{
+ --bg:#F4EFE3;--surface:#FCF9F1;--surface-2:#EFE9DA;--inset:#ECE5D4;
+ --border:#DCD2BB;--border-strong:#B7AB8E;
+ --text:#221E15;--muted:#655C49;--faint:#6E6350;
+ --accent:#C8F542;--accent-hover:#B4E62E;--on-accent:#1B2104;--accent-text:#4E6B00;--accent-wash:rgba(110,150,0,.10);
+ --ok:#4E7A34;--warn:#96690F;--err:#B2442F;--info:#47697E;
+ --shadow:0 18px 44px rgba(60,50,20,.16);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--fs-16);line-height:1.75;
+ font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+::selection{background:var(--accent);color:var(--on-accent)}
+a{color:var(--accent-text);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px;border-radius:2px}
+h1,h2,h3{line-height:1.35;margin:0;font-weight:800}
+p{margin:0}
+.mono{font-family:var(--mono);font-size:.92em;letter-spacing:-.01em}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:var(--fs-13)}
+.hidden{display:none!important}
+.wrap{max-width:var(--wrap);margin:0 auto;padding-inline:var(--sp-5)}
+svg.ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
+svg.ic.sm{width:14px;height:14px}
+
+/* ============ header ============ */
+header.top{position:sticky;top:0;z-index:40;background:var(--bg);border-bottom:1px solid var(--border)}
+.top-in{display:flex;align-items:center;gap:var(--sp-5);min-height:58px}
+.wordmark{display:flex;align-items:center;gap:9px;color:var(--text);font-family:var(--mono);font-weight:700;font-size:17px;letter-spacing:-.02em}
+.wordmark:hover{text-decoration:none}
+.wordmark .tick{width:10px;height:10px;background:var(--accent);flex:none}
+.wordmark .sub{color:var(--faint);font-weight:400;font-size:12px;border-inline-start:1px solid var(--border-strong);padding-inline-start:9px}
+nav.main{display:flex;gap:2px;margin-inline-start:auto;flex-wrap:wrap}
+nav.main a{color:var(--muted);font-size:var(--fs-14);font-weight:500;padding:6px 10px;border-radius:var(--r-1);transition:color var(--dur-1) var(--ease),background var(--dur-1) var(--ease)}
+nav.main a:hover{color:var(--text);text-decoration:none;background:var(--surface-2)}
+nav.main a[aria-current="page"]{color:var(--text);box-shadow:inset 0 -2px 0 var(--accent);border-radius:0}
+.top-actions{display:flex;gap:var(--sp-2);align-items:center}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--border);
+ background:transparent;color:var(--muted);border-radius:var(--r-2);cursor:pointer;font:inherit;font-size:var(--fs-13);
+ transition:color var(--dur-1) var(--ease),border-color var(--dur-1) var(--ease)}
+.icon-btn:hover{color:var(--text);border-color:var(--border-strong)}
+.icon-btn.wide{width:auto;padding-inline:10px;gap:6px;font-weight:500}
+
+/* ============ buttons / forms ============ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--border-strong);
+ background:var(--surface);color:var(--text);border-radius:var(--r-2);padding:9px 18px;font:inherit;font-size:var(--fs-14);
+ font-weight:700;cursor:pointer;transition:background var(--dur-1) var(--ease),border-color var(--dur-1) var(--ease),transform var(--dur-1) var(--ease)}
+.btn:hover{border-color:var(--text);text-decoration:none}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--text);border-color:var(--border)}
+.btn.danger{color:var(--err)}
+.btn.danger:hover{border-color:var(--err)}
+.btn.sm{padding:5px 12px;font-size:var(--fs-13)}
+.btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
+label.fl{display:block;font-size:var(--fs-13);font-weight:500;color:var(--muted);margin:var(--sp-4) 0 5px}
+input[type=text],input[type=email],input[type=password],input[type=url],select,textarea{
+ width:100%;background:var(--inset);color:var(--text);border:1px solid var(--border);border-radius:var(--r-2);
+ padding:10px 12px;font:inherit;font-size:var(--fs-14);transition:border-color var(--dur-1) var(--ease)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent-text);box-shadow:0 0 0 3px var(--accent-wash)}
+input::placeholder,textarea::placeholder{color:var(--faint)}
+.err{color:var(--err);font-size:var(--fs-13);min-height:20px;margin-top:var(--sp-2)}
+.ok-t{color:var(--ok)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-2);overflow:hidden;background:var(--inset)}
+.seg button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:var(--fs-13);font-weight:500;
+ padding:7px 16px;cursor:pointer;transition:background var(--dur-1) var(--ease),color var(--dur-1) var(--ease)}
+.seg button[aria-pressed="true"]{background:var(--surface-2);color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
+
+/* ============ banners / states ============ */
+.banner{border-bottom:1px solid var(--border);background:var(--surface-2);color:var(--muted);
+ font-size:var(--fs-13);padding:7px 0;text-align:center}
+.banner.warn{color:var(--warn)}
+.banner.offline{background:var(--err);color:#fff;font-weight:700}
+.state{border:1px dashed var(--border-strong);border-radius:var(--r-3);padding:var(--sp-6) var(--sp-5);
+ text-align:center;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:var(--sp-2)}
+.state svg.ic{width:26px;height:26px;color:var(--faint)}
+.state b{color:var(--text)}
+.state.error{border-color:var(--err);border-style:solid}
+.skel{border-radius:var(--r-2);background:var(--surface-2);position:relative;overflow:hidden;min-height:16px}
+.skel::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--accent-wash),transparent);
+ animation:sk 1.4s var(--ease) infinite}
+@keyframes sk{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+[dir="rtl"] .skel::after{animation-name:skr}
+@keyframes skr{from{transform:translateX(100%)}to{transform:translateX(-100%)}}
+
+/* ============ route strip — the signature ============ */
+.route{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:var(--sp-3);padding:8px 12px;
+ background:var(--inset);border:1px solid var(--border);border-inline-start:3px solid var(--accent);
+ border-radius:var(--r-1);font-family:var(--mono);font-size:var(--fs-12);line-height:1.5;direction:ltr;text-align:left}
+.route .r-model{font-weight:700;color:var(--text);word-break:break-all}
+.route .r-item{color:var(--muted);white-space:nowrap}
+.route .r-item b{color:var(--text);font-weight:600}
+.route .r-sep{width:1px;height:14px;background:var(--border-strong);flex:none}
+.badge{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border-strong);border-radius:999px;
+ padding:0 9px;font-size:var(--fs-11);font-weight:700;line-height:1.9;white-space:nowrap}
+.badge.free{border-color:var(--accent-text);color:var(--accent-text)}
+.badge.local{border-color:var(--info);color:var(--info)}
+.badge.own{border-color:var(--warn);color:var(--warn)}
+.badge.dim{color:var(--muted);font-weight:500}
+.hops{display:flex;flex-wrap:wrap;align-items:center;gap:4px;direction:ltr}
+.hop{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:var(--r-1);
+ padding:1px 7px;color:var(--muted);background:var(--surface);white-space:nowrap}
+.hop .dot{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:none}
+.hop.ok{color:var(--text);border-color:var(--border-strong)}
+.hop.ok .dot{background:var(--ok)}
+.hop.fail{opacity:.62}
+.hop.fail .dot{background:var(--err)}
+.hop.fail .hop-name{text-decoration:line-through;text-decoration-thickness:1px}
+.hop .hop-why{color:var(--err);font-size:var(--fs-11)}
+.hop.pending .dot{background:var(--warn);animation:pulse 1s var(--ease) infinite}
+.hop-arrow{color:var(--faint);font-size:11px}
+@keyframes pulse{50%{opacity:.25}}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);display:inline-block;flex:none}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.err{background:var(--err)}.dot.info{background:var(--info)}
+
+/* ============ landing ============ */
+.hero{display:grid;grid-template-columns:5fr 7fr;gap:var(--sp-7);padding:var(--sp-8) 0 var(--sp-7);align-items:start}
+.kicker{font-family:var(--mono);font-size:var(--fs-12);letter-spacing:.14em;text-transform:uppercase;color:var(--accent-text);
+ display:flex;align-items:center;gap:10px;margin-bottom:var(--sp-4)}
+.kicker::before{content:"";width:26px;height:2px;background:var(--accent)}
+.hero h1{font-size:var(--fs-40);font-weight:800;letter-spacing:-.01em}
+.hero h1 .hl{box-shadow:inset 0 -.32em 0 var(--accent-wash);color:var(--accent-text)}
+.hero .lede{color:var(--muted);font-size:var(--fs-18);margin-top:var(--sp-4);max-width:34em}
+.hero-cta{display:flex;gap:var(--sp-3);flex-wrap:wrap;margin-top:var(--sp-6)}
+.hero-meta{margin-top:var(--sp-6);border-top:1px solid var(--border);padding-top:var(--sp-4);
+ display:flex;gap:var(--sp-6);flex-wrap:wrap}
+.hero-meta div b{display:block;font-family:var(--mono);font-size:var(--fs-22);font-weight:700}
+.hero-meta div span{font-size:var(--fs-12);color:var(--faint)}
+.panel{background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--r-3);box-shadow:var(--shadow);overflow:hidden}
+.panel-bar{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border);
+ background:var(--surface-2);font-family:var(--mono);font-size:var(--fs-12);color:var(--muted)}
+.panel-bar .dots{display:flex;gap:5px}
+.panel-bar .dots i{width:9px;height:9px;border-radius:50%;border:1px solid var(--border-strong);display:block}
+.panel-bar .dots i:first-child{background:var(--accent);border-color:var(--accent)}
+.panel-body{padding:var(--sp-5)}
+.msg{margin-bottom:var(--sp-4)}
+.msg .who{font-family:var(--mono);font-size:var(--fs-11);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-bottom:3px}
+.msg.user .who{color:var(--accent-text)}
+.msg .body{white-space:pre-wrap;word-break:break-word}
+.msg code,.inline-code{font-family:var(--mono);font-size:.88em;background:var(--inset);border:1px solid var(--border);
+ border-radius:var(--r-1);padding:1px 6px;direction:ltr;unicode-bidi:embed}
+.demo-controls{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;margin-top:var(--sp-4);
+ border-top:1px solid var(--border);padding-top:var(--sp-4)}
+.demo-note{font-size:var(--fs-12);color:var(--faint);margin-inline-start:auto}
+section.block{padding:var(--sp-7) 0;border-top:1px solid var(--border)}
+.block-head{display:grid;grid-template-columns:5fr 7fr;gap:var(--sp-7);margin-bottom:var(--sp-6)}
+.block-head h2{font-size:var(--fs-28)}
+.block-head p{color:var(--muted);max-width:38em}
+.spec-row{display:grid;grid-template-columns:64px 1fr 1.4fr;gap:var(--sp-5);padding:var(--sp-5) 0;border-top:1px solid var(--border);align-items:start}
+.spec-row:last-child{border-bottom:1px solid var(--border)}
+.spec-row .idx{font-family:var(--mono);color:var(--faint);font-size:var(--fs-13);padding-top:4px}
+.spec-row h3{font-size:var(--fs-18);display:flex;gap:10px;align-items:center}
+.spec-row h3 svg.ic{color:var(--accent-text)}
+.spec-row p{color:var(--muted)}
+.split{display:grid;grid-template-columns:7fr 5fr;gap:var(--sp-7);align-items:start}
+pre.code{direction:ltr;text-align:left;background:var(--inset);border:1px solid var(--border);border-radius:var(--r-2);
+ padding:var(--sp-4);overflow-x:auto;font-family:var(--mono);font-size:var(--fs-13);line-height:1.65;margin:0;color:var(--text)}
+pre.code .c{color:var(--faint)}
+table.tbl{width:100%;border-collapse:collapse;font-size:var(--fs-14)}
+.tbl th{text-align:start;font-size:var(--fs-12);color:var(--faint);font-weight:500;letter-spacing:.04em;
+ padding:8px 10px;border-bottom:1px solid var(--border-strong);white-space:nowrap}
+.tbl td{padding:10px;border-bottom:1px solid var(--border);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--r-3);background:var(--surface)}
+.tbl-wrap .tbl td:first-child,.tbl-wrap .tbl th:first-child{padding-inline-start:16px}
+footer.site{border-top:1px solid var(--border);padding:var(--sp-6) 0 var(--sp-7);color:var(--faint);font-size:var(--fs-13)}
+footer.site .wrap{display:flex;gap:var(--sp-5);flex-wrap:wrap;align-items:center}
+footer.site nav{display:flex;gap:var(--sp-4);margin-inline-start:auto;flex-wrap:wrap}
+footer.site a{color:var(--muted)}
+
+/* ============ app views ============ */
+.view{padding:var(--sp-6) 0 var(--sp-8);animation:viewin var(--dur-3) var(--ease)}
+@keyframes viewin{from{opacity:0;transform:translateY(6px)}}
+.view-head{display:flex;align-items:baseline;gap:var(--sp-4);flex-wrap:wrap;margin-bottom:var(--sp-5)}
+.view-head h1{font-size:var(--fs-28)}
+.view-head .sub{color:var(--muted);font-size:var(--fs-14)}
+.view-head .spacer{margin-inline-start:auto;display:flex;gap:var(--sp-2)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-3);padding:var(--sp-5);margin-bottom:var(--sp-5)}
+.card>h2,.card>h3{font-size:var(--fs-18);display:flex;align-items:center;gap:9px;margin-bottom:var(--sp-2)}
+.card>h2 svg.ic,.card>h3 svg.ic{color:var(--accent-text)}
+.card .desc{color:var(--muted);font-size:var(--fs-14);margin-bottom:var(--sp-4);max-width:52em}
+.row{display:flex;gap:var(--sp-3);flex-wrap:wrap;align-items:end}
+.row>*{flex:1;min-width:160px}
+.row>.narrow{flex:0 1 auto;min-width:0}
+.list-row{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;padding:var(--sp-3) 0;border-top:1px solid var(--border)}
+.list-row:first-of-type{border-top:0}
+.list-row .grow{flex:1;min-width:200px}
+.list-row .title{font-weight:700}
+.list-row .meta{color:var(--muted);font-size:var(--fs-13);word-break:break-all}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1px;background:var(--border);
+ border:1px solid var(--border);border-radius:var(--r-3);overflow:hidden;margin-bottom:var(--sp-5)}
+.stat{background:var(--surface);padding:var(--sp-4) var(--sp-5)}
+.stat b{display:block;font-family:var(--mono);font-size:var(--fs-28);font-weight:700;line-height:1.3}
+.stat span{font-size:var(--fs-12);color:var(--faint)}
+.meter{height:8px;background:var(--inset);border:1px solid var(--border);border-radius:999px;overflow:hidden;margin-top:var(--sp-2)}
+.meter>i{display:block;height:100%;background:var(--accent);transition:width var(--dur-3) var(--ease)}
+.meter.hot>i{background:var(--warn)}
+.auth-grid{display:grid;grid-template-columns:5fr 6fr;gap:var(--sp-7);align-items:start;padding-top:var(--sp-6)}
+.auth-side h1{font-size:var(--fs-28);margin-bottom:var(--sp-3)}
+.auth-side p{color:var(--muted)}
+.auth-side ul{list-style:none;margin:var(--sp-5) 0 0;padding:0;display:grid;gap:var(--sp-3)}
+.auth-side li{display:flex;gap:10px;color:var(--muted);font-size:var(--fs-14)}
+.auth-side li svg.ic{color:var(--accent-text);margin-top:4px}
+.or-line{display:flex;align-items:center;gap:var(--sp-3);color:var(--faint);font-size:var(--fs-13);margin:var(--sp-5) 0 var(--sp-3)}
+.or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--border)}
+#googleBtn{display:flex;justify-content:center;min-height:40px}
+.google-off{border:1px dashed var(--border-strong);border-radius:var(--r-2);padding:10px 14px;
+ color:var(--muted);font-size:var(--fs-13);display:flex;gap:9px;align-items:center;justify-content:center;text-align:center}
+
+/* chat */
+.chat-shell{display:grid;grid-template-columns:1fr 290px;gap:var(--sp-5);align-items:start}
+.chat-panel{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border-strong);
+ border-radius:var(--r-3);overflow:hidden;box-shadow:var(--shadow)}
+.chat-log{padding:var(--sp-5);min-height:340px;max-height:62vh;overflow-y:auto}
+.chat-log .msg{max-width:88%}
+.chat-log .msg.user{margin-inline-start:auto;background:var(--accent-wash);border:1px solid var(--border);
+ border-radius:var(--r-3);padding:10px 14px}
+.chat-empty{color:var(--faint);text-align:center;padding:var(--sp-7) var(--sp-4)}
+.chat-empty svg.ic{width:28px;height:28px;margin-bottom:var(--sp-2)}
+.composer{border-top:1px solid var(--border);padding:var(--sp-3);background:var(--surface-2)}
+.composer textarea{resize:vertical;min-height:52px;background:var(--surface)}
+.composer-bar{display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-2);flex-wrap:wrap}
+.composer-bar .hint{font-size:var(--fs-12);color:var(--faint);margin-inline-start:auto}
+.file-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border-strong);border-radius:999px;
+ padding:2px 10px;font-size:var(--fs-12);color:var(--muted);max-width:100%}
+.file-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker{position:relative}
+.picker-btn{display:flex;align-items:center;gap:9px;width:100%;text-align:start;background:var(--surface);
+ border:1px solid var(--border-strong);border-radius:var(--r-2);padding:10px 12px;font:inherit;cursor:pointer;color:var(--text);
+ transition:border-color var(--dur-1) var(--ease)}
+.picker-btn:hover{border-color:var(--text)}
+.picker-btn .grow{flex:1;min-width:0}
+.picker-btn .m-name{font-family:var(--mono);font-size:var(--fs-13);font-weight:600;direction:ltr;text-align:left;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-btn .m-sub{font-size:var(--fs-12);color:var(--faint)}
+.picker-pop{position:absolute;inset-inline:0;top:calc(100% + 6px);z-index:30;background:var(--surface);
+ border:1px solid var(--border-strong);border-radius:var(--r-3);box-shadow:var(--shadow);max-height:380px;overflow-y:auto;padding:6px}
+.picker-group{font-size:var(--fs-11);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);
+ padding:10px 10px 4px;font-weight:700}
+.picker-item{display:flex;align-items:center;gap:9px;width:100%;text-align:start;background:transparent;border:0;
+ border-radius:var(--r-2);padding:8px 10px;font:inherit;cursor:pointer;color:var(--text)}
+.picker-item:hover{background:var(--surface-2)}
+.picker-item[aria-selected="true"]{background:var(--accent-wash);box-shadow:inset 2px 0 0 var(--accent)}
+[dir="rtl"] .picker-item[aria-selected="true"]{box-shadow:inset -2px 0 0 var(--accent)}
+.picker-item .grow{flex:1;min-width:0}
+.picker-item .m-name{font-family:var(--mono);font-size:var(--fs-13);direction:ltr;text-align:left;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-item .m-sub{font-size:var(--fs-12);color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-3);padding:var(--sp-4);margin-bottom:var(--sp-4)}
+.side-card h3{font-size:var(--fs-14);margin-bottom:var(--sp-3);display:flex;gap:8px;align-items:center}
+.side-card h3 svg.ic{color:var(--accent-text)}
+.legend{display:grid;gap:7px;font-size:var(--fs-13);color:var(--muted)}
+.legend div{display:flex;gap:9px;align-items:center}
+.caret{display:inline-block;width:7px;height:14px;background:var(--accent);vertical-align:-2px;animation:pulse .9s steps(1) infinite}
+.toast{position:fixed;bottom:22px;inset-inline-start:50%;transform:translateX(50%);z-index:60;background:var(--surface);
+ border:1px solid var(--border-strong);border-inline-start:3px solid var(--accent);border-radius:var(--r-2);
+ padding:10px 18px;font-size:var(--fs-14);box-shadow:var(--shadow);animation:viewin var(--dur-2) var(--ease)}
+[dir="ltr"] .toast{transform:translateX(-50%)}
+
+/* responsive */
+@media (max-width:960px){
+ .hero,.block-head,.split,.auth-grid{grid-template-columns:1fr;gap:var(--sp-5)}
+ .hero{padding-top:var(--sp-6)}
+ .chat-shell{grid-template-columns:1fr}
+ nav.main{display:none}
+ nav.main.open{display:flex;position:absolute;top:58px;inset-inline:0;background:var(--bg);
+  border-bottom:1px solid var(--border);flex-direction:column;padding:var(--sp-3) var(--sp-5);margin:0}
+ nav.main.open a{padding:10px}
+ .spec-row{grid-template-columns:40px 1fr}
+ .spec-row p{grid-column:2}
+ .chat-log .msg{max-width:100%}
+}
+@media (min-width:961px){#menuBtn{display:none}}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+ html{scroll-behavior:auto}
+}
+</style></head>
+<body>
+<!-- Lucide-style icons: one stroke width (1.5), no emoji -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M6 16V9a3 3 0 0 1 3-3h6"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m11 12 9.5-9.5"/><path d="M15.5 7.5 19 11"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+<symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4.5"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20 15.3 15.3 0 0 1 0-20z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.7 18.4-8-14A2 2 0 0 0 12 3.4a2 2 0 0 0-1.7 1l-8 14A2 2 0 0 0 4 21.5h16a2 2 0 0 0 1.7-3.1z"/><path d="M12 9v4M12 17h.01"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
+<symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="m2 2 20 20M8.5 16.5a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.8M22 8.8a15 15 0 0 0-8.4-3.3M12 20h.01"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5z"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
+<symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+</defs></svg>
+
+<header class="top"><div class="wrap top-in">
+ <a class="wordmark" href="#/"><span class="tick" aria-hidden="true"></span>easydev<span class="sub">ZEN</span></a>
+ <nav class="main" id="mainNav" aria-label="main"></nav>
+ <div class="top-actions">
+  <button class="icon-btn wide" id="langBtn" type="button"></button>
+  <button class="icon-btn" id="themeBtn" type="button" aria-label="theme"></button>
+  <button class="icon-btn" id="menuBtn" type="button" aria-label="menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+ </div>
+</div></header>
+<div class="banner offline hidden" id="offlineBanner" role="alert"></div>
+<div class="banner warn hidden" id="testBanner"></div>
+
+<main id="app" class="wrap"></main>
+
+<footer class="site"><div class="wrap">
+ <span class="mono">easydev zen</span><span id="footVer" class="mono"></span>
+ <nav id="footNav"></nav>
+</div></footer>
+
+<script>
+"use strict";
+/* ================= i18n ================= */
+const I18N={
+fa:{navHome:"خانه",navChat:"چت",navModels:"مدل‌ها",navConnect:"اتصال AI",navDash:"داشبورد",navDocs:"مستندات",
+navPrivacy:"حریم خصوصی",navSettings:"تنظیمات",navAdmin:"ادمین",signIn:"ورود",signOut:"خروج",register:"ثبت‌نام",
+kicker:"Zen — مدل رایگان، مسیر شفاف",heroTitleA:"هر جواب می‌گه ",heroTitleB:"از کجا اومد.",heroTitleC:"",
+heroLede:"مدل‌های رایگان بدون ستاپ. زیر هر جواب یک نوار مسیر هست: کدوم مدل جواب داد، چقدر طول کشید، چند توکن بر ثانیه — و اگه ارائه‌دهنده‌ای خوابید، از کجا رد شد و به کجا رسید.",
+ctaStart:"شروع کن — رایگانه",ctaApk:"دانلود اپ اندروید",ctaModels:"مدل‌ها و وضعیت",
+statAliases:"نام مستعار آماده",statProviders:"ارائه‌دهنده در زنجیره",statSetup:"ستاپ لازم",statSetupV:"۰",
+demoTitle:"zen — چت",demoSample:"داده نمونه",demoReplay:"پخش دوباره",
+demoDirect:"مستقیم",demoFallback:"فالبک ابری",demoLocal:"تا لوکال",
+demoQ:"یه تابع بنویس که فایل CSV رو بخونه و میانگین ستون price رو برگردونه.",
+demoA:"حتماً. با csv.DictReader می‌خونمش و ردیف‌های خالی رو رد می‌کنم:\n\ndef avg_price(path):\n    rows = list(csv.DictReader(open(path)))\n    vals = [float(r[\"price\"]) for r in rows if r[\"price\"]]\n    return sum(vals) / len(vals)",
+you:"تو",assistant:"easydev",
+howTitle:"مسیریابی، نه جادو",howLede:"درخواستت اول می‌ره سراغ کلید خودت اگه وصل کرده باشی، بعد استخر رایگان، آخرش مدل لوکال. هر پرش توی نوار مسیر ثبت می‌شه — موفق یا ناموفق، با دلیلش.",
+spec1t:"نوار مسیر زیر هر جواب",spec1:"مدل واقعی، تأخیر، اولین توکن، سرعت تولید و زنجیره فالبک. هیچ جوابی بی‌امضا نمیاد.",
+spec2t:"کلید تو، اولویت تو",spec2:"کلید Groq، Gemini، OpenRouter یا هر ارائه‌دهنده OpenAI-compatible رو وصل کن؛ AES-GCM رمزنگاری می‌شه و قبل از استخر رایگان استفاده می‌شه. وضعیت اتصال صادقانه نشون داده می‌شه، نه نمایشی.",
+spec3t:"لوکال، آخرین سنگر",spec3:"Ollama روی ماشین خودت رو پیدا می‌کنه. وقتی ابرها خوابن، جواب از خونه میاد — با برچسب local.",
+spec4t:"سرورت رو از هرجا کنترل کن",spec4:"سرور easydev خودت رو ذخیره کن و از اپ یا مرورگر از طریق پروکسی امن وصل شو؛ پورت ۴۰۹۶ لازم نیست روی اینترنت باز باشه.",
+modelsTitle:"مدل‌ها و وضعیت زنده",modelsLede:"نام‌های مستعار Zen روی زنجیره‌ای از ارائه‌دهنده‌ها سوارن. این جدول از همین سرور خونده می‌شه، نه از روی کاغذ.",
+colModel:"مدل",colOwner:"ارائه‌دهنده",colBadges:"برچسب",colCaps:"توانایی",colResolves:"الان حل می‌شه به",colChain:"زنجیره",
+modelsSignIn:"برای جدول زنده کامل وارد شو.",refresh:"تازه‌سازی",loading:"در حال بارگذاری…",
+apkTitle:"اپ اندروید",apkText:"همون حساب، همون مدل‌ها، همون نوار مسیر — روی گوشی. سرور از قبل پر شده؛ فقط ثبت‌نام کن.",
+cliTitle:"یا از ترمینال",cliText:"سرور easydev رو روی ماشین خودت روشن کن و آدرسش رو توی داشبورد ذخیره کن:",
+docsTitle:"مستندات",privacyTitle:"حریم خصوصی",
+privacyText:"رمزها با bcrypt هش می‌شن. کلید ارائه‌دهنده‌ها و توکن سرورها با AES-GCM رمزنگاری می‌شن و هیچ‌وقت به مرورگر برگردونده نمی‌شن. کلیدهای Zen فقط به‌صورت هش ذخیره می‌شن. فایل‌های آپلودی بعد از مدت نگهداری خودکار پاک می‌شن. حذف حساب، همه داده‌ها رو پاک می‌کنه.",
+zenDocsTitle:"استفاده از Zen با هر کلاینتی",zenDocsText:"مدل‌ها: easydev-free-fast / code / vision / reasoning و auto. سهمیه هر کاربر: درخواست در دقیقه و توکن در روز. Tool calling پاس داده می‌شه و خطای یک ارائه‌دهنده خودکار می‌ره سراغ بعدی — و توی هدرهای X-EasyDev-Model و X-EasyDev-Hops گزارش می‌شه.",
+apiTitle:"مرجع API",
+authTitle:"وارد شو، شروع کن",authLede:"یه حساب کافیه: مدل رایگان، کلید Zen، سرورهای خودت و اپ موبایل — همه با همین ورود.",
+authB1:"بدون کارت، بدون ستاپ؛ مدل رایگان از همون لحظه اول.",authB2:"کلید خودت رو وصل کن تا اولویت با تو باشه.",
+authB3:"هر جواب با نوار مسیر میاد؛ می‌دونی چی داری استفاده می‌کنی.",
+name:"نام",email:"ایمیل",password:"رمز عبور (حداقل ۸ حرف)",orGoogle:"یا با گوگل",
+googleDisabled:"ورود با گوگل روی این سرور تنظیم نشده (GOOGLE_CLIENT_ID ست نشده). با ایمیل ادامه بده.",
+testMode:"حالت تست: این نسخه برای تست است؛ داده‌ها ممکن است پاک شوند و مدل‌ها رایگان/محدودند.",
+offline:"آفلاینی. اتصال که برگشت، خودکار ادامه می‌دیم.",
+dashTitle:"داشبورد",usage:"مصرف امروز",reqToday:"درخواست امروز",tokToday:"توکن امروز",quotaDay:"سهمیه روزانه",perMin:"در دقیقه",
+recent:"درخواست‌های اخیر",colTime:"زمان",colAlias:"نام مستعار",colTokens:"توکن",colStatus:"وضعیت",
+myServers:"سرورهای من",addServer:"افزودن سرور",serverName:"نام سرور",serverUrl:"آدرس سرور easydev",
+serverToken:"توکن / رمز سرور (اختیاری)",tokenNote:"توکن رمزنگاری‌شده ذخیره می‌شه و فقط برای پروکسی استفاده می‌شه.",
+hasToken:"توکن ذخیره شده",noToken:"بدون توکن",test:"تست اتصال",del:"حذف",copyProxy:"کپی آدرس پروکسی",
+copied:"کپی شد",testing:"در حال تست…",testOk:"متصل شد — نسخه ",testFail:"اتصال نشد: ",
+noServers:"هنوز سروری ذخیره نکردی.",noServersHint:"آدرس سرور easydev خودت رو اضافه کن تا از اپ و مرورگر بهش وصل شی.",
+zenKeys:"کلیدهای API زن",zenKeysNote:"برای استفاده از /v1 با هر کلاینت OpenAI-compatible. کلید فقط یک بار نشون داده می‌شه؛ همون لحظه کپیش کن.",
+createKey:"ساخت کلید",keyNamePh:"نام کلید (مثلاً default)",revoke:"لغو",revoked:"لغو شده",noKeys:"کلیدی نداری هنوز.",
+chatTitle:"چت وب",chatSub:"هر جواب با نوار مسیرش میاد.",modelPick:"مدل",grpConnected:"متصل (کلید تو)",grpFree:"رایگان (Zen)",grpLocal:"لوکال",
+healthOk:"سالم",healthWarn:"نامشخص / محدود",healthErr:"خوابیده",healthLocal:"روی ماشین تو",
+legendTitle:"راهنمای نوار مسیر",legendFree:"از استخر رایگان Zen",legendLocal:"مدل لوکال (Ollama)",legendOwn:"با کلید خودت",
+legendHop:"هر پرش فالبک، با دلیل خطا",chatEmpty:"یه سؤال بپرس. جواب با امضاش میاد: مدل، تأخیر، سرعت و مسیر.",
+chatPh:"پیامت رو بنویس…",send:"ارسال",attach:"پیوست فایل",enterHint:"Enter ارسال — Shift+Enter خط جدید",
+uploading:"در حال آپلود و استخراج…",routing:"در حال مسیریابی…",streaming:"در حال تولید…",
+connectTitle:"اتصال هوش مصنوعی",connectSub:"کلید خودت رو وصل کن؛ قبل از استخر رایگان استفاده می‌شه.",
+connectNote:"کلید AES-GCM رمزنگاری می‌شه، ماسک‌شده نشون داده می‌شه و هیچ‌وقت به مرورگر برنمی‌گرده. وضعیت هر اتصال با تست واقعی سنجیده می‌شه.",
+connectForm:"اتصال جدید",provider:"ارائه‌دهنده",apiKey:"کلید API",baseUrlOpt:"آدرس پایه (اختیاری)",connect:"اتصال",
+connectOpenRouter:"اتصال OpenRouter با OAuth",detectOllama:"پیدا کردن Ollama",getKey:"گرفتن کلید",
+connectedList:"اتصال‌های تو",noProviders:"هنوز کلیدی وصل نکردی — استخر رایگان Zen داره کار می‌کنه.",
+catalog:"کاتالوگ ارائه‌دهنده‌ها",needsKey:"کلید می‌خواد",noKeyNeeded:"بدون کلید",lastChecked:"آخرین بررسی",
+settingsTitle:"تنظیمات",account:"حساب",role:"نقش",theme:"تم",themeDark:"تیره",themeLight:"روشن",language:"زبان",
+sessions:"نشست‌های فعال",noSessions:"نشست فعالی ثبت نشده.",revokeSession:"بستن نشست",thisDevice:"این دستگاه",
+logoutEverywhere:"خروج از همه دستگاه‌ها",deleteAccount:"حذف حساب",deleteConfirm:"حساب و همه داده‌ها حذف بشه؟ برگشتی نیست.",
+adminTitle:"مدیریت",adminUsers:"کاربرها",ban:"بن",unban:"رفع بن",banned:"بن شده",
+provHealth:"سلامت ارائه‌دهنده‌ها",colKeys:"کلید سالم / کل",colOkFail:"موفق / ناموفق",notConfigured:"تنظیم نشده",
+empty:"چیزی اینجا نیست.",retry:"دوباره تلاش کن",loadFail:"بارگذاری نشد.",free:"رایگان",local:"لوکال",ownKey:"کلید تو",
+latency:"تأخیر",ttft:"توکن اول",tokPerSec:"توکن/ثانیه",tokens:"توکن",via:"مسیر",
+proxyNote:"در اپ موبایل، به‌جای آدرس مستقیم سرور، آدرس پروکسی سرورت رو وارد کن (مثلاً ‎/proxy/1‎ روی همین دامنه) و توکن دسترسی companion رو بذار.",
+footNote:"ساخته‌شده برای توسعه‌دهنده‌ها؛ مسیر هر جواب شفافه."},
+en:{navHome:"Home",navChat:"Chat",navModels:"Models",navConnect:"Connect AI",navDash:"Dashboard",navDocs:"Docs",
+navPrivacy:"Privacy",navSettings:"Settings",navAdmin:"Admin",signIn:"Sign in",signOut:"Log out",register:"Register",
+kicker:"Zen — free models, visible routing",heroTitleA:"Every answer says ",heroTitleB:"where it came from.",heroTitleC:"",
+heroLede:"Free models, zero setup. Under every answer sits a route strip: which model answered, how long it took, tokens per second — and if a provider was down, where it detoured and where it landed.",
+ctaStart:"Start — it's free",ctaApk:"Download Android app",ctaModels:"Models & status",
+statAliases:"aliases ready",statProviders:"providers in chain",statSetup:"setup required",statSetupV:"0",
+demoTitle:"zen — chat",demoSample:"sample data",demoReplay:"Replay",
+demoDirect:"Direct",demoFallback:"Cloud fallback",demoLocal:"Down to local",
+demoQ:"Write a function that reads a CSV file and returns the average of the price column.",
+demoA:"Sure — csv.DictReader, skipping empty rows:\n\ndef avg_price(path):\n    rows = list(csv.DictReader(open(path)))\n    vals = [float(r[\"price\"]) for r in rows if r[\"price\"]]\n    return sum(vals) / len(vals)",
+you:"you",assistant:"easydev",
+howTitle:"Routing, not magic",howLede:"Your request goes to your own key first if you connected one, then the free pool, then a local model. Every hop is recorded on the route strip — success or failure, with the reason.",
+spec1t:"A route strip under every answer",spec1:"The real model, latency, time to first token, generation speed and the fallback chain. No answer arrives unsigned.",
+spec2t:"Your key, your priority",spec2:"Connect Groq, Gemini, OpenRouter or any OpenAI-compatible provider; stored AES-GCM encrypted and used before the free pool. Connection status is measured, not decorative.",
+spec3t:"Local, the last resort",spec3:"Detects Ollama on your machine. When the clouds are asleep, the answer comes from home — labelled local.",
+spec4t:"Control your server from anywhere",spec4:"Save your easydev server and reach it from the app or browser through a secure proxy; port 4096 never has to face the internet.",
+modelsTitle:"Models & live status",modelsLede:"Zen aliases ride on a chain of providers. This table is read from this server, not from a brochure.",
+colModel:"Model",colOwner:"Provider",colBadges:"Badges",colCaps:"Capabilities",colResolves:"Resolves to now",colChain:"Chain",
+modelsSignIn:"Sign in for the full live table.",refresh:"Refresh",loading:"Loading…",
+apkTitle:"Android app",apkText:"Same account, same models, same route strip — on your phone. Server prefilled; just register.",
+cliTitle:"Or from the terminal",cliText:"Start the easydev server on your machine, then save its address in the dashboard:",
+docsTitle:"Docs",privacyTitle:"Privacy",
+privacyText:"Passwords are bcrypt-hashed. Provider keys and server tokens are AES-GCM encrypted and never returned to the browser. Zen API keys are stored hashed only. Uploaded media is auto-deleted after the retention window. Deleting your account removes all your data.",
+zenDocsTitle:"Use Zen from any client",zenDocsText:"Models: easydev-free-fast / code / vision / reasoning and auto. Per-user quotas: requests/minute and tokens/day. Tool calling is passed through and a provider failure falls back automatically — reported in the X-EasyDev-Model and X-EasyDev-Hops headers.",
+apiTitle:"API reference",
+authTitle:"Sign in, start building",authLede:"One account: free models, a Zen key, your own servers and the mobile app — same login.",
+authB1:"No card, no setup; free models from the first minute.",authB2:"Connect your own key to get priority.",
+authB3:"Every answer carries its route strip; you know what you're running on.",
+name:"Name",email:"Email",password:"Password (min 8 chars)",orGoogle:"or with Google",
+googleDisabled:"Google sign-in is not configured on this server (GOOGLE_CLIENT_ID unset). Continue with email.",
+testMode:"Test mode: this deployment is for testing; data may be wiped and models are free/limited.",
+offline:"You're offline. We'll pick up automatically when the connection returns.",
+dashTitle:"Dashboard",usage:"Usage today",reqToday:"requests today",tokToday:"tokens today",quotaDay:"daily quota",perMin:"per minute",
+recent:"Recent requests",colTime:"Time",colAlias:"Alias",colTokens:"Tokens",colStatus:"Status",
+myServers:"My servers",addServer:"Add server",serverName:"Server name",serverUrl:"easydev server URL",
+serverToken:"Server token / password (optional)",tokenNote:"The token is stored encrypted and only used for proxying.",
+hasToken:"token saved",noToken:"no token",test:"Test connection",del:"Delete",copyProxy:"Copy proxy URL",
+copied:"Copied",testing:"Testing…",testOk:"Connected — version ",testFail:"Connection failed: ",
+noServers:"No servers saved yet.",noServersHint:"Add your easydev server address to reach it from the app and browser.",
+zenKeys:"Zen API keys",zenKeysNote:"Use /v1 from any OpenAI-compatible client. The key is shown only once; copy it right away.",
+createKey:"Create key",keyNamePh:"Key name (e.g. default)",revoke:"Revoke",revoked:"revoked",noKeys:"No keys yet.",
+chatTitle:"Web chat",chatSub:"Every answer arrives with its route strip.",modelPick:"Model",grpConnected:"Connected (your key)",grpFree:"Free (Zen)",grpLocal:"Local",
+healthOk:"healthy",healthWarn:"unknown / limited",healthErr:"down",healthLocal:"on your machine",
+legendTitle:"Reading the route strip",legendFree:"from the Zen free pool",legendLocal:"local model (Ollama)",legendOwn:"with your own key",
+legendHop:"each fallback hop, with its failure reason",chatEmpty:"Ask something. The answer comes signed: model, latency, speed and route.",
+chatPh:"Write your message…",send:"Send",attach:"Attach file",enterHint:"Enter to send — Shift+Enter for a new line",
+uploading:"Uploading & extracting…",routing:"Routing…",streaming:"Generating…",
+connectTitle:"Connect AI",connectSub:"Connect your own key; it's used before the free pool.",
+connectNote:"Keys are AES-GCM encrypted, shown masked, and never returned to the browser. Every connection's status comes from a real test.",
+connectForm:"New connection",provider:"Provider",apiKey:"API key",baseUrlOpt:"Base URL (optional)",connect:"Connect",
+connectOpenRouter:"Connect OpenRouter (OAuth)",detectOllama:"Detect Ollama",getKey:"Get a key",
+connectedList:"Your connections",noProviders:"No key connected yet — the Zen free pool is carrying you.",
+catalog:"Provider catalog",needsKey:"needs key",noKeyNeeded:"no key",lastChecked:"last checked",
+settingsTitle:"Settings",account:"Account",role:"Role",theme:"Theme",themeDark:"Dark",themeLight:"Light",language:"Language",
+sessions:"Active sessions",noSessions:"No active sessions recorded.",revokeSession:"Revoke session",thisDevice:"this device",
+logoutEverywhere:"Log out everywhere",deleteAccount:"Delete account",deleteConfirm:"Delete your account and all data? This cannot be undone.",
+adminTitle:"Admin",adminUsers:"Users",ban:"Ban",unban:"Unban",banned:"banned",
+provHealth:"Provider health",colKeys:"healthy / total keys",colOkFail:"success / failure",notConfigured:"not configured",
+empty:"Nothing here.",retry:"Try again",loadFail:"Failed to load.",free:"free",local:"local",ownKey:"your key",
+latency:"latency",ttft:"first token",tokPerSec:"tok/s",tokens:"tokens",via:"via",
+proxyNote:"In the mobile app, enter your server's proxy address (e.g. /proxy/1 on this domain) with your companion access token instead of the direct server address.",
+footNote:"Built for developers; every answer's route is visible."}};
+let lang=localStorage.getItem("edc.lang")||"fa";
+const $=id=>document.getElementById(id), t=k=>(I18N[lang]&&I18N[lang][k])||I18N.en[k]||k;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const icon=(n,cls)=>`<svg class="ic ${cls||""}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const fmtN=n=>n==null?"—":Number(n).toLocaleString(lang==="fa"?"fa-IR":"en-US");
+const fmtMs=ms=>ms==null?"—":ms<1000?Math.round(ms)+"ms":(ms/1000).toFixed(ms<10000?2:1)+"s";
+let toastTimer=null;
+function toast(msg){document.querySelectorAll(".toast").forEach(e=>e.remove());
+ const d=document.createElement("div");d.className="toast";d.textContent=msg;document.body.appendChild(d);
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>d.remove(),2600);}
+
+/* ================= route strip ================= */
+/* Defensive parsing of X-EasyDev-Hops: JSON array of strings/objects,
+   or "groq:llama-3.3-70b(429)>gemini:gemini-2.5-flash" style chains. */
+function parseHops(raw){
+ if(!raw)return[];
+ raw=String(raw).trim();if(!raw)return[];
+ try{const j=JSON.parse(raw);
+  if(Array.isArray(j))return j.map(h=>{
+   if(typeof h==="string")return parseHopToken(h);
+   return{provider:h.provider||h.name||"",model:h.model||"",
+    status:/ok|success|200/i.test(h.status||"")?"ok":(h.status?"fail":"ok"),
+    why:h.error||h.reason||(h.status&&!/ok|success|200/i.test(h.status)?String(h.status):""),
+    ms:h.ms??h.latencyMs??null};}).filter(h=>h.provider||h.model);
+ }catch(e){}
+ return raw.split(/\s*(?:>|→|->|\|)\s*/).filter(Boolean).map(parseHopToken);
+}
+function parseHopToken(tok){
+ tok=tok.trim();let why="",status="ok",ms=null;
+ const paren=tok.match(/\(([^)]*)\)\s*$/);
+ if(paren){why=paren[1];tok=tok.slice(0,paren.index).trim();
+  if(/^\d+$/.test(why)){if(why!=="200")status="fail";}else if(why)status="fail";}
+ const sep=tok.search(/[:/]/);
+ let provider=sep<0?tok:tok.slice(0,sep).trim();
+ let model=sep<0?"":tok.slice(sep+1).trim();
+ const tail=model.match(/:([^:]+)$/);
+ if(tail&&/^(ok|fail|failed|error|timeout|\d{3})$/i.test(tail[1])){
+  model=model.slice(0,tail.index);
+  if(!/^(ok|200)$/i.test(tail[1])){status="fail";why=why||tail[1];}}
+ const msM=model.match(/@(\d+)ms$/);if(msM){ms=+msM[1];model=model.slice(0,msM.index);}
+ return{provider,model,status,why,ms};
+}
+function badgeFor(model,hops){
+ const last=hops&&hops.length?hops[hops.length-1]:null;
+ const prov=((last&&last.provider)||String(model||"").split(":")[0]||"").toLowerCase();
+ if(prov==="ollama"||prov==="local"||/ollama|local/i.test(String(model||"")))return"local";
+ if(window._providers&&window._providers.some(p=>p.provider===prov&&p.status==="connected"))return"own";
+ return"free";
+}
+function hopsHtml(hops){
+ if(!hops||!hops.length)return"";
+ return `<span class="r-item">${esc(t("via"))}</span><span class="hops">`+hops.map((h,i)=>
+  (i?`<span class="hop-arrow" aria-hidden="true">→</span>`:"")+
+  `<span class="hop ${h.status==="fail"?"fail":h.status==="pending"?"pending":"ok"}" title="${esc(h.provider+(h.model?":"+h.model:""))}">`+
+  `<span class="dot"></span><span class="hop-name">${esc(h.provider||h.model)}</span>`+
+  (h.why?`<span class="hop-why">${esc(h.why)}</span>`:"")+
+  (h.ms!=null?`<span>${fmtMs(h.ms)}</span>`:"")+`</span>`).join("")+`</span>`;
+}
+/* info: {model,hops,latencyMs,ttftMs,tokens,tokPerSec,badge,pending} */
+function routeStripHtml(info){
+ const badge=info.badge||badgeFor(info.model,info.hops);
+ const badgeLabel=badge==="local"?t("local"):badge==="own"?t("ownKey"):t("free");
+ let h=`<div class="route" dir="ltr" role="note" aria-label="route">`;
+ h+=`<span class="r-model">${esc(info.model||"…")}</span>`;
+ h+=`<span class="badge ${badge}">${esc(badgeLabel)}</span>`;
+ if(info.pending)h+=`<span class="r-item">${esc(info.pending)}</span>`;
+ if(info.latencyMs!=null)h+=`<span class="r-sep"></span><span class="r-item">${esc(t("latency"))} <b>${fmtMs(info.latencyMs)}</b></span>`;
+ if(info.ttftMs!=null)h+=`<span class="r-item">${esc(t("ttft"))} <b>${fmtMs(info.ttftMs)}</b></span>`;
+ if(info.tokPerSec!=null)h+=`<span class="r-item"><b>${fmtN(Math.round(info.tokPerSec))}</b> ${esc(t("tokPerSec"))}</span>`;
+ if(info.tokens!=null)h+=`<span class="r-item"><b>${fmtN(info.tokens)}</b> ${esc(t("tokens"))}</span>`;
+ if(info.hops&&info.hops.length)h+=`<span class="r-sep"></span>`+hopsHtml(info.hops);
+ return h+`</div>`;
+}
+
+/* ================= api ================= */
+const NOT_API="This address is not an Easy Dev API (got HTML). Check the URL and port.";
+async function api(path,init={},retry=true){
+ const token=localStorage.getItem("edc.access");
+ const r=await fetch(path,{...init,headers:{"content-type":"application/json",accept:"application/json",
+  ...(token?{authorization:"Bearer "+token}:{}),...(init.headers||{})}});
+ if(!(r.headers.get("content-type")||"").includes("application/json")){await r.text().catch(()=>"");throw new Error(NOT_API);}
+ const data=await r.json().catch(()=>{throw new Error(NOT_API);});
+ if(r.status===401&&retry&&localStorage.getItem("edc.refresh")&&!path.startsWith("/auth/")){
+  if(await refreshTokens())return api(path,init,false);}
+ if(!r.ok)throw new Error((data&&(data.error||data.message))||("HTTP "+r.status));
+ return data;}
+async function refreshTokens(){try{
+ const r=await fetch("/auth/refresh",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},
+  body:JSON.stringify({refreshToken:localStorage.getItem("edc.refresh")})});
+ if(!r.ok)return false;saveTokens(await r.json());return true;}catch(e){return false;}}
+function saveTokens(d){localStorage.setItem("edc.access",d.accessToken);localStorage.setItem("edc.refresh",d.refreshToken);}
+function clearTokens(){localStorage.removeItem("edc.access");localStorage.removeItem("edc.refresh");window._me=null;}
+const loggedIn=()=>!!localStorage.getItem("edc.refresh");
+
+/* shared state */
+window._pub=null;window._me=null;window._servers=[];window._providers=[];window._apiKeys=[];
+window._catalog=[];window._models=null;window._usage=null;
+</script>
+<script>
+"use strict";
+/* ================= views: landing ================= */
+const DEMO={
+ direct:{model:"groq:llama-3.3-70b-versatile",badge:"free",latencyMs:412,ttftMs:180,tokens:86,tokPerSec:118,
+  hops:[{provider:"groq",model:"llama-3.3-70b-versatile",status:"ok",ms:412}]},
+ fallback:{model:"gemini:gemini-2.5-flash",badge:"free",latencyMs:1840,ttftMs:1210,tokens:86,tokPerSec:96,
+  hops:[{provider:"groq",model:"llama-3.3-70b-versatile",status:"fail",why:"429"},
+        {provider:"cerebras",model:"llama-3.3-70b",status:"fail",why:"timeout"},
+        {provider:"gemini",model:"gemini-2.5-flash",status:"ok",ms:630}]},
+ local:{model:"ollama:llama3.1:8b",badge:"local",latencyMs:5210,ttftMs:940,tokens:86,tokPerSec:32,
+  hops:[{provider:"groq",model:"llama-3.3-70b-versatile",status:"fail",why:"503"},
+        {provider:"openrouter",model:"deepseek-chat",status:"fail",why:"429"},
+        {provider:"ollama",model:"llama3.1:8b",status:"ok",ms:4270}]}
+};
+let demoTimers=[];
+function runDemo(key){
+ demoTimers.forEach(clearTimeout);demoTimers=[];
+ const d=DEMO[key],ans=$("demoAnswer"),strip=$("demoStrip");
+ if(!ans)return;
+ document.querySelectorAll("[data-demo]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.demo===key)));
+ const full=t("demoA");
+ if(reduced){ans.textContent=full;strip.innerHTML=routeStripHtml(d);return;}
+ ans.innerHTML=`<span class="caret"></span>`;
+ strip.innerHTML=routeStripHtml({model:d.hops[0].provider+":"+d.hops[0].model,badge:d.badge,
+  pending:t("routing"),hops:d.hops.map((h,i)=>({...h,status:i===0?"pending":"pending",why:"",ms:null}))});
+ /* hops resolve one by one */
+ d.hops.forEach((h,i)=>{
+  demoTimers.push(setTimeout(()=>{
+   const shown=d.hops.map((x,j)=>j<=i?x:{...x,status:"pending",why:"",ms:null});
+   const cur=shown[Math.min(i+1,shown.length-1)];
+   strip.innerHTML=routeStripHtml({model:(i<d.hops.length-1?cur.provider+":"+cur.model:d.model),
+    badge:d.badge,pending:i<d.hops.length-1?t("routing"):t("streaming"),hops:shown});
+  },420*(i+1)));
+ });
+ const typeStart=420*d.hops.length+160;
+ demoTimers.push(setTimeout(()=>{
+  let n=0;const step=Math.max(2,Math.ceil(full.length/46));
+  const iv=setInterval(()=>{n+=step;ans.textContent=full.slice(0,n);
+   if(n>=full.length){clearInterval(iv);ans.textContent=full;
+    strip.innerHTML=routeStripHtml(d);}},26);
+  demoTimers.push(iv);
+ },typeStart));
+}
+function aliasRows(models,pub){
+ const aliases=(pub&&pub.zenAliases&&pub.zenAliases.length)?pub.zenAliases:
+  ["easydev-free-fast","easydev-free-code","easydev-free-vision","easydev-free-reasoning","auto"];
+ if(models&&models.length){
+  return models.filter(m=>m.owned_by==="easydev-zen").map(m=>`<tr>
+   <td class="mono" dir="ltr">${esc(m.id)}</td>
+   <td>${(m.badges||[]).map(b=>`<span class="badge ${b==="free"?"free":"dim"}">${esc(b)}</span>`).join(" ")}</td>
+   <td class="muted">${esc((m.capabilities||[]).join(" · "))}</td>
+   <td class="mono" dir="ltr">${esc(m.resolves_to||"—")}</td>
+   <td>${hopsHtml((m.providers||[]).map((p,i)=>({provider:p,status:i===0?"ok":"pending"})))}</td></tr>`).join("");
+ }
+ return aliases.map(a=>`<tr><td class="mono" dir="ltr">${esc(a)}</td>
+  <td><span class="badge free">${esc(t("free"))}</span></td>
+  <td class="muted">${esc(a.replace("easydev-free-",""))}</td>
+  <td class="muted">${esc(t("modelsSignIn"))}</td><td></td></tr>`).join("");
+}
+function viewLanding(){
+ const pub=window._pub;
+ const providers=(pub&&pub.zenProviders)||[];
+ $("app").innerHTML=`
+ <section class="hero">
+  <div>
+   <div class="kicker">${esc(t("kicker"))}</div>
+   <h1>${esc(t("heroTitleA"))}<span class="hl">${esc(t("heroTitleB"))}</span>${esc(t("heroTitleC"))}</h1>
+   <p class="lede">${esc(t("heroLede"))}</p>
+   <div class="hero-cta">
+    <a class="btn primary" href="${loggedIn()?"#/chat":"#/signin"}">${icon("zap")}${esc(t("ctaStart"))}</a>
+    <a class="btn" href="/download/apk">${icon("download")}${esc(t("ctaApk"))}</a>
+    <a class="btn ghost" href="#/models">${esc(t("ctaModels"))}</a>
+   </div>
+   <div class="hero-meta">
+    <div><b>${fmtN(((pub&&pub.zenAliases)||[1,2,3,4,5]).length)}</b><span>${esc(t("statAliases"))}</span></div>
+    <div><b>${providers.length?fmtN(providers.length):"—"}</b><span>${esc(t("statProviders"))}</span></div>
+    <div><b>${esc(t("statSetupV"))}</b><span>${esc(t("statSetup"))}</span></div>
+   </div>
+  </div>
+  <div class="panel" aria-label="demo">
+   <div class="panel-bar"><span class="dots"><i></i><i></i><i></i></span>
+    <span>${esc(t("demoTitle"))}</span><span style="margin-inline-start:auto" class="badge dim">${esc(t("demoSample"))}</span></div>
+   <div class="panel-body">
+    <div class="msg user"><div class="who">${esc(t("you"))}</div><div class="body">${esc(t("demoQ"))}</div></div>
+    <div class="msg"><div class="who">${esc(t("assistant"))}</div>
+     <div class="body mono" dir="ltr" style="text-align:left;font-size:13.5px" id="demoAnswer"></div>
+     <div id="demoStrip"></div></div>
+    <div class="demo-controls">
+     <div class="seg" role="group" aria-label="demo scenario">
+      <button type="button" data-demo="direct" aria-pressed="true">${esc(t("demoDirect"))}</button>
+      <button type="button" data-demo="fallback" aria-pressed="false">${esc(t("demoFallback"))}</button>
+      <button type="button" data-demo="local" aria-pressed="false">${esc(t("demoLocal"))}</button>
+     </div>
+     <button class="btn sm ghost" type="button" id="demoReplay">${icon("refresh","sm")}${esc(t("demoReplay"))}</button>
+     <span class="demo-note mono" dir="ltr">X-EasyDev-Model · X-EasyDev-Hops</span>
+    </div>
+   </div>
+  </div>
+ </section>
+
+ <section class="block">
+  <div class="block-head"><h2>${esc(t("howTitle"))}</h2><p>${esc(t("howLede"))}</p></div>
+  ${[["route","spec1t","spec1"],["key","spec2t","spec2"],["cpu","spec3t","spec3"],["server","spec4t","spec4"]]
+   .map((s,i)=>`<div class="spec-row"><span class="idx">0${i+1}</span>
+    <h3>${icon(s[0])}${esc(t(s[1]))}</h3><p>${esc(t(s[2]))}</p></div>`).join("")}
+ </section>
+
+ <section class="block" id="landingModels">
+  <div class="block-head"><h2>${esc(t("modelsTitle"))}</h2><p>${esc(t("modelsLede"))}
+   ${providers.length?`<br><span class="mono small" dir="ltr">${esc(providers.join(" · "))}</span>`:""}</p></div>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr>
+   <th>${esc(t("colModel"))}</th><th>${esc(t("colBadges"))}</th><th>${esc(t("colCaps"))}</th>
+   <th>${esc(t("colResolves"))}</th><th>${esc(t("colChain"))}</th></tr></thead>
+   <tbody id="landingModelRows">${aliasRows(window._models,pub)}</tbody></table></div>
+  <p style="margin-top:var(--sp-4)"><a href="#/models">${esc(t("ctaModels"))} ←</a></p>
+ </section>
+
+ <section class="block"><div class="split">
+  <div><h2 style="font-size:var(--fs-28);margin-bottom:var(--sp-3)">${icon("smartphone")} ${esc(t("apkTitle"))}</h2>
+   <p class="muted" style="max-width:36em">${esc(t("apkText"))}</p>
+   <p style="margin-top:var(--sp-5)"><a class="btn primary" href="/download/apk">${icon("download")}${esc(t("ctaApk"))}</a></p></div>
+  <div><h3 style="font-size:var(--fs-18);margin-bottom:var(--sp-2)">${icon("terminal")} ${esc(t("cliTitle"))}</h3>
+   <p class="muted small" style="margin-bottom:var(--sp-3)">${esc(t("cliText"))}</p>
+   <pre class="code">easydev serve --hostname 0.0.0.0 --port 4096</pre></div>
+ </div></section>`;
+ document.querySelectorAll("[data-demo]").forEach(b=>b.onclick=()=>runDemo(b.dataset.demo));
+ let cur="direct";
+ document.querySelectorAll("[data-demo]").forEach(b=>b.addEventListener("click",()=>cur=b.dataset.demo));
+ $("demoReplay").onclick=()=>runDemo(cur);
+ runDemo("direct");
+}
+
+/* ================= views: auth ================= */
+let authMode="login";
+function viewSignin(){
+ if(loggedIn()){location.hash="#/app";return;}
+ $("app").innerHTML=`<div class="view"><div class="auth-grid">
+  <div class="auth-side"><h1>${esc(t("authTitle"))}</h1><p>${esc(t("authLede"))}</p>
+   <ul><li>${icon("zap")}${esc(t("authB1"))}</li><li>${icon("key")}${esc(t("authB2"))}</li>
+   <li>${icon("route")}${esc(t("authB3"))}</li></ul></div>
+  <section class="card" style="margin:0">
+   <div class="seg" role="group" style="display:flex">
+    <button type="button" id="tabLogin" style="flex:1" aria-pressed="${authMode==="login"}">${esc(t("signIn"))}</button>
+    <button type="button" id="tabRegister" style="flex:1" aria-pressed="${authMode==="register"}">${esc(t("register"))}</button>
+   </div>
+   <form id="authForm" novalidate>
+    <div id="nameRow" class="${authMode==="register"?"":"hidden"}">
+     <label class="fl" for="authName">${esc(t("name"))}</label>
+     <input id="authName" type="text" autocomplete="name"></div>
+    <label class="fl" for="authEmail">${esc(t("email"))}</label>
+    <input id="authEmail" type="email" dir="ltr" autocomplete="email" required>
+    <label class="fl" for="authPass">${esc(t("password"))}</label>
+    <input id="authPass" type="password" dir="ltr" autocomplete="current-password" required minlength="8">
+    <div class="err" id="authErr" role="alert"></div>
+    <button class="btn primary" id="authBtn" type="submit" style="width:100%">${esc(t(authMode==="login"?"signIn":"register"))}</button>
+   </form>
+   <div class="or-line">${esc(t("orGoogle"))}</div>
+   <div id="googleBtn"></div>
+   <div id="googleNote"></div>
+  </section></div></div>`;
+ const setMode=m=>{authMode=m;viewSignin();const e=$("authEmail");if(e)e.focus();};
+ $("tabLogin").onclick=()=>setMode("login");
+ $("tabRegister").onclick=()=>setMode("register");
+ $("authForm").onsubmit=async ev=>{ev.preventDefault();$("authErr").textContent="";
+  const btn=$("authBtn");btn.disabled=true;
+  try{const body={email:$("authEmail").value.trim(),password:$("authPass").value};
+   if(authMode==="register")body.name=$("authName").value.trim()||undefined;
+   saveTokens(await api("/auth/"+authMode,{method:"POST",body:JSON.stringify(body)},false));
+   await loadAccount();location.hash="#/app";
+  }catch(e){$("authErr").textContent=e.message;btn.disabled=false;}};
+ initGoogle();
+}
+function initGoogle(){
+ const note=$("googleNote"),box=$("googleBtn");if(!note||!box)return;
+ const pub=window._pub;
+ if(!pub||!pub.googleClientId){
+  box.classList.add("hidden");
+  note.innerHTML=`<div class="google-off">${icon("alert","sm")}<span>${esc(t("googleDisabled"))}</span></div>`;
+  return;}
+ const render=()=>{try{
+   google.accounts.id.initialize({client_id:pub.googleClientId,callback:async resp=>{
+    try{saveTokens(await api("/auth/google",{method:"POST",body:JSON.stringify({idToken:resp.credential})},false));
+     await loadAccount();location.hash="#/app";
+    }catch(e){const ae=$("authErr");if(ae)ae.textContent=e.message;}}});
+   google.accounts.id.renderButton(box,{theme:document.documentElement.dataset.theme==="dark"?"filled_black":"outline",size:"large"});
+  }catch(e){note.innerHTML=`<div class="google-off">${esc(t("googleDisabled"))}</div>`;}};
+ if(window.google&&google.accounts)render();
+ else{const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.async=true;
+  sc.onload=render;sc.onerror=()=>{note.innerHTML=`<div class="google-off">${esc(t("googleDisabled"))}</div>`;};
+  document.head.appendChild(sc);}
+}
+</script>
+<script>
+"use strict";
+/* ================= shared bits ================= */
+const skel=(n=3)=>Array.from({length:n},()=>`<div class="skel" style="height:44px;margin-bottom:10px"></div>`).join("");
+const emptyState=(ic,title,hint,action)=>`<div class="state">${icon(ic)}<b>${esc(title)}</b>
+ ${hint?`<span class="small">${esc(hint)}</span>`:""}${action||""}</div>`;
+const errorState=(msg,retryId)=>`<div class="state error">${icon("alert")}<b>${esc(t("loadFail"))}</b>
+ <span class="small mono" dir="ltr">${esc(msg)}</span>
+ <button class="btn sm" type="button" id="${retryId}">${icon("refresh","sm")}${esc(t("retry"))}</button></div>`;
+function statusBadge(s){
+ const cls=s==="connected"||s==="ok"?"free":s==="error"||s==="failed"?"":"dim";
+ const dot=s==="connected"||s==="ok"?"ok":s==="error"||s==="failed"?"err":"warn";
+ return `<span class="badge ${cls}"><span class="dot ${dot}"></span>${esc(s||"—")}</span>`;
+}
+async function loadAccount(){
+ window._me=await api("/me");
+ const [servers,providers,keys,catalog,usage,models]=await Promise.allSettled([
+  api("/servers"),api("/me/providers"),api("/me/api-keys"),
+  api("/me/providers/catalog"),api("/me/usage"),api("/v1/models")]);
+ if(servers.status==="fulfilled")window._servers=servers.value.servers||[];
+ if(providers.status==="fulfilled")window._providers=providers.value.providers||[];
+ if(keys.status==="fulfilled")window._apiKeys=keys.value.keys||[];
+ if(catalog.status==="fulfilled")window._catalog=catalog.value.catalog||[];
+ if(usage.status==="fulfilled")window._usage=usage.value;
+ if(models.status==="fulfilled")window._models=models.value.data||[];
+ renderNav();
+}
+
+/* ================= dashboard ================= */
+function viewDashboard(){
+ const me=window._me,u=window._usage;
+ const pct=u?Math.min(100,100*u.totalTokensToday/Math.max(1,u.quotaTokensPerDay)):0;
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("dashTitle"))}</h1>
+   <span class="sub mono" dir="ltr">${esc(me?me.email:"")}</span>
+   <span class="spacer"><a class="btn primary sm" href="#/chat">${icon("msg","sm")}${esc(t("navChat"))}</a></span></div>
+
+  <h3 style="font-size:var(--fs-18);margin-bottom:var(--sp-3)">${icon("gauge")} ${esc(t("usage"))}</h3>
+  ${u?`<div class="stat-grid">
+    <div class="stat"><b>${fmtN(u.requestsToday)}</b><span>${esc(t("reqToday"))}</span></div>
+    <div class="stat"><b>${fmtN(u.totalTokensToday)}</b><span>${esc(t("tokToday"))} / ${fmtN(u.quotaTokensPerDay)}</span>
+     <div class="meter ${pct>85?"hot":""}"><i style="width:${pct}%"></i></div></div>
+    <div class="stat"><b>${fmtN(u.quotaRequestsPerMinute)}</b><span>${esc(t("perMin"))}</span></div>
+    <div class="stat"><b>${fmtN(u.quotaTokensPerDay)}</b><span>${esc(t("quotaDay"))}</span></div>
+   </div>
+   ${(u.recent&&u.recent.length)?`<div class="card"><h3>${icon("activity")}${esc(t("recent"))}</h3>
+    <div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr>
+     <th>${esc(t("colTime"))}</th><th>${esc(t("colAlias"))}</th><th>${esc(t("colModel"))}</th>
+     <th>${esc(t("colTokens"))}</th><th>${esc(t("colStatus"))}</th></tr></thead><tbody>
+    ${u.recent.slice(0,12).map(r=>`<tr>
+     <td class="mono small" dir="ltr">${esc(new Date(r.createdAt).toLocaleTimeString(lang==="fa"?"fa-IR":"en-GB",{hour:"2-digit",minute:"2-digit"}))}</td>
+     <td class="mono small" dir="ltr">${esc(r.alias||"—")}</td>
+     <td class="mono small" dir="ltr">${esc((r.provider?r.provider+":":"")+(r.model||"—"))}</td>
+     <td class="num">${fmtN(r.totalTokens)}</td><td>${statusBadge(r.status)}</td></tr>`).join("")}
+    </tbody></table></div></div>`:""}`
+  :`<div class="card">${skel(2)}</div>`}
+
+  <section class="card"><h2>${icon("server")}${esc(t("myServers"))}</h2>
+   <div id="serverList">${window._servers.length?"":emptyState("server",t("noServers"),t("noServersHint"))}</div>
+   <h3 style="margin-top:var(--sp-5);font-size:var(--fs-16)">${esc(t("addServer"))}</h3>
+   <div class="row">
+    <div><label class="fl" for="srvName">${esc(t("serverName"))}</label><input id="srvName" type="text" placeholder="My VPS"></div>
+    <div><label class="fl" for="srvUrl">${esc(t("serverUrl"))}</label><input id="srvUrl" type="url" dir="ltr" placeholder="http://192.168.1.10:4096"></div>
+    <div><label class="fl" for="srvToken">${esc(t("serverToken"))}</label><input id="srvToken" type="password" dir="ltr" autocomplete="off"></div>
+    <div class="narrow"><button class="btn primary" id="addSrvBtn" type="button">${icon("plus","sm")}${esc(t("addServer"))}</button></div>
+   </div>
+   <div class="err" id="srvErr" role="alert"></div>
+   <p class="muted small">${esc(t("tokenNote"))} ${esc(t("proxyNote"))}</p>
+  </section>
+
+  <section class="card"><h2>${icon("key")}${esc(t("zenKeys"))}</h2>
+   <p class="desc">${esc(t("zenKeysNote"))}</p>
+   <div id="apiKeyList">${window._apiKeys.length?"":emptyState("key",t("noKeys"))}</div>
+   <div class="row" style="margin-top:var(--sp-4)">
+    <div><input id="apiKeyName" type="text" placeholder="${esc(t("keyNamePh"))}" aria-label="${esc(t("zenKeys"))}"></div>
+    <div class="narrow"><button class="btn primary" id="addApiKeyBtn" type="button">${icon("plus","sm")}${esc(t("createKey"))}</button></div>
+   </div>
+   <pre class="code hidden" id="newApiKey" style="margin-top:var(--sp-3)"></pre>
+  </section></div>`;
+ renderServers();renderApiKeys();
+ $("addSrvBtn").onclick=async()=>{$("srvErr").textContent="";
+  try{await api("/servers",{method:"POST",body:JSON.stringify({name:$("srvName").value.trim(),
+    url:$("srvUrl").value.trim(),token:$("srvToken").value||undefined})});
+   window._servers=(await api("/servers")).servers||[];viewDashboard();
+  }catch(e){$("srvErr").textContent=e.message;}};
+ $("addApiKeyBtn").onclick=async()=>{
+  try{const d=await api("/me/api-keys",{method:"POST",
+    body:JSON.stringify({name:$("apiKeyName").value.trim()||"default"})});
+   window._apiKeys=(await api("/me/api-keys")).keys||[];viewDashboard();
+   const pre=$("newApiKey");pre.classList.remove("hidden");pre.textContent=d.key;
+   pre.scrollIntoView({block:"nearest"});
+  }catch(e){toast(e.message);}};
+}
+function renderServers(){
+ const box=$("serverList");if(!box||!window._servers.length)return;
+ box.innerHTML=window._servers.map(s=>`<div class="list-row">
+  <span class="dot ${s.hasToken?"ok":"warn"}"></span>
+  <div class="grow"><span class="title">${esc(s.name)}</span>
+   <span class="badge dim">${s.hasToken?icon("shield","sm")+esc(t("hasToken")):esc(t("noToken"))}</span>
+   <div class="meta mono" dir="ltr">${esc(s.url)}</div>
+   <div class="meta mono" dir="ltr">proxy: ${esc(location.origin+s.proxyPath)}</div>
+   <div class="meta" data-out></div></div>
+  <button class="btn sm" type="button" data-act="test" data-id="${s.id}">${esc(t("test"))}</button>
+  <button class="btn sm" type="button" data-act="copy" data-id="${s.id}">${icon("copy","sm")}${esc(t("copyProxy"))}</button>
+  <button class="btn sm danger" type="button" data-act="del" data-id="${s.id}">${icon("trash","sm")}${esc(t("del"))}</button>
+ </div>`).join("");
+ box.querySelectorAll("[data-act]").forEach(btn=>btn.onclick=async()=>{
+  const s=window._servers.find(x=>String(x.id)===btn.dataset.id);
+  if(btn.dataset.act==="del"){await api("/servers/"+s.id,{method:"DELETE"});
+   window._servers=(await api("/servers")).servers||[];viewDashboard();}
+  if(btn.dataset.act==="copy"){await navigator.clipboard.writeText(location.origin+s.proxyPath).catch(()=>{});
+   toast(t("copied"));}
+  if(btn.dataset.act==="test"){const out=btn.closest(".list-row").querySelector("[data-out]");
+   out.textContent=t("testing");
+   try{const h=await api(s.proxyPath+"/health");
+    out.innerHTML=`<span class="ok-t">${esc(t("testOk"))}${esc(h.version||"")}</span>`;}
+   catch(e){out.innerHTML=`<span class="err">${esc(t("testFail"))}${esc(e.message)}</span>`;}}});
+}
+function renderApiKeys(){
+ const box=$("apiKeyList");if(!box||!window._apiKeys.length)return;
+ box.innerHTML=window._apiKeys.map(k=>`<div class="list-row">
+  ${icon("key")}
+  <div class="grow"><span class="title">${esc(k.name)}</span>
+   ${k.revoked?`<span class="badge dim">${esc(t("revoked"))}</span>`:`<span class="badge free">${esc(t("healthOk"))}</span>`}
+   <div class="meta mono" dir="ltr">${esc(k.prefix)}…</div></div>
+  ${k.revoked?"":`<button class="btn sm danger" type="button" data-revoke="${k.id}">${esc(t("revoke"))}</button>`}
+ </div>`).join("");
+ box.querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{
+  await api("/me/api-keys/"+b.dataset.revoke,{method:"DELETE"});
+  window._apiKeys=(await api("/me/api-keys")).keys||[];viewDashboard();});
+}
+
+/* ================= connect AI ================= */
+function viewConnect(){
+ const cat=window._catalog;
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("connectTitle"))}</h1><span class="sub">${esc(t("connectSub"))}</span></div>
+  <section class="card"><h2>${icon("key")}${esc(t("connectedList"))}</h2>
+   <p class="desc">${esc(t("connectNote"))}</p>
+   <div id="providerList">${window._providers.length?"":emptyState("key",t("noProviders"))}</div>
+  </section>
+  <section class="card"><h2>${icon("plus")}${esc(t("connectForm"))}</h2>
+   <div class="row">
+    <div><label class="fl" for="provSelect">${esc(t("provider"))}</label>
+     <select id="provSelect">${cat.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.needsKey?"":" ("+esc(t("noKeyNeeded"))+")"}</option>`).join("")}</select></div>
+    <div><label class="fl" for="provKey">${esc(t("apiKey"))}</label>
+     <input id="provKey" type="password" dir="ltr" autocomplete="off" placeholder="sk-…"></div>
+    <div><label class="fl" for="provBase">${esc(t("baseUrlOpt"))}</label>
+     <input id="provBase" type="url" dir="ltr" placeholder="https://…/v1"></div>
+   </div>
+   <div class="err" id="provErr" role="alert"></div>
+   <div class="row" style="align-items:center">
+    <div class="narrow"><button class="btn primary" id="addProvBtn" type="button">${icon("check","sm")}${esc(t("connect"))}</button></div>
+    <div class="narrow"><button class="btn" id="orOauthBtn" type="button">${esc(t("connectOpenRouter"))}</button></div>
+    <div class="narrow"><button class="btn" id="ollamaBtn" type="button">${icon("cpu","sm")}${esc(t("detectOllama"))}</button></div>
+    <div class="narrow" id="provDocs"></div>
+   </div>
+   <div class="muted small mono" id="provOut" dir="ltr" style="text-align:start;margin-top:var(--sp-2)"></div>
+  </section>
+  <section class="card"><h2>${icon("layers")}${esc(t("catalog"))}</h2>
+   <div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr>
+    <th>${esc(t("provider"))}</th><th>${esc(t("colStatus"))}</th><th>base URL</th><th></th></tr></thead><tbody>
+   ${cat.map(c=>{const mine=window._providers.find(p=>p.provider===c.id);
+     return `<tr><td><b>${esc(c.name)}</b> <span class="mono faint small" dir="ltr">${esc(c.id)}</span></td>
+     <td>${mine?statusBadge(mine.status):`<span class="badge dim">${esc(c.needsKey?t("needsKey"):t("noKeyNeeded"))}</span>`}</td>
+     <td class="mono small muted" dir="ltr">${esc(c.baseUrl||"—")}</td>
+     <td>${c.docsUrl?`<a href="${esc(c.docsUrl)}" target="_blank" rel="noopener">${esc(t("getKey"))}</a>`:""}</td></tr>`;}).join("")}
+   </tbody></table></div></section></div>`;
+ renderProviders();
+ const docsLink=()=>{const c=cat.find(x=>x.id===$("provSelect").value);
+  $("provDocs").innerHTML=c&&c.docsUrl?`<a href="${esc(c.docsUrl)}" target="_blank" rel="noopener">${esc(t("getKey"))} — ${esc(c.name)}</a>`:"";};
+ $("provSelect").onchange=docsLink;docsLink();
+ $("addProvBtn").onclick=async()=>{$("provErr").textContent="";const b=$("addProvBtn");b.disabled=true;
+  try{await api("/me/providers",{method:"POST",body:JSON.stringify({provider:$("provSelect").value,
+    apiKey:$("provKey").value||undefined,baseUrl:$("provBase").value.trim()||undefined})});
+   window._providers=(await api("/me/providers")).providers||[];viewConnect();toast(t("connect"));
+  }catch(e){$("provErr").textContent=e.message;b.disabled=false;}};
+ $("orOauthBtn").onclick=async()=>{try{
+   const d=await api("/me/providers/openrouter/oauth/start",{method:"POST",body:"{}"});
+   window.open(d.authUrl,"_blank","noopener");
+  }catch(e){$("provErr").textContent=e.message;}};
+ $("ollamaBtn").onclick=async()=>{$("provOut").textContent=t("testing");
+  try{const d=await api("/me/providers/ollama/detect",{method:"POST",
+    body:JSON.stringify({baseUrl:$("provBase").value.trim()||undefined})});
+   $("provOut").textContent=d.found?("Ollama: "+d.baseUrl+" · "+(d.models||[]).join(", ")):d.detail;
+   if(d.found){$("provSelect").value="ollama";$("provBase").value=d.baseUrl;docsLink();}
+  }catch(e){$("provOut").textContent=e.message;}};
+}
+function renderProviders(){
+ const box=$("providerList");if(!box||!window._providers.length)return;
+ box.innerHTML=window._providers.map(pr=>`<div class="list-row">
+  <span class="dot ${pr.status==="connected"?"ok":pr.status==="error"?"err":"warn"}"></span>
+  <div class="grow"><span class="title mono" dir="ltr">${esc(pr.provider)}</span> ${statusBadge(pr.status)}
+   <div class="meta mono" dir="ltr">${esc(pr.masked||"")} ${esc(pr.baseUrl||"")}</div>
+   ${pr.statusDetail?`<div class="meta">${esc(pr.statusDetail)}</div>`:""}
+   ${pr.lastCheckedAt?`<div class="meta">${esc(t("lastChecked"))}: ${esc(new Date(pr.lastCheckedAt).toLocaleString(lang==="fa"?"fa-IR":"en-GB"))}</div>`:""}
+  </div>
+  <button class="btn sm" type="button" data-test="${pr.id}">${esc(t("test"))}</button>
+  <button class="btn sm danger" type="button" data-del="${pr.id}">${icon("trash","sm")}${esc(t("del"))}</button>
+ </div>`).join("");
+ box.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+  await api("/me/providers/"+b.dataset.del,{method:"DELETE"});
+  window._providers=(await api("/me/providers")).providers||[];viewConnect();});
+ box.querySelectorAll("[data-test]").forEach(b=>b.onclick=async()=>{
+  b.disabled=true;b.textContent=t("testing");
+  try{await api("/me/providers/"+b.dataset.test+"/test",{method:"POST",body:"{}"});}catch(e){toast(e.message);}
+  window._providers=(await api("/me/providers")).providers||[];viewConnect();});
+}
+</script>
+<script>
+"use strict";
+/* ================= chat ================= */
+let chatHistory=[],chatModel=null,chatPickName=null,chatBusy=false;
+function modelGroups(){
+ const models=window._models||[];
+ const free=models.filter(m=>m.owned_by==="easydev-zen")
+  .map(m=>({id:m.id,sub:(m.description||"")+(m.resolves_to?" → "+m.resolves_to:""),
+   health:m.resolves_to?"ok":"warn",badge:"free"}));
+ if(!free.length)((window._pub&&window._pub.zenAliases)||["auto"])
+  .forEach(a=>free.push({id:a,sub:"Zen alias",health:"warn",badge:"free"}));
+ const connected=[],local=[];
+ const mine=new Set(window._providers.filter(p=>p.status==="connected").map(p=>p.provider));
+ models.filter(m=>m.owned_by!=="easydev-zen").forEach(m=>{
+  const isLocal=m.owned_by==="ollama",isMine=mine.has(m.owned_by);
+  const entry={id:m.id,sub:m.owned_by,health:"ok",
+   badge:isLocal?"local":isMine?"own":"free",provider:m.owned_by};
+  (isLocal?local:isMine?connected:free).push(entry);});
+ /* connected provider with no addressable model row yet: route via auto,
+    where the user's key has priority in the chain */
+ window._providers.forEach(p=>{
+  const list=p.provider==="ollama"?local:connected;
+  if(!list.some(x=>x.provider===p.provider))
+   list.push({id:"auto",name:p.provider,sub:p.provider+" · "+(p.statusDetail||p.status),
+    health:p.status==="connected"?"ok":p.status==="error"?"err":"warn",
+    badge:p.provider==="ollama"?"local":"own",provider:p.provider});});
+ return[{key:"grpConnected",items:connected},{key:"grpFree",items:free},{key:"grpLocal",items:local}]
+  .filter(g=>g.items.length);
+}
+function allPickerItems(){return modelGroups().flatMap(g=>g.items);}
+function viewChat(){
+ const items=allPickerItems();
+ let cur=items.find(i=>(i.name||i.id)===chatPickName)||items.find(i=>i.id==="auto")||items[0]||{id:"auto",sub:"",health:"warn"};
+ chatModel=cur.id;chatPickName=cur.name||cur.id;
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("chatTitle"))}</h1><span class="sub">${esc(t("chatSub"))}</span>
+   <span class="spacer"><button class="btn sm ghost" type="button" id="chatClear">${icon("trash","sm")}${esc(t("del"))}</button></span></div>
+  <div class="chat-shell">
+   <div class="chat-panel">
+    <div class="chat-log" id="chatLog" aria-live="polite">
+     ${chatHistory.length?"":`<div class="chat-empty">${icon("route")}<div>${esc(t("chatEmpty"))}</div></div>`}
+    </div>
+    <div class="composer">
+     <div id="fileChipRow" class="hidden" style="margin-bottom:8px"></div>
+     <textarea id="chatInput" rows="2" placeholder="${esc(t("chatPh"))}" aria-label="${esc(t("chatTitle"))}"></textarea>
+     <div class="composer-bar">
+      <label class="btn sm" for="chatFile" style="cursor:pointer">${icon("clip","sm")}${esc(t("attach"))}</label>
+      <input type="file" id="chatFile" class="hidden">
+      <button class="btn primary sm" type="button" id="chatSend">${icon("send","sm")}${esc(t("send"))}</button>
+      <span class="hint">${esc(t("enterHint"))}</span>
+     </div>
+     <div class="err" id="chatErr" role="alert"></div>
+    </div>
+   </div>
+   <aside>
+    <div class="side-card"><h3>${icon("cpu")}${esc(t("modelPick"))}</h3>
+     <div class="picker">
+      <button class="picker-btn" type="button" id="pickerBtn" aria-haspopup="listbox" aria-expanded="false">
+       <span class="dot ${cur.health}"></span>
+       <span class="grow"><span class="m-name">${esc(cur.name||cur.id)}</span>
+       <span class="m-sub" style="display:block">${esc(cur.sub||"")}</span></span>
+       ${icon("chev","sm")}</button>
+      <div class="picker-pop hidden" id="pickerPop" role="listbox"></div>
+     </div>
+     <div class="legend" style="margin-top:var(--sp-3)">
+      <div><span class="dot ok"></span>${esc(t("healthOk"))}</div>
+      <div><span class="dot warn"></span>${esc(t("healthWarn"))}</div>
+      <div><span class="dot err"></span>${esc(t("healthErr"))}</div>
+     </div>
+    </div>
+    <div class="side-card"><h3>${icon("route")}${esc(t("legendTitle"))}</h3>
+     <div class="legend">
+      <div><span class="badge free">${esc(t("free"))}</span>${esc(t("legendFree"))}</div>
+      <div><span class="badge local">${esc(t("local"))}</span>${esc(t("legendLocal"))}</div>
+      <div><span class="badge own">${esc(t("ownKey"))}</span>${esc(t("legendOwn"))}</div>
+      <div>${hopsHtml([{provider:"groq",status:"fail",why:"429"},{provider:"gemini",status:"ok"}])}</div>
+      <div class="small">${esc(t("legendHop"))}</div>
+     </div>
+    </div>
+    <div class="side-card"><h3>${icon("key")}${esc(t("navConnect"))}</h3>
+     <p class="muted small" style="margin-bottom:var(--sp-3)">${esc(t("connectSub"))}</p>
+     <a class="btn sm" href="#/connect">${esc(t("connectTitle"))}</a>
+     <a class="btn sm ghost" href="#/models">${esc(t("navModels"))}</a>
+    </div>
+   </aside>
+  </div></div>`;
+ /* restore history */
+ const log=$("chatLog");
+ chatHistory.forEach(m=>{
+  if(m.role==="user")log.insertAdjacentHTML("beforeend",
+   `<div class="msg user"><div class="who">${esc(t("you"))}</div><div class="body">${esc(m.display||m.content)}</div></div>`);
+  else log.insertAdjacentHTML("beforeend",
+   `<div class="msg"><div class="who">${esc(t("assistant"))}</div><div class="body">${esc(m.content)}</div>${m.strip||""}</div>`);
+ });
+ log.scrollTop=log.scrollHeight;
+ /* picker */
+ const pop=$("pickerPop"),btn=$("pickerBtn");
+ const closePop=()=>{pop.classList.add("hidden");btn.setAttribute("aria-expanded","false");
+  document.removeEventListener("click",outside);};
+ const outside=e=>{if(!pop.contains(e.target)&&e.target!==btn&&!btn.contains(e.target))closePop();};
+ btn.onclick=()=>{
+  if(!pop.classList.contains("hidden")){closePop();return;}
+  pop.innerHTML=modelGroups().map(g=>`<div class="picker-group">${esc(t(g.key))}</div>`+
+   g.items.map(i=>`<button type="button" class="picker-item" role="option" data-id="${esc(i.id)}" data-name="${esc(i.name||i.id)}"
+     aria-selected="${(i.name||i.id)===chatPickName}">
+     <span class="dot ${i.health}"></span>
+     <span class="grow"><span class="m-name">${esc(i.name||i.id)}</span>
+     <span class="m-sub" style="display:block">${esc(i.sub||"")}</span></span>
+     <span class="badge ${i.badge}">${esc(i.badge==="local"?t("local"):i.badge==="own"?t("ownKey"):t("free"))}</span>
+    </button>`).join("")).join("");
+  pop.classList.remove("hidden");btn.setAttribute("aria-expanded","true");
+  pop.querySelectorAll(".picker-item").forEach(el=>el.onclick=()=>{
+   chatModel=el.dataset.id;chatPickName=el.dataset.name;closePop();viewChat();
+   const inp=$("chatInput");if(inp)inp.focus();});
+  setTimeout(()=>document.addEventListener("click",outside),0);
+ };
+ btn.onkeydown=e=>{if(e.key==="Escape")closePop();};
+ $("chatClear").onclick=()=>{chatHistory=[];viewChat();};
+ $("chatFile").onchange=()=>{
+  const f=$("chatFile").files[0],row=$("fileChipRow");
+  if(!f){row.classList.add("hidden");row.innerHTML="";return;}
+  row.classList.remove("hidden");
+  row.innerHTML=`<span class="file-chip">${icon("file","sm")}<span dir="ltr">${esc(f.name)}</span>
+   <button type="button" class="btn sm ghost" id="fileClear" aria-label="remove" style="padding:0 4px">${icon("x","sm")}</button></span>`;
+  $("fileClear").onclick=()=>{$("chatFile").value="";$("chatFile").onchange();};
+ };
+ $("chatSend").onclick=sendChat;
+ $("chatInput").onkeydown=e=>{
+  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendChat();}};
+}
+async function sendChat(){
+ if(chatBusy)return;
+ const input=$("chatInput").value.trim(),file=$("chatFile").files[0];
+ if(!input&&!file)return;
+ chatBusy=true;$("chatErr").textContent="";$("chatSend").disabled=true;
+ const log=$("chatLog");
+ const empty=log.querySelector(".chat-empty");if(empty)empty.remove();
+ let content=input;
+ const display=input||file.name;
+ try{
+  if(file){
+   log.insertAdjacentHTML("beforeend",
+    `<div class="msg user"><div class="body">${icon("clip","sm")} <span dir="ltr">${esc(file.name)}</span> — ${esc(t("uploading"))}</div></div>`);
+   log.scrollTop=log.scrollHeight;
+   const fd=new FormData();fd.append("file",file);
+   const r=await fetch("/media/upload",{method:"POST",
+    headers:{authorization:"Bearer "+localStorage.getItem("edc.access")},body:fd});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(d.error||("HTTP "+r.status));
+   content=(content?content+"\n\n":"")+d.context;
+   $("chatFile").value="";$("chatFile").onchange();
+  }
+  log.insertAdjacentHTML("beforeend",
+   `<div class="msg user"><div class="who">${esc(t("you"))}</div><div class="body">${esc(display)}</div></div>`);
+  chatHistory.push({role:"user",content,display});
+  const out=document.createElement("div");out.className="msg";
+  out.innerHTML=`<div class="who">${esc(t("assistant"))}</div><div class="body"><span class="caret"></span></div><div data-strip></div>`;
+  log.appendChild(out);log.scrollTop=log.scrollHeight;
+  const bodyEl=out.querySelector(".body"),stripEl=out.querySelector("[data-strip]");
+  const t0=performance.now();let tFirst=null;
+  stripEl.innerHTML=routeStripHtml({model:chatModel,pending:t("routing")+" 0.0s"});
+  const ticker=setInterval(()=>{
+   if(tFirst==null)stripEl.innerHTML=routeStripHtml({model:chatModel,
+    pending:t("routing")+" "+((performance.now()-t0)/1000).toFixed(1)+"s"});
+  },120);
+  const doFetch=()=>fetch("/v1/chat/completions",{method:"POST",
+   headers:{"content-type":"application/json",authorization:"Bearer "+localStorage.getItem("edc.access")},
+   body:JSON.stringify({model:chatModel||"auto",stream:true,
+    messages:chatHistory.map(m=>({role:m.role,content:m.content}))})});
+  let r=await doFetch();
+  if(r.status===401&&await refreshTokens())r=await doFetch();
+  clearInterval(ticker);
+  if(!r.ok){const d=await r.json().catch(()=>({}));
+   throw new Error((d.error&&(d.error.message||d.error))||("HTTP "+r.status));}
+  /* route info from headers when the backend sends it; measured locally otherwise */
+  const hdrModel=r.headers.get("x-easydev-model");
+  const hops=parseHops(r.headers.get("x-easydev-hops"));
+  const reader=r.body.getReader(),dec=new TextDecoder();
+  let buf="",answer="",usage=null,chunkModel=null;
+  while(true){const{done,value}=await reader.read();if(done)break;
+   buf+=dec.decode(value,{stream:true});
+   const lines=buf.split("\n");buf=lines.pop();
+   for(const line of lines){const data=line.trim().replace(/^data:\s*/,"");
+    if(!data||data==="[DONE]")continue;
+    try{const j=JSON.parse(data);
+     if(j.model)chunkModel=j.model;
+     if(j.usage)usage=j.usage;
+     const delta=j.choices&&j.choices[0]&&j.choices[0].delta;
+     if(delta&&delta.content){if(tFirst==null)tFirst=performance.now();
+      answer+=delta.content;bodyEl.textContent=answer;log.scrollTop=log.scrollHeight;}
+    }catch(e){}}}
+  const tEnd=performance.now();
+  const model=hdrModel||(hops.length?((hops[hops.length-1].provider||"")+":"+(hops[hops.length-1].model||"")).replace(/^:|:$/g,""):null)
+   ||chunkModel||chatModel;
+  const tokens=usage?(usage.completion_tokens??usage.total_tokens??null):null;
+  const genSec=tFirst?Math.max(.05,(tEnd-tFirst)/1000):null;
+  const tokPerSec=tokens&&genSec?tokens/genSec:null;
+  const strip=routeStripHtml({model,hops:hops.length?hops:undefined,
+   latencyMs:tEnd-t0,ttftMs:tFirst?tFirst-t0:null,tokens,tokPerSec});
+  stripEl.innerHTML=strip;
+  if(!answer)bodyEl.textContent="—";
+  chatHistory.push({role:"assistant",content:answer,strip});
+  $("chatInput").value="";
+  log.scrollTop=log.scrollHeight;
+ }catch(e){
+  $("chatErr").textContent=e.message;
+  const last=chatHistory[chatHistory.length-1];
+  if(last&&last.role==="user"&&!chatHistory.some((m,i)=>i===chatHistory.length-1&&m.role==="assistant"))
+   chatHistory.pop();
+ }finally{chatBusy=false;const b=$("chatSend");if(b)b.disabled=false;}
+}
+
+/* ================= models / status ================= */
+async function viewModels(){
+ const pub=window._pub;
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("modelsTitle"))}</h1><span class="sub">${esc(t("modelsLede"))}</span>
+   <span class="spacer"><button class="btn sm" type="button" id="modelsRefresh">${icon("refresh","sm")}${esc(t("refresh"))}</button></span></div>
+  <div id="modelsBody">${skel(4)}</div></div>`;
+ const render=()=>{
+  const body=$("modelsBody");if(!body)return;
+  const models=window._models||[];
+  const aliases=models.filter(m=>m.owned_by==="easydev-zen");
+  const real=models.filter(m=>m.owned_by!=="easydev-zen");
+  body.innerHTML=`
+   <section class="card"><h2>${icon("layers")}${esc(t("grpFree"))}</h2>
+    <div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr>
+     <th>${esc(t("colModel"))}</th><th>${esc(t("colBadges"))}</th><th>${esc(t("colCaps"))}</th>
+     <th>${esc(t("colResolves"))}</th><th>${esc(t("colChain"))}</th></tr></thead>
+     <tbody>${aliasRows(models,pub)}</tbody></table></div>
+    ${loggedIn()?"":`<p class="muted small" style="margin-top:var(--sp-3)">${esc(t("modelsSignIn"))}
+     <a href="#/signin">${esc(t("signIn"))}</a></p>`}
+   </section>
+   ${real.length?`<section class="card"><h2>${icon("cpu")}${esc(t("colOwner"))}</h2>
+    <div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr>
+     <th>${esc(t("colModel"))}</th><th>${esc(t("colOwner"))}</th><th>${esc(t("colBadges"))}</th><th>${esc(t("colCaps"))}</th>
+     </tr></thead><tbody>
+    ${real.map(m=>`<tr><td class="mono" dir="ltr"><span class="dot ${m.owned_by==="ollama"?"info":"ok"}"></span> ${esc(m.id)}</td>
+     <td class="mono" dir="ltr">${esc(m.owned_by)}</td>
+     <td>${(m.badges||[]).map(b=>`<span class="badge ${b==="free"?"free":"dim"}">${esc(b)}</span>`).join(" ")}
+      ${m.owned_by==="ollama"?`<span class="badge local">${esc(t("local"))}</span>`:""}</td>
+     <td class="muted">${esc((m.capabilities||[]).join(" · "))}</td></tr>`).join("")}
+    </tbody></table></div></section>`:""}
+   <section class="card"><h2>${icon("activity")}${esc(t("provHealth"))}</h2>
+    <div id="healthBody">${skel(2)}</div></section>`;
+  loadHealth();
+ };
+ const loadHealth=async()=>{
+  const hb=$("healthBody");if(!hb)return;
+  try{
+   const [health,admin]=await Promise.allSettled([
+    fetch("/health").then(r=>r.json()),
+    (window._me&&window._me.role==="admin")?api("/admin/overview"):Promise.reject(new Error("n/a"))]);
+   const h=health.status==="fulfilled"?health.value:null;
+   let html=`<div class="list-row"><span class="dot ${h&&h.ok?"ok":"err"}"></span>
+    <div class="grow"><span class="title mono" dir="ltr">companion</span>
+    <div class="meta mono" dir="ltr">/health · ${h?esc(JSON.stringify(h)):"unreachable"}</div></div></div>`;
+   if(pub&&pub.zenProviders)html+=pub.zenProviders.map(p=>
+    `<div class="list-row"><span class="dot ok"></span>
+     <div class="grow"><span class="title mono" dir="ltr">${esc(p)}</span>
+     <div class="meta">${esc(t("healthOk"))} · zen pool</div></div></div>`).join("");
+   if(admin.status==="fulfilled"&&admin.value.providers){
+    html=`<div class="tbl-wrap" style="border:0;margin-bottom:var(--sp-3)"><table class="tbl"><thead><tr>
+     <th>${esc(t("provider"))}</th><th>${esc(t("colStatus"))}</th><th>${esc(t("colKeys"))}</th>
+     <th>${esc(t("colOkFail"))}</th><th>${esc(t("colModel"))}</th></tr></thead><tbody>
+     ${admin.value.providers.map(p=>`<tr>
+      <td class="mono" dir="ltr"><span class="dot ${!p.configured?"warn":p.healthyKeys>0?"ok":"err"}"></span> ${esc(p.name||p.id)}</td>
+      <td>${p.configured?statusBadge(p.healthyKeys>0?"connected":"error"):`<span class="badge dim">${esc(t("notConfigured"))}</span>`}</td>
+      <td class="num">${p.configured?fmtN(p.healthyKeys)+" / "+fmtN(p.keys):"—"}</td>
+      <td class="num">${fmtN(p.successes||0)} / ${fmtN(p.failures||0)}</td>
+      <td class="mono small muted" dir="ltr">${esc(Object.values(p.models||{}).join(" · "))}</td></tr>`).join("")}
+     </tbody></table></div>`+html;
+   }
+   hb.innerHTML=html;
+  }catch(e){hb.innerHTML=errorState(e.message,"healthRetry");
+   const b=$("healthRetry");if(b)b.onclick=loadHealth;}
+ };
+ render();
+ $("modelsRefresh").onclick=async()=>{
+  $("modelsBody").innerHTML=skel(4);
+  try{if(loggedIn())window._models=(await api("/v1/models")).data||[];
+   const r=await fetch("/config/public");if(r.ok)window._pub=await r.json();
+  }catch(e){toast(e.message);}
+  render();};
+}
+</script>
+<script>
+"use strict";
+/* ================= settings / admin / docs / privacy ================= */
+async function viewSettings(){
+ const me=window._me,theme=document.documentElement.dataset.theme;
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("settingsTitle"))}</h1></div>
+  <section class="card"><h2>${icon("user")}${esc(t("account"))}</h2>
+   <div class="list-row"><div class="grow"><span class="title mono" dir="ltr">${esc(me?me.email:"")}</span>
+    <div class="meta">${esc(t("role"))}: ${esc(me?me.role||"user":"")}${me&&me.name?" · "+esc(me.name):""}</div></div>
+    <button class="btn sm" type="button" id="logoutBtn2">${icon("logout","sm")}${esc(t("signOut"))}</button></div>
+  </section>
+  <section class="card"><h2>${icon("settings")}${esc(t("theme"))} · ${esc(t("language"))}</h2>
+   <div class="row" style="align-items:center">
+    <div class="narrow"><div class="seg" role="group" aria-label="${esc(t("theme"))}">
+     <button type="button" data-theme-set="dark" aria-pressed="${theme==="dark"}">${esc(t("themeDark"))}</button>
+     <button type="button" data-theme-set="light" aria-pressed="${theme==="light"}">${esc(t("themeLight"))}</button></div></div>
+    <div class="narrow"><div class="seg" role="group" aria-label="${esc(t("language"))}">
+     <button type="button" data-lang-set="fa" aria-pressed="${lang==="fa"}">فارسی</button>
+     <button type="button" data-lang-set="en" aria-pressed="${lang==="en"}">English</button></div></div>
+   </div></section>
+  <section class="card"><h2>${icon("shield")}${esc(t("sessions"))}</h2>
+   <div id="sessionList">${skel(2)}</div></section>
+  <section class="card"><h2>${icon("alert")}${esc(t("account"))}</h2>
+   <div class="row">
+    <div class="narrow"><button class="btn" type="button" id="logoutEverywhereBtn">${esc(t("logoutEverywhere"))}</button></div>
+    <div class="narrow"><button class="btn danger" type="button" id="deleteAccountBtn">${icon("trash","sm")}${esc(t("deleteAccount"))}</button></div>
+   </div></section></div>`;
+ document.querySelectorAll("[data-theme-set]").forEach(b=>b.onclick=()=>{setTheme(b.dataset.themeSet);viewSettings();});
+ document.querySelectorAll("[data-lang-set]").forEach(b=>b.onclick=()=>setLang(b.dataset.langSet));
+ $("logoutBtn2").onclick=doLogout;
+ $("logoutEverywhereBtn").onclick=async()=>{
+  await api("/auth/logout-everywhere",{method:"POST",body:"{}"}).catch(()=>{});
+  clearTokens();renderNav();location.hash="#/";};
+ $("deleteAccountBtn").onclick=async()=>{
+  if(!confirm(t("deleteConfirm")))return;
+  try{await api("/me",{method:"DELETE"});clearTokens();renderNav();location.hash="#/";}
+  catch(e){toast(e.message);}};
+ try{
+  const {sessions}=await api("/me/sessions");
+  const box=$("sessionList");if(!box)return;
+  box.innerHTML=sessions&&sessions.length?sessions.map(s=>`<div class="list-row">
+   <span class="dot ok"></span>
+   <div class="grow"><span class="title mono small" dir="ltr">${esc(s.ip||"—")}</span>
+    <div class="meta mono" dir="ltr">${esc(s.userAgent||"")}</div>
+    <div class="meta">${esc(new Date(s.createdAt).toLocaleString(lang==="fa"?"fa-IR":"en-GB"))}</div></div>
+   <button class="btn sm danger" type="button" data-session="${esc(s.familyId)}">${esc(t("revokeSession"))}</button>
+  </div>`).join(""):emptyState("shield",t("noSessions"));
+  box.querySelectorAll("[data-session]").forEach(b=>b.onclick=async()=>{
+   try{await api("/me/sessions/"+encodeURIComponent(b.dataset.session),{method:"DELETE"});viewSettings();}
+   catch(e){toast(e.message);}});
+ }catch(e){const box=$("sessionList");if(box)box.innerHTML=errorState(e.message,"sessRetry");
+  const b=$("sessRetry");if(b)b.onclick=viewSettings;}
+}
+async function viewAdmin(){
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("adminTitle"))}</h1>
+   <span class="spacer"><button class="btn sm" type="button" id="adminRefresh">${icon("refresh","sm")}${esc(t("refresh"))}</button></span></div>
+  <div id="adminBody">${skel(4)}</div></div>`;
+ const load=async()=>{
+  const body=$("adminBody");if(!body)return;
+  try{
+   const [o,usersRes]=await Promise.all([api("/admin/overview"),api("/admin/users")]);
+   body.innerHTML=`
+    <div class="stat-grid">
+     <div class="stat"><b>${fmtN(o.users)}</b><span>${esc(t("adminUsers"))}</span></div>
+     <div class="stat"><b>${fmtN(o.usageToday.requests)}</b><span>${esc(t("reqToday"))}</span></div>
+     <div class="stat"><b>${fmtN(o.usageToday.totalTokens)}</b><span>${esc(t("tokToday"))}</span></div>
+     <div class="stat"><b>${o.zenEnabled?"on":"off"}</b><span>Zen</span></div>
+    </div>
+    <section class="card"><h2>${icon("activity")}${esc(t("provHealth"))}</h2>
+     <div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr>
+      <th>${esc(t("provider"))}</th><th>${esc(t("colStatus"))}</th><th>${esc(t("colKeys"))}</th>
+      <th>${esc(t("colOkFail"))}</th><th>${esc(t("colModel"))}</th></tr></thead><tbody>
+     ${(o.providers||[]).map(p=>`<tr>
+      <td class="mono" dir="ltr"><span class="dot ${!p.configured?"warn":p.healthyKeys>0?"ok":"err"}"></span> ${esc(p.name||p.id)}</td>
+      <td>${p.configured?statusBadge(p.healthyKeys>0?"connected":"error"):`<span class="badge dim">${esc(t("notConfigured"))}</span>`}</td>
+      <td class="num">${p.configured?fmtN(p.healthyKeys)+" / "+fmtN(p.keys):"—"}</td>
+      <td class="num">${fmtN(p.successes||0)} / ${fmtN(p.failures||0)}</td>
+      <td class="mono small muted" dir="ltr">${esc(Object.values(p.models||{}).join(" · "))}${p.lastError?`<div style="color:var(--err)">${esc(p.lastError)}</div>`:""}</td></tr>`).join("")}
+     </tbody></table></div></section>
+    <section class="card"><h2>${icon("user")}${esc(t("adminUsers"))}</h2>
+     ${(usersRes.users||[]).map(u=>`<div class="list-row">
+      <span class="dot ${u.banned?"err":"ok"}"></span>
+      <div class="grow"><span class="title mono" dir="ltr">${esc(u.email)}</span>
+       <span class="badge dim">${esc(u.role)}</span>${u.banned?`<span class="badge dim">${esc(t("banned"))}</span>`:""}
+       <div class="meta">${esc(new Date(u.createdAt).toLocaleDateString(lang==="fa"?"fa-IR":"en-GB"))}</div></div>
+      <button class="btn sm ${u.banned?"":"danger"}" type="button" data-ban="${u.id}" data-banned="${u.banned}">${esc(u.banned?t("unban"):t("ban"))}</button>
+     </div>`).join("")||emptyState("user",t("empty"))}
+    </section>`;
+   body.querySelectorAll("[data-ban]").forEach(b=>b.onclick=async()=>{
+    await api("/admin/users/"+b.dataset.ban+"/ban",{method:"POST",
+     body:JSON.stringify({banned:b.dataset.banned!=="true"})});load();});
+  }catch(e){body.innerHTML=errorState(e.message,"adminRetry");
+   const b=$("adminRetry");if(b)b.onclick=load;}
+ };
+ $("adminRefresh").onclick=load;load();
+}
+function viewDocs(){
+ const origin=location.origin;
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("docsTitle"))}</h1></div>
+  <section class="card"><h2>${icon("zap")}${esc(t("zenDocsTitle"))}</h2>
+   <p class="desc">${esc(t("zenDocsText"))}</p>
+   <pre class="code">curl ${esc(origin)}/v1/chat/completions \\
+  -H "Authorization: Bearer edz_…" \\
+  -H "content-type: application/json" \\
+  -d '{"model":"easydev-free-code","stream":true,
+       "messages":[{"role":"user","content":"hi"}]}'
+
+<span class="c"># response headers (when present)</span>
+X-EasyDev-Model: groq:llama-3.3-70b-versatile
+X-EasyDev-Hops:  groq:llama-3.3-70b-versatile(429)&gt;gemini:gemini-2.5-flash</pre>
+  </section>
+  <section class="card"><h2>${icon("terminal")}${esc(t("apiTitle"))}</h2>
+   <pre class="code">GET  /health                     { ok, version }
+GET  /config/public              { googleClientId, zenEnabled, testMode, zenAliases, quotas }
+POST /auth/register              { email, password, name? }
+POST /auth/login                 { email, password }
+POST /auth/google                { idToken }        (501 when GOOGLE_CLIENT_ID unset)
+POST /auth/refresh               { refreshToken }   (rotates)
+POST /auth/logout                { refreshToken }
+GET  /me                         Authorization: Bearer &lt;accessToken&gt;
+GET  /me/usage                   quotas + usage + recent
+GET  /me/sessions                active sessions
+GET|POST /me/api-keys            Zen keys (edz_…, shown once)
+GET|POST /me/providers           Connect AI (own keys, AES-GCM encrypted)
+GET  /servers                    my saved easydev servers
+POST /servers                    { name, url, token? }  (token AES-GCM encrypted)
+PUT  /servers/{id}               token: null=keep, ""=clear, value=replace
+DELETE /servers/{id}
+ANY  /proxy/{serverId}/...       forwards to that easydev server (SSE streamed)
+GET  /v1/models                  Zen aliases + real models (badges/capabilities)
+POST /v1/chat/completions        OpenAI-compatible, stream + tools
+POST /v1/audio/transcriptions    multipart (Whisper)
+POST /media/upload               file -&gt; extracted context
+GET  /download/apk               Android app</pre>
+   <p class="muted small" style="margin-top:var(--sp-3)">${esc(t("proxyNote"))}</p>
+  </section></div>`;
+}
+function viewPrivacy(){
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("privacyTitle"))}</h1></div>
+  <section class="card"><h2>${icon("shield")}${esc(t("privacyTitle"))}</h2>
+   <p class="desc" style="font-size:var(--fs-16)">${esc(t("privacyText"))}</p>
+   <p class="muted">${esc(t("connectNote"))}</p></section></div>`;
+}
+
+/* ================= shell: nav, theme, lang, router ================= */
+function setTheme(th){document.documentElement.dataset.theme=th;localStorage.setItem("edc.theme",th);renderThemeBtn();}
+function renderThemeBtn(){
+ const dark=document.documentElement.dataset.theme==="dark";
+ $("themeBtn").innerHTML=icon(dark?"sun":"moon");
+ $("themeBtn").setAttribute("aria-label",t("theme")+": "+t(dark?"themeLight":"themeDark"));
+}
+function setLang(l){lang=l;localStorage.setItem("edc.lang",l);
+ document.documentElement.lang=l;document.documentElement.dir=l==="fa"?"rtl":"ltr";
+ renderChrome();route();}
+async function doLogout(){
+ try{await api("/auth/logout",{method:"POST",
+  body:JSON.stringify({refreshToken:localStorage.getItem("edc.refresh")})},false);}catch(e){}
+ clearTokens();chatHistory=[];renderNav();location.hash="#/";route();
+}
+function navItems(){
+ const items=[["#/","navHome"],["#/models","navModels"],["#/docs","navDocs"]];
+ if(loggedIn()){
+  items.splice(1,0,["#/chat","navChat"],["#/app","navDash"],["#/connect","navConnect"]);
+  if(window._me&&window._me.role==="admin")items.push(["#/admin","navAdmin"]);
+  items.push(["#/settings","navSettings"]);
+ }
+ return items;
+}
+function renderNav(){
+ const cur=location.hash||"#/";
+ $("mainNav").innerHTML=navItems().map(([href,key])=>
+  `<a href="${href}" ${cur===href?'aria-current="page"':""}>${esc(t(key))}</a>`).join("")+
+  (loggedIn()
+   ?`<a href="#" id="navLogout">${esc(t("signOut"))}</a>`
+   :`<a href="#/signin" ${cur==="#/signin"?'aria-current="page"':""}><b>${esc(t("signIn"))}</b></a>`);
+ const lo=$("navLogout");if(lo)lo.onclick=e=>{e.preventDefault();doLogout();};
+ $("footNav").innerHTML=[["#/models","navModels"],["#/docs","navDocs"],["#/privacy","navPrivacy"]]
+  .map(([href,key])=>`<a href="${href}">${esc(t(key))}</a>`).join("")+
+  `<a href="/download/apk">${esc(t("ctaApk"))}</a><span>${esc(t("footNote"))}</span>`;
+}
+function renderChrome(){
+ $("langBtn").innerHTML=icon("globe","sm")+(lang==="fa"?"English":"فارسی");
+ $("offlineBanner").textContent=t("offline");
+ const pub=window._pub;
+ if(pub&&pub.testMode){$("testBanner").classList.remove("hidden");$("testBanner").textContent=t("testMode");}
+ if(pub&&pub.version)$("footVer").textContent="v"+pub.version;
+ renderThemeBtn();renderNav();
+}
+const PROTECTED=["#/app","#/chat","#/connect","#/settings","#/admin"];
+async function route(){
+ demoTimers.forEach(clearTimeout);demoTimers=[];
+ const hash=location.hash||"#/";
+ $("mainNav").classList.remove("open");
+ renderNav();
+ if(PROTECTED.includes(hash)&&!loggedIn()){location.hash="#/signin";return;}
+ if(PROTECTED.includes(hash)&&!window._me){
+  $("app").innerHTML=`<div class="view">${skel(4)}</div>`;
+  try{await loadAccount();}
+  catch(e){clearTokens();location.hash="#/signin";return;}
+ }
+ window.scrollTo({top:0});
+ if(hash==="#/"||hash==="#")viewLanding();
+ else if(hash==="#/signin")viewSignin();
+ else if(hash==="#/app")viewDashboard();
+ else if(hash==="#/chat")viewChat();
+ else if(hash==="#/connect")viewConnect();
+ else if(hash==="#/models")viewModels();
+ else if(hash==="#/settings")viewSettings();
+ else if(hash==="#/admin")viewAdmin();
+ else if(hash==="#/docs")viewDocs();
+ else if(hash==="#/privacy")viewPrivacy();
+ else viewLanding();
+}
+async function loadPublic(){
+ try{const r=await fetch("/config/public");if(r.ok)window._pub=await r.json();}catch(e){}
+ renderChrome();
+ const hash=location.hash||"#/";
+ if(hash==="#/"||hash==="#")viewLanding();
+ else if(hash==="#/signin")viewSignin();
+ else if(hash==="#/models")viewModels();
+}
+$("langBtn").onclick=()=>setLang(lang==="fa"?"en":"fa");
+$("themeBtn").onclick=()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");
+$("menuBtn").onclick=()=>$("mainNav").classList.toggle("open");
+window.addEventListener("hashchange",route);
+window.addEventListener("offline",()=>$("offlineBanner").classList.remove("hidden"));
+window.addEventListener("online",()=>{$("offlineBanner").classList.add("hidden");toast(t("healthOk"));});
+if(!navigator.onLine)$("offlineBanner").classList.remove("hidden");
+renderChrome();
+route();
+loadPublic();
+if(loggedIn()&&!window._me)loadAccount().then(()=>{renderNav();
+ const hash=location.hash||"#/";
+ if(hash==="#/"||hash==="#")viewLanding();
+}).catch(()=>{clearTokens();renderNav();});
+</script>
+</body></html>

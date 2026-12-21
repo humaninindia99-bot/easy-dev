@@ -1,0 +1,1 @@
+{"dependencies":{"@capacitor/android":"6.2.4","@capacitor/core":"6.2.4"},"devDependencies":{"@capacitor/cli":"6.2.4"},"license":"MIT","name":"@easydev/mobile","private":true,"scripts":{"build":"bun scripts/build.ts","open":"cap open android","sync":"bun run build && cap sync android"},"type":"module","version":"0.1.0"}

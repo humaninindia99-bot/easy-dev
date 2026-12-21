@@ -1,0 +1,43 @@
+name: Android Native APK
+on:
+  push:
+    paths:
+      - "packages/mobile-native/**"
+      - ".github/workflows/android-native.yml"
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK packages (runner-preinstalled SDK)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Generate Gradle wrapper (jar not committed)
+        working-directory: packages/mobile-native
+        run: gradle wrapper --gradle-version 8.7
+      - name: Build debug APK + unit tests
+        working-directory: packages/mobile-native
+        run: |
+          set +e
+          ./gradlew assembleDebug testDebugUnitTest --no-daemon > gradle.log 2>&1
+          code=$?
+          tail -100 gradle.log
+          if [ $code -ne 0 ]; then
+            grep -E '^e:|error:|FAILURE|What went wrong|FAILED' gradle.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $code
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-dev-native-debug-apk
+          path: packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

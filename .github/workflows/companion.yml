@@ -1,0 +1,50 @@
+name: Companion
+on:
+  push:
+    paths:
+      - "packages/companion/**"
+      - ".github/workflows/companion.yml"
+  pull_request:
+    paths:
+      - "packages/companion/**"
+      - ".github/workflows/companion.yml"
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-companion-${{ hashFiles('packages/companion/build.gradle.kts', 'packages/companion/settings.gradle.kts', 'packages/companion/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-companion-
+      - name: Test
+        run: ./gradlew test --no-daemon
+      - name: Build distribution (installDist)
+        run: ./gradlew installDist --no-daemon
+      - name: Smoke test the built server
+        run: |
+          PORT=18080 DB_URL=jdbc:sqlite:/tmp/companion-smoke.db \
+            build/install/easydev-companion/bin/easydev-companion &
+          echo $! > /tmp/companion.pid
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18080/health && break || sleep 1
+          done
+          BASE_URL=http://127.0.0.1:18080 ./smoke-test.sh
+          kill "$(cat /tmp/companion.pid)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easydev-companion
+          path: packages/companion/build/install/easydev-companion
+          if-no-files-found: error

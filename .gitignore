@@ -1,0 +1,4 @@
+node_modules
+dist
+.easydev-prompt.txt
+*.db

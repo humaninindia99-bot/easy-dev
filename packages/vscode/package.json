@@ -1,0 +1,34 @@
+{
+  "name": "easydev",
+  "displayName": "Easy Dev",
+  "description": "Easy Dev AI coding agent in VS Code",
+  "version": "0.1.0",
+  "publisher": "easydev",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "activationEvents": [],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "easydev.open",
+        "title": "Easy Dev: Open"
+      },
+      {
+        "command": "easydev.sendSelection",
+        "title": "Easy Dev: Send Selection as Context"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "easydev.open",
+        "key": "ctrl+alt+e"
+      }
+    ]
+  }
+}

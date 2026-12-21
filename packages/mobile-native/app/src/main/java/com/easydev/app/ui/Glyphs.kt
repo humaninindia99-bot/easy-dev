@@ -1,0 +1,184 @@
+package com.easydev.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * Domain glyphs the small material-icons-core set doesn't carry (mic, attach,
+ * folder, terminal, git, plug, …). Drawn on the same 24dp grid with round
+ * caps so they read as one instrument set next to the Material icons — and
+ * never as emoji. Decorative by default (the labelled control speaks for
+ * TalkBack); pass [description] when the glyph stands alone.
+ */
+enum class Glyph {
+    MIC, ATTACH, IMAGE, FOLDER, TERMINAL, GIT, CHAT, PLUG, VOLUME, COPY,
+    ROBOT, KEY, CHECKLIST, CODE, STOP, FILE, BOLT, CLOUD, SPEAKER_OFF, HOME,
+}
+
+@Composable
+fun GlyphIcon(
+    glyph: Glyph,
+    modifier: Modifier = Modifier,
+    size: Dp = 22.dp,
+    tint: Color = LocalContentColor.current,
+    description: String? = null,
+) {
+    val semantics = if (description != null) {
+        Modifier.semantics { contentDescription = description }
+    } else {
+        Modifier.clearAndSetSemantics { }
+    }
+    Canvas(modifier = modifier.then(semantics).size(size)) {
+        val u = this.size.width / 24f
+        val stroke = Stroke(width = 1.5f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun p(x: Float, y: Float) = Offset(x * u, y * u)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(tint, p(x1, y1), p(x2, y2), strokeWidth = stroke.width, cap = StrokeCap.Round)
+        fun rect(x: Float, y: Float, w: Float, h: Float, radius: Float = 0f) =
+            drawRoundRect(
+                tint, topLeft = p(x, y), size = Size(w * u, h * u),
+                cornerRadius = CornerRadius(radius * u, radius * u), style = stroke,
+            )
+        fun fillRect(x: Float, y: Float, w: Float, h: Float) =
+            drawRect(tint, topLeft = p(x, y), size = Size(w * u, h * u))
+        fun circle(cx: Float, cy: Float, r: Float, filled: Boolean = false) =
+            if (filled) drawCircle(tint, r * u, p(cx, cy))
+            else drawCircle(tint, r * u, p(cx, cy), style = stroke)
+        fun path(close: Boolean = false, block: Path.() -> Unit) {
+            val path = Path().apply {
+                block()
+                if (close) close()
+            }
+            drawPath(path, tint, style = stroke)
+        }
+        fun Path.m(x: Float, y: Float) = moveTo(x * u, y * u)
+        fun Path.l(x: Float, y: Float) = lineTo(x * u, y * u)
+
+        when (glyph) {
+            Glyph.MIC -> {
+                rect(9f, 3f, 6f, 11f, radius = 3f)
+                path { m(5.5f, 11f); l(5.5f, 13f); quadraticBezierTo(12f * u, 19.5f * u, 18.5f * u, 13f * u); l(18.5f, 11f) }
+                line(12f, 18f, 12f, 21f)
+                line(8.5f, 21f, 15.5f, 21f)
+            }
+            Glyph.ATTACH -> path {
+                m(19f, 12.5f); l(11f, 20.5f)
+                quadraticBezierTo(8f * u, 23f * u, 5.5f * u, 20.5f * u)
+                quadraticBezierTo(3f * u, 18f * u, 5.5f * u, 15.5f * u)
+                l(14.5f, 6.5f)
+                quadraticBezierTo(16.5f * u, 4.5f * u, 18.5f * u, 6.5f * u)
+                quadraticBezierTo(20.5f * u, 8.5f * u, 18.5f * u, 10.5f * u)
+                l(10f, 19f)
+            }
+            Glyph.IMAGE -> {
+                rect(3.5f, 5f, 17f, 14f, radius = 1.5f)
+                circle(8.5f, 9.5f, 1.6f, filled = true)
+                path { m(4f, 17f); l(10f, 12f); l(13.5f, 15f); l(16f, 13f); l(20f, 17f) }
+            }
+            Glyph.FOLDER -> path(close = true) {
+                m(3f, 6f); l(9.5f, 6f); l(11.5f, 8.5f); l(21f, 8.5f); l(21f, 18.5f); l(3f, 18.5f)
+            }
+            Glyph.TERMINAL -> {
+                rect(3f, 4.5f, 18f, 15f, radius = 1.5f)
+                path { m(7f, 9f); l(10.5f, 12f); l(7f, 15f) }
+                line(13f, 15.5f, 17.5f, 15.5f)
+            }
+            Glyph.GIT -> {
+                circle(6.5f, 5.5f, 2.3f)
+                circle(6.5f, 18.5f, 2.3f)
+                circle(17.5f, 8.5f, 2.3f)
+                line(6.5f, 7.8f, 6.5f, 16.2f)
+                path { m(17.5f, 10.8f); l(17.5f, 14f); quadraticBezierTo(17.5f * u, 17f * u, 14f * u, 17.5f * u); l(9f, 18f) }
+            }
+            Glyph.CHAT -> path(close = true) {
+                m(4f, 5f); l(20f, 5f); l(20f, 16f); l(10f, 16f); l(5.5f, 20f); l(5.5f, 16f); l(4f, 16f)
+            }
+            Glyph.PLUG -> {
+                line(8f, 3f, 8f, 8f)
+                line(16f, 3f, 16f, 8f)
+                path(close = true) { m(5.5f, 8f); l(18.5f, 8f); l(18.5f, 12f); l(15f, 15.5f); l(9f, 15.5f); l(5.5f, 12f) }
+                line(12f, 15.5f, 12f, 21f)
+            }
+            Glyph.VOLUME -> {
+                path(close = true) { m(4f, 9.5f); l(8f, 9.5f); l(13f, 5.5f); l(13f, 18.5f); l(8f, 14.5f); l(4f, 14.5f) }
+                path { m(16f, 9f); quadraticBezierTo(19f * u, 12f * u, 16f * u, 15f * u) }
+                path { m(18.5f, 6.5f); quadraticBezierTo(23f * u, 12f * u, 18.5f * u, 17.5f * u) }
+            }
+            Glyph.SPEAKER_OFF -> {
+                path(close = true) { m(4f, 9.5f); l(8f, 9.5f); l(13f, 5.5f); l(13f, 18.5f); l(8f, 14.5f); l(4f, 14.5f) }
+                line(16.5f, 9.5f, 21f, 14.5f)
+                line(21f, 9.5f, 16.5f, 14.5f)
+            }
+            Glyph.COPY -> {
+                rect(9f, 9f, 11f, 11f, radius = 1.5f)
+                path { m(5f, 15f); l(4f, 15f); l(4f, 4f); l(15f, 4f); l(15f, 5f) }
+            }
+            Glyph.ROBOT -> {
+                line(12f, 3f, 12f, 6f)
+                circle(12f, 3f, 1.2f, filled = true)
+                rect(4.5f, 6f, 15f, 12f, radius = 2f)
+                circle(9f, 11.5f, 1.3f, filled = true)
+                circle(15f, 11.5f, 1.3f, filled = true)
+                line(9f, 15f, 15f, 15f)
+            }
+            Glyph.KEY -> {
+                circle(8f, 15f, 4.5f)
+                line(11.2f, 11.8f, 20f, 3f)
+                line(16.5f, 6.5f, 19.5f, 9.5f)
+                line(13.5f, 9.5f, 16f, 12f)
+            }
+            Glyph.CHECKLIST -> {
+                path { m(3.5f, 6f); l(5.5f, 8f); l(9f, 4.5f) }
+                line(12f, 6.5f, 20.5f, 6.5f)
+                path { m(3.5f, 13f); l(5.5f, 15f); l(9f, 11.5f) }
+                line(12f, 13.5f, 20.5f, 13.5f)
+                line(12f, 19.5f, 20.5f, 19.5f)
+                circle(5.5f, 19.5f, 1.2f, filled = true)
+            }
+            Glyph.CODE -> {
+                path { m(8.5f, 7f); l(4f, 12f); l(8.5f, 17f) }
+                path { m(15.5f, 7f); l(20f, 12f); l(15.5f, 17f) }
+                line(13.5f, 5f, 10.5f, 19f)
+            }
+            Glyph.STOP -> fillRect(6.5f, 6.5f, 11f, 11f)
+            Glyph.FILE -> {
+                path(close = true) { m(6f, 3.5f); l(14f, 3.5f); l(18.5f, 8f); l(18.5f, 20.5f); l(6f, 20.5f) }
+                path { m(14f, 3.5f); l(14f, 8.5f); l(18.5f, 8.5f) }
+            }
+            Glyph.BOLT -> path(close = true) {
+                m(13f, 2.5f); l(5f, 13.5f); l(10.5f, 13.5f); l(9.5f, 21.5f); l(18.5f, 10f); l(12.5f, 10f)
+            }
+            Glyph.HOME -> {
+                path { m(4f, 11f); l(12f, 4f); l(20f, 11f) }
+                path { m(6.5f, 9.5f); l(6.5f, 20f); l(17.5f, 20f); l(17.5f, 9.5f) }
+                rect(10f, 14.5f, 4f, 5.5f)
+            }
+            Glyph.CLOUD -> path {
+                m(7f, 18.5f)
+                quadraticBezierTo(3.5f * u, 18.5f * u, 3.5f * u, 15f * u)
+                quadraticBezierTo(3.5f * u, 11.8f * u, 6.8f * u, 11.3f * u)
+                quadraticBezierTo(8f * u, 7.5f * u, 12f * u, 7.5f * u)
+                quadraticBezierTo(16.5f * u, 7.5f * u, 17.3f * u, 11.5f * u)
+                quadraticBezierTo(20.5f * u, 12f * u, 20.5f * u, 15f * u)
+                quadraticBezierTo(20.5f * u, 18.5f * u, 17f * u, 18.5f * u)
+                l(7f, 18.5f)
+            }
+        }
+    }
+}

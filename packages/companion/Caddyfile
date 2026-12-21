@@ -1,0 +1,7 @@
+# Put the companion behind HTTPS. Replace the domain, point DNS at this host,
+# and set TRUST_PROXY=true in the companion env so rate limiting sees real IPs.
+companion.example.com {
+	reverse_proxy 127.0.0.1:8080
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	encode gzip
+}

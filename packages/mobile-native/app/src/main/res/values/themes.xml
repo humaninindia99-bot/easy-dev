@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Warm near-black instrument base + acid lime; Compose theme in
+         ui/Theme.kt owns the real palette, this only paints first frame. -->
+    <style name="Theme.EasyDev" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#141210</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorAccent">#C8F542</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+    </style>
+</resources>

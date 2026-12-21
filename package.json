@@ -1,0 +1,27 @@
+{
+  "name": "easy-dev",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "bin": {
+    "easydev": "packages/core/src/cli.ts",
+    "ed": "packages/core/src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit -p tsconfig.json",
+    "build": "bun build packages/core/src/cli.ts --compile --outfile dist/easydev",
+    "dev": "bun packages/core/src/cli.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/bun": "latest"
+  }
+}
