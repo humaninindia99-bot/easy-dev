@@ -1,7 +1,7 @@
 package com.easydev.app.domain
 
 /** Companion (account) server defaults and pure URL helpers. */
-object Companion {
+object CompanionDefaults {
     /** Pre-filled companion endpoint: works out of the box, editable in the app. */
     const val DEFAULT_URL = "http://116.203.60.242:18099"
 

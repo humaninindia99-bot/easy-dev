@@ -19,7 +19,7 @@ import com.easydev.app.data.SessionInfo
 import com.easydev.app.data.Store
 import com.easydev.app.data.TodoItem
 import com.easydev.app.domain.Backoff
-import com.easydev.app.domain.Companion
+import com.easydev.app.domain.CompanionDefaults
 import com.easydev.app.domain.CompanionServer
 import com.easydev.app.domain.AppMode
 import com.easydev.app.domain.AttachmentKind
@@ -90,7 +90,7 @@ data class UiState(
     val statsText: String? = null,
     val unlocked: Boolean = true,
     val mode: String = "companion", // companion | direct
-    val companionUrl: String = Companion.DEFAULT_URL,
+    val companionUrl: String = CompanionDefaults.DEFAULT_URL,
     val accountEmail: String? = null,
     val accountName: String? = null,
     val companionServers: List<CompanionServer> = emptyList(),
@@ -189,7 +189,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     loading = false,
                     unlocked = !settings.biometricLock,
                     mode = mode,
-                    companionUrl = companionSession?.url ?: Companion.DEFAULT_URL,
+                    companionUrl = companionSession?.url ?: CompanionDefaults.DEFAULT_URL,
                     accountEmail = companionSession?.email,
                     accountName = companionSession?.name,
                     companionServerId = companionSession?.serverId,
@@ -238,7 +238,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val scope = when {
             mode == "companion" && companionSession != null && serverId != null ->
                 "companion-$serverId|" +
-                    Companion.proxyBase(companionSession.url, serverId) +
+                    CompanionDefaults.proxyBase(companionSession.url, serverId) +
                     "|" + companionSession.email
             mode == "direct" && active != null -> "${active.id}|${active.url}"
             else -> return
@@ -391,7 +391,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         register: Boolean,
     ) {
         val lang = _state.value.settings.language
-        if (!Companion.isValidEmail(email)) {
+        if (!CompanionDefaults.isValidEmail(email)) {
             _state.update { it.copy(error = Strings.t(lang, "invalid_email")) }
             return
         }
@@ -399,7 +399,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(error = Strings.t(lang, "password_short")) }
             return
         }
-        val base = Urls.normalize(companionUrl) ?: Companion.DEFAULT_URL
+        val base = Urls.normalize(companionUrl) ?: CompanionDefaults.DEFAULT_URL
         _state.update { it.copy(busy = true, error = null, companionUrl = base) }
         viewModelScope.launch {
             try {
@@ -431,7 +431,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Continue with Google: exchange the Credential Manager ID token. */
     fun googleLogin(companionUrl: String, idToken: String) {
-        val base = Urls.normalize(companionUrl) ?: Companion.DEFAULT_URL
+        val base = Urls.normalize(companionUrl) ?: CompanionDefaults.DEFAULT_URL
         _state.update { it.copy(busy = true, error = null, companionUrl = base) }
         viewModelScope.launch {
             try {
@@ -579,7 +579,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val profile = ServerProfile(
             id = "companion-${server.id}",
             name = server.name,
-            url = Companion.proxyBase(session.url, server.id),
+            url = CompanionDefaults.proxyBase(session.url, server.id),
             token = session.accessToken,
         )
         connect(profile, navigate = navigate)
@@ -641,7 +641,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val profile = ServerProfile(
                     id = "companion-$serverId",
                     name = _state.value.activeProfile?.name ?: "Easy Dev",
-                    url = Companion.proxyBase(next.url, serverId),
+                    url = CompanionDefaults.proxyBase(next.url, serverId),
                     token = tokens.accessToken,
                 )
                 val client = Api(profile)

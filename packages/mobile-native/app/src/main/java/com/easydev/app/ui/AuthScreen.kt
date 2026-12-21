@@ -39,7 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.easydev.app.domain.Companion
+import com.easydev.app.domain.CompanionDefaults
 import kotlinx.coroutines.launch
 
 /**
@@ -198,7 +198,7 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
             OutlinedTextField(
                 value = companionUrl, onValueChange = { companionUrl = it },
                 label = { Text(Strings.t(lang, "companion_url")) },
-                placeholder = { Text(Companion.DEFAULT_URL) },
+                placeholder = { Text(CompanionDefaults.DEFAULT_URL) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )

@@ -122,7 +122,7 @@ class ZenTest {
         // Packet is a late fallback for code/fast, with the deepseek model.
         val code = pool.candidatesFor("code", emptyMap())
         assertEquals(listOf("groq", "packet"), code.map { it.providerId })
-        assertEquals("deepseek-chat", code.last().model)
+        assertEquals("deepseek-ai-deepseek-v4-1-flash-1214", code.last().model)
         // User's own key goes first.
         val own = pool.candidatesFor("fast", mapOf("packet" to ("my-key" to null)))
         assertEquals("packet", own.first().providerId)

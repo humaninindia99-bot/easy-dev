@@ -1,7 +1,7 @@
 package com.easydev.app
 
 import com.easydev.app.domain.ApiValidation
-import com.easydev.app.domain.Companion
+import com.easydev.app.domain.CompanionDefaults
 import com.easydev.app.domain.QrImport
 import com.easydev.app.domain.Urls
 import org.junit.Assert.assertEquals
@@ -106,18 +106,18 @@ class ValidationTest {
     }
 
     @Test fun companionDefaultAndProxyBase() {
-        assertEquals("http://116.203.60.242:18099", Companion.DEFAULT_URL)
+        assertEquals("http://116.203.60.242:18099", CompanionDefaults.DEFAULT_URL)
         assertEquals(
             "http://116.203.60.242:18099/proxy/7",
-            Companion.proxyBase(Companion.DEFAULT_URL, 7),
+            CompanionDefaults.proxyBase(CompanionDefaults.DEFAULT_URL, 7),
         )
         assertEquals(
             "https://companion.example.com/proxy/3",
-            Companion.proxyBase("https://companion.example.com/", 3),
+            CompanionDefaults.proxyBase("https://companion.example.com/", 3),
         )
-        assertTrue(Companion.isValidEmail("user@example.com"))
-        assertFalse(Companion.isValidEmail("not-an-email"))
-        assertFalse(Companion.isValidEmail("a@b"))
+        assertTrue(CompanionDefaults.isValidEmail("user@example.com"))
+        assertFalse(CompanionDefaults.isValidEmail("not-an-email"))
+        assertFalse(CompanionDefaults.isValidEmail("a@b"))
     }
 
     @Test fun qrPlainUrlPayload() {
