@@ -73,12 +73,27 @@ data class AppConfig(
     val zenEnabled: Boolean = true,
     /** Per-user Zen quota: requests per minute. */
     val zenQuotaRequestsPerMinute: Int = 20,
-    /** Per-user Zen quota: total tokens per UTC day. */
+    /** Per-user Zen quota: total tokens per UTC day (premium accounts are exempt). */
     val zenQuotaTokensPerDay: Long = 200_000,
     /** Google OAuth web client id; null disables Google sign-in (501). */
     val googleClientId: String? = null,
+    /** Google OAuth web client secret (auth-code flow); null -> that flow is 501. Never logged/returned. */
+    val googleClientSecret: String? = null,
+    /** GitHub OAuth app client id/secret; null disables GitHub OAuth (501). Secret never logged/returned. */
+    val githubClientId: String? = null,
+    val githubClientSecret: String? = null,
+    /** Pollinations image generation base (server-side fetch); override for tests/self-host. */
+    val pollinationsBaseUrl: String = "https://image.pollinations.ai",
+    /** Optional Pollinations token, sent as a header only (never in URLs/logs). */
+    val pollinationsToken: String? = null,
+    /** Max bytes accepted from the image-generation upstream. */
+    val generatedImageMaxBytes: Long = 12L * 1_048_576,
     /** Emails (lowercase) with the admin role. */
     val adminEmails: Set<String> = emptySet(),
+    /** Website admin-panel username (env ADMIN_USERNAME, default "admin"). */
+    val adminUsername: String = "admin",
+    /** Bcrypt hash of the admin-panel password (env ADMIN_PASSWORD_HASH); null disables admin login. */
+    val adminPasswordHash: String? = null,
     /** Public base URL of this companion (OAuth callbacks); null = derive from request. */
     val publicBaseUrl: String? = null,
     /** Show the test-mode banner on the website. */
@@ -158,8 +173,17 @@ fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
         zenQuotaRequestsPerMinute = intEnv("ZEN_QUOTA_REQUESTS_PER_MINUTE", 20),
         zenQuotaTokensPerDay = longEnv("ZEN_QUOTA_TOKENS_PER_DAY", 200_000),
         googleClientId = env["GOOGLE_CLIENT_ID"]?.takeIf { it.isNotBlank() },
+        googleClientSecret = env["GOOGLE_CLIENT_SECRET"]?.takeIf { it.isNotBlank() },
+        githubClientId = (env["GITHUB_CLIENT_ID"] ?: env["GITHUB_OAUTH_CLIENT_ID"])?.takeIf { it.isNotBlank() },
+        githubClientSecret = (env["GITHUB_CLIENT_SECRET"] ?: env["GITHUB_OAUTH_CLIENT_SECRET"])?.takeIf { it.isNotBlank() },
+        pollinationsBaseUrl = env["POLLINATIONS_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/')
+            ?: "https://image.pollinations.ai",
+        pollinationsToken = env["POLLINATIONS_TOKEN"]?.takeIf { it.isNotBlank() },
+        generatedImageMaxBytes = longEnv("GENERATED_IMAGE_MAX_BYTES", 12L * 1_048_576).coerceAtLeast(1024),
         adminEmails = env["ADMIN_EMAILS"]?.split(",")?.map { it.trim().lowercase() }
             ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet(),
+        adminUsername = env["ADMIN_USERNAME"]?.takeIf { it.isNotBlank() } ?: "admin",
+        adminPasswordHash = env["ADMIN_PASSWORD_HASH"]?.takeIf { it.isNotBlank() },
         publicBaseUrl = env["PUBLIC_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/'),
         testMode = env["TEST_MODE"]?.lowercase() in setOf("true", "1", "yes") ||
             env["ZEN_TEST_MODE"]?.lowercase() in setOf("true", "1", "yes"),

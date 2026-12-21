@@ -1,6 +1,7 @@
 package com.easydev.app.network
 
 import com.easydev.app.data.AgentInfo
+import com.easydev.app.data.CatalogItem
 import com.easydev.app.data.ChatMessage
 import com.easydev.app.data.ModelInfo
 import com.easydev.app.data.MsgRole
@@ -253,6 +254,140 @@ class Api(private val profile: ServerProfile) {
     suspend fun configModel(): String = runCatching { getJson("/config").optString("model") }.getOrDefault("")
 
     suspend fun stats(): JSONObject = getJson("/stats")
+
+    // ---- catalogue: tools / MCP / skills / commands ------------------------
+    // /agent and /command exist on the server today; /tool, /mcp and /skill
+    // are probed defensively and fall back to what GET /config declares
+    // (config.mcp servers, config.tools toggles) so the Tools screen shows
+    // real state either way instead of an error.
+
+    private fun parseCatalog(text: String, kind: String): List<CatalogItem> {
+        val trimmed = text.trim()
+        val items = mutableListOf<CatalogItem>()
+        fun addObject(o: JSONObject, fallbackName: String = "") {
+            val name = o.optString("name").ifBlank { o.optString("id") }
+                .ifBlank { fallbackName }
+            if (name.isBlank()) return
+            val detail = listOf(
+                o.optString("mode"), o.optString("command"), o.optString("url"),
+                o.optString("path"), o.optString("type"),
+                if (o.has("enabled")) "enabled=${o.optBoolean("enabled")}" else "",
+                if (o.has("disabled")) "disabled=${o.optBoolean("disabled")}" else "",
+            ).filter { it.isNotBlank() }.joinToString(" · ")
+            items += CatalogItem(
+                name = name,
+                description = o.optString("description").ifBlank { o.optString("desc") },
+                detail = detail,
+                kind = kind,
+            )
+        }
+        runCatching {
+            when {
+                trimmed.startsWith("[") -> {
+                    val arr = JSONArray(trimmed)
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i)
+                        if (o != null) addObject(o)
+                        else arr.optString(i).takeIf { it.isNotBlank() }?.let {
+                            items += CatalogItem(name = it, kind = kind)
+                        }
+                    }
+                }
+                trimmed.startsWith("{") -> {
+                    val root = JSONObject(trimmed)
+                    val nested = listOf(kind, kind + "s", "items", "data")
+                        .firstNotNullOfOrNull { root.optJSONArray(it) }
+                    if (nested != null) {
+                        for (i in 0 until nested.length()) {
+                            nested.optJSONObject(i)?.let { addObject(it) }
+                        }
+                    } else {
+                        root.keys().forEach { key ->
+                            val value = root.optJSONObject(key)
+                            if (value != null) addObject(value, fallbackName = key)
+                            else items += CatalogItem(
+                                name = key,
+                                detail = root.opt(key)?.toString().orEmpty(),
+                                kind = kind,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return items.distinctBy { it.name }.sortedBy { it.name.lowercase() }
+    }
+
+    /** GET /command — custom slash commands defined on the server. */
+    suspend fun commands(): List<CatalogItem> =
+        parseCatalog(raw("GET", "/command"), "command")
+
+    /** Tools: probe /tool(s), else the config.tools enable/disable map. */
+    suspend fun tools(): Pair<List<CatalogItem>, Boolean> {
+        for (path in listOf("/tool", "/tools", "/experimental/tool")) {
+            try {
+                val items = parseCatalog(raw("GET", path), "tool")
+                if (items.isNotEmpty()) return items to true
+            } catch (e: ApiException) {
+                if (e.status != 404 && e.status != 405) throw e
+            }
+        }
+        val config = runCatching { getJson("/config") }.getOrNull()
+        val toggles = config?.optJSONObject("tools")
+        val items = mutableListOf<CatalogItem>()
+        toggles?.keys()?.forEach { name ->
+            items += CatalogItem(
+                name = name,
+                detail = if (toggles.optBoolean(name, true)) "enabled" else "disabled",
+                kind = "tool",
+            )
+        }
+        return items.sortedBy { it.name.lowercase() } to false
+    }
+
+    /** MCP servers: probe /mcp, else config.mcp declarations. */
+    suspend fun mcpServers(): Pair<List<CatalogItem>, Boolean> {
+        for (path in listOf("/mcp", "/experimental/mcp")) {
+            try {
+                val items = parseCatalog(raw("GET", path), "mcp")
+                if (items.isNotEmpty()) return items to true
+            } catch (e: ApiException) {
+                if (e.status != 404 && e.status != 405) throw e
+            }
+        }
+        val config = runCatching { getJson("/config") }.getOrNull()
+        val declared = config?.optJSONObject("mcp")
+        val items = mutableListOf<CatalogItem>()
+        declared?.keys()?.forEach { name ->
+            val entry = declared.optJSONObject(name)
+            val detail = listOfNotNull(
+                entry?.optString("type")?.takeIf { it.isNotBlank() },
+                entry?.optString("command")?.takeIf { it.isNotBlank() },
+                entry?.optString("url")?.takeIf { it.isNotBlank() },
+                entry?.optJSONArray("args")?.let { args ->
+                    (0 until args.length()).joinToString(" ") { args.optString(it) }
+                }?.takeIf { it.isNotBlank() },
+                if (entry?.has("enabled") == true) {
+                    if (entry.optBoolean("enabled", true)) "enabled" else "disabled"
+                } else null,
+            ).joinToString(" · ")
+            items += CatalogItem(name = name, detail = detail, kind = "mcp")
+        }
+        return items.sortedBy { it.name.lowercase() } to false
+    }
+
+    /** Skills: probe /skill(s); no config fallback exists yet. */
+    suspend fun skills(): Pair<List<CatalogItem>, Boolean> {
+        for (path in listOf("/skill", "/skills", "/experimental/skill")) {
+            try {
+                val items = parseCatalog(raw("GET", path), "skill")
+                if (items.isNotEmpty()) return items to true
+            } catch (e: ApiException) {
+                if (e.status != 404 && e.status != 405) throw e
+            }
+        }
+        return emptyList<CatalogItem>() to false
+    }
 
     // ---- sessions ---------------------------------------------------------
 

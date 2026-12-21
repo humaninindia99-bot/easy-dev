@@ -44,7 +44,7 @@ data class HealthResponse(
 @Serializable data class LogoutRequest(val refreshToken: String? = null)
 @Serializable data class UserDto(
     val id: Long, val email: String, val name: String?, val createdAt: Long,
-    val role: String = "user", val banned: Boolean = false,
+    val role: String = "user", val banned: Boolean = false, val premium: Boolean = false,
 )
 @Serializable data class AuthResponse(
     val user: UserDto, val accessToken: String, val refreshToken: String,
@@ -141,20 +141,39 @@ data class DbPoolSnapshot(
 )
 @Serializable data class ProviderKeyRequest(
     val provider: String, val apiKey: String? = null, val baseUrl: String? = null, val label: String? = null,
+    /** Preferred model id for this connection (required in practice for `custom`). */
+    val model: String? = null,
 )
 @Serializable data class ProviderKeyUpdateRequest(
     val apiKey: String? = null, val baseUrl: String? = null, val label: String? = null,
+    val model: String? = null,
 )
 @Serializable data class ProviderKeyDto(
     val id: Long, val provider: String, val label: String, val baseUrl: String?,
     val masked: String, val status: String, val statusDetail: String? = null,
     val lastCheckedAt: Long? = null, val createdAt: Long, val updatedAt: Long,
+    val model: String? = null,
+    /** "api_key" | "oauth" | "local" — how this connection was made. */
+    val authMethod: String = "api_key",
 )
 @Serializable data class ProviderKeyListResponse(val providers: List<ProviderKeyDto>)
 @Serializable data class ProviderCatalogEntry(
     val id: String, val name: String, val baseUrl: String, val needsKey: Boolean = true,
     val docsUrl: String? = null, val oauth: Boolean = false,
+    /** Subset of ["api_key","oauth","local","none"]. */
+    val authMethods: List<String> = listOf("api_key"),
+    /** OAuth start is usable right now (server env configured, or PKCE-only OpenRouter). */
+    val oauthConfigured: Boolean = false,
+    /** False for informational entries (ChatGPT Plus / Claude Pro subscriptions). */
+    val connectable: Boolean = true,
+    /** Honest explanation shown in UI (subscription limits, what OAuth actually grants). */
+    val note: String? = null,
+    val defaultModel: String? = null,
+    /** Env vars an operator sets to enable OAuth for this entry, when relevant. */
+    val oauthEnv: List<String> = emptyList(),
 )
 @Serializable data class ProviderCatalogResponse(val catalog: List<ProviderCatalogEntry>)
 @Serializable data class OllamaDetectRequest(val baseUrl: String? = null)
 @Serializable data class BanRequest(val banned: Boolean = true)
+@Serializable data class PremiumRequest(val premium: Boolean = true)
+@Serializable data class AdminLoginRequest(val username: String, val password: String)

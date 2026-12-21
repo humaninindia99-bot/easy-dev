@@ -60,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -140,7 +139,7 @@ fun EmptyState(text: String, actionLabel: String? = null, onAction: (() -> Unit)
     ) {
         Text(
             ">_",
-            fontFamily = FontFamily.Monospace, fontSize = 28.sp,
+            fontFamily = JetBrainsMono, fontSize = 28.sp,
             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(8.dp))
@@ -231,7 +230,7 @@ private fun inlineAnnotated(text: String, codeColor: Color, linkColor: Color): A
                 is Markdown.Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(span.text) }
                 is Markdown.Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(span.text) }
                 is Markdown.Span.Code -> withStyle(
-                    SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor,
+                    SpanStyle(fontFamily = JetBrainsMono, color = codeColor,
                         background = codeColor.copy(alpha = 0.14f))
                 ) { append(span.text) }
                 is Markdown.Span.Link -> withStyle(
@@ -305,7 +304,7 @@ fun MarkdownText(text: String, lang: String, modifier: Modifier = Modifier) {
                                 Text(
                                     block.code,
                                     color = CodeText,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = JetBrainsMono,
                                     fontSize = 12.5.sp,
                                     lineHeight = 17.sp,
                                     modifier = Modifier.fillMaxWidth()
@@ -397,7 +396,7 @@ fun ToolCard(message: ChatMessage, lang: String) {
                 SelectionContainer {
                     Text(
                         output.ifBlank { "(no output)" },
-                        fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp,
+                        fontFamily = JetBrainsMono, fontSize = 11.5.sp, lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
@@ -696,7 +695,7 @@ fun DiffView(diff: String, lang: String, modifier: Modifier = Modifier) {
                         Text(
                             line.text.ifEmpty { " " },
                             color = color,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = JetBrainsMono,
                             fontSize = 11.5.sp, lineHeight = 16.sp,
                             fontWeight = if (line.kind == DiffLines.Kind.FILE) {
                                 FontWeight.Bold
@@ -706,7 +705,7 @@ fun DiffView(diff: String, lang: String, modifier: Modifier = Modifier) {
                     if (lines.size > MAX_DIFF_LINES) {
                         Text(
                             "+${lines.size - MAX_DIFF_LINES} ${Strings.t(lang, "more_lines")}",
-                            color = LocalStatusColors.current.warn, fontFamily = FontFamily.Monospace,
+                            color = LocalStatusColors.current.warn, fontFamily = JetBrainsMono,
                             fontSize = 11.5.sp, modifier = Modifier.padding(top = 6.dp),
                         )
                     }

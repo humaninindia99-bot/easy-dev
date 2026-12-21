@@ -12,8 +12,12 @@ import io.ktor.server.application.call
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.http.ContentType
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,7 +27,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.math.BigInteger
@@ -173,5 +180,210 @@ fun Route.googleAuthRoutes(
             mediaPaths.forEach { path -> runCatching { File(path).delete() } }
             call.respond(OkResponse(ok = true))
         }
+    }
+
+    // ---- OAuth sign-in (authorization-code + PKCE): Google & GitHub ----
+    // POST /auth/oauth/{provider}/start -> {authUrl}; the provider redirects
+    // to GET /auth/oauth/{provider}/callback, which parks a one-time exchange
+    // code (hashed at rest, 5 min) and hands it to the opener window /
+    // shows it for manual paste. POST /auth/oauth/exchange {code} -> tokens.
+    // Unconfigured provider (env client id/secret missing) -> honest 501.
+    get("/auth/oauth/providers") {
+        call.respondText(buildJsonObject {
+            putJsonArray("providers") {
+                listOf("google", "github", "openrouter").forEach { provider ->
+                    add(buildJsonObject {
+                        put("provider", provider)
+                        put("configured", oauthConfigured(config, provider))
+                        put("signIn", provider != "openrouter")
+                        put("connect", true)
+                        if (!oauthConfigured(config, provider)) {
+                            put(
+                                "detail",
+                                when (provider) {
+                                    "google" -> "set GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET"
+                                    "github" -> "set GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET"
+                                    else -> "not configured"
+                                },
+                            )
+                        }
+                    })
+                }
+            }
+            put("subscriptionNote", SUBSCRIPTION_NOTE)
+        }.toString(), ContentType.Application.Json)
+    }
+
+    post("/auth/oauth/{provider}/start") {
+        val provider = call.parameters["provider"]?.lowercase() ?: ""
+        if (provider !in setOf("google", "github")) {
+            return@post call.respondError(
+                HttpStatusCode.BadRequest, "validation_error",
+                "OAuth sign-in is available for google and github (OpenRouter OAuth connects a provider key after sign-in). $SUBSCRIPTION_NOTE",
+            )
+        }
+        if (!oauthConfigured(config, provider)) {
+            val envNames = if (provider == "google") "GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET"
+                else "GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET"
+            return@post call.respondError(
+                HttpStatusCode.NotImplemented, "oauth_not_configured",
+                "$provider OAuth sign-in is not configured on this server (set $envNames and PUBLIC_BASE_URL). " +
+                    "Email/password sign-in still works.",
+            )
+        }
+        val verifier = randomUrlToken(48)
+        val state = randomUrlToken(24)
+        io { db.saveOAuthLoginFlow(state, provider, verifier, ttlMs = 10 * 60 * 1000) }
+        val callback = "${publicOrigin(call, config)}/auth/oauth/$provider/callback"
+        val authUrl = oauthAuthUrl(config, provider, callback, state, pkceChallenge(verifier))
+            ?: return@post call.respondError(
+                HttpStatusCode.NotImplemented, "oauth_not_configured", "$provider OAuth is not configured",
+            )
+        call.respondText(buildJsonObject {
+            put("authUrl", authUrl); put("state", state); put("provider", provider)
+            put("callbackUrl", callback)
+        }.toString(), ContentType.Application.Json)
+    }
+
+    get("/auth/oauth/{provider}/callback") {
+        val provider = call.parameters["provider"]?.lowercase() ?: ""
+        val code = call.request.queryParameters["code"]
+        val state = call.request.queryParameters["state"]
+        val flow = state?.let { io { db.consumeOAuthLoginFlow(it) } }
+        if (provider !in setOf("google", "github") || code.isNullOrBlank() ||
+            flow == null || flow.provider != provider
+        ) {
+            return@get call.respondText(
+                "<h1>Sign-in failed</h1><p>Missing/expired state or code. Go back to Easy Dev and try again.</p>",
+                ContentType.Text.Html, HttpStatusCode.BadRequest,
+            )
+        }
+        val callback = "${publicOrigin(call, config)}/auth/oauth/$provider/callback"
+        var user: UserRow? = null
+        try {
+            if (provider == "google") {
+                val idToken = exchangeGoogleCode(deps, code, flow.codeVerifier, callback)
+                val identity = idToken?.let { token ->
+                    config.googleClientId?.let { GoogleVerifier(deps.client, it).verify(token) }
+                }
+                if (identity != null) {
+                    user = io { db.userByGoogleSub(identity.sub) }
+                    if (user == null) {
+                        val byEmail = io { db.userByEmail(identity.email) }
+                        if (byEmail != null) {
+                            runCatching { io { db.linkGoogleSub(byEmail.id, identity.sub, identity.name) } }
+                            user = io { db.userById(byEmail.id) }
+                        }
+                    }
+                    if (user == null) {
+                        val randomPassword = Base64.getUrlEncoder().withoutPadding()
+                            .encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+                        val created = io {
+                            db.createUser(identity.email, identity.name, hashPassword(randomPassword))
+                        }
+                        if (created != null) {
+                            io { db.linkGoogleSub(created.id, identity.sub, identity.name) }
+                            user = io { db.userById(created.id) } ?: created
+                            seedDefaultServer(user!!)
+                            audit(db, user!!.id, "register_google_oauth", call, config)
+                        }
+                    }
+                }
+            } else {
+                val token = exchangeGithubCode(deps, code, flow.codeVerifier, callback)
+                val identity = token?.let { fetchGithubIdentity(deps, it) }
+                if (token != null && identity != null) {
+                    user = io { db.userByGithubId(identity.id) }
+                    if (user == null && identity.email != null) {
+                        val byEmail = io { db.userByEmail(identity.email) }
+                        if (byEmail != null) {
+                            runCatching { io { db.linkGithubId(byEmail.id, identity.id, identity.name) } }
+                            user = io { db.userById(byEmail.id) }
+                        }
+                    }
+                    if (user == null) {
+                        // GitHub's documented noreply address when the email is private.
+                        val email = identity.email
+                            ?: "${identity.id}+${identity.login}@users.noreply.github.com"
+                        val randomPassword = Base64.getUrlEncoder().withoutPadding()
+                            .encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+                        val created = io {
+                            db.createUser(email, identity.name ?: identity.login, hashPassword(randomPassword))
+                        }
+                        if (created != null) {
+                            io { db.linkGithubId(created.id, identity.id, identity.name) }
+                            user = io { db.userById(created.id) } ?: created
+                            seedDefaultServer(user!!)
+                            audit(db, user!!.id, "register_github_oauth", call, config)
+                        }
+                    }
+                    // Also connect the GitHub token as a provider key (Models).
+                    val finalUser = user
+                    if (finalUser != null && !finalUser.banned) {
+                        val (status, detail) = validateProviderKey(
+                            deps.client, "github", "https://models.github.ai/inference", token, config.env,
+                        )
+                        runCatching {
+                            io {
+                                db.createProviderKey(
+                                    finalUser.id, "github", "@${identity.login}",
+                                    "https://models.github.ai/inference",
+                                    encryptToken(token, config.encryptionKey), maskKey(token),
+                                    status, detail, authMethod = "oauth",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            googleLog.info("{} oauth login error: {}", provider, e.javaClass.simpleName)
+        }
+        val finalUser = user
+        if (finalUser == null) {
+            return@get call.respondText(
+                "<h1>Sign-in failed</h1><p>Could not verify your $provider account. Try again from Easy Dev.</p>",
+                ContentType.Text.Html, HttpStatusCode.BadGateway,
+            )
+        }
+        if (finalUser.banned) {
+            return@get call.respondText(
+                "<h1>Sign-in failed</h1><p>This account is banned.</p>",
+                ContentType.Text.Html, HttpStatusCode.Forbidden,
+            )
+        }
+        audit(db, finalUser.id, "login_${provider}_oauth", call, config)
+        val exchangeCode = randomUrlToken(32)
+        io { db.saveOAuthExchange(hashToken(exchangeCode), provider, finalUser.id, ttlMs = 5 * 60 * 1000) }
+        val origin = publicOrigin(call, config)
+        call.respondText(
+            "<h1>Signed in ✓</h1><p>Returning to Easy Dev… If this tab stays open, copy this one-time code " +
+                "into the app:</p><p><code>${escHtml(exchangeCode)}</code></p>" +
+                "<script>try{if(window.opener){window.opener.postMessage(" +
+                "{type:'easydev-oauth',provider:'$provider',code:'$exchangeCode'},'${escHtml(origin)}');" +
+                "setTimeout(function(){window.close()},600);}}catch(e){}</script>",
+            ContentType.Text.Html,
+        )
+    }
+
+    post("/auth/oauth/exchange") {
+        val raw = runCatching { call.receiveText() }.getOrNull() ?: ""
+        val code = runCatching {
+            Json.parseToJsonElement(raw).jsonObject["code"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "code is required")
+        val userId = io { db.consumeOAuthExchange(hashToken(code)) }
+            ?: return@post call.respondError(
+                HttpStatusCode.Unauthorized, "oauth_code_invalid",
+                "exchange code invalid, expired or already used",
+            )
+        val user = io { db.userById(userId) }
+            ?: return@post call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "user not found")
+        if (user.banned) {
+            return@post call.respondError(HttpStatusCode.Forbidden, "banned", "account is banned")
+        }
+        call.respond(issueSession(call, user))
     }
 }

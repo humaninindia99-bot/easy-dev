@@ -1,6 +1,7 @@
 package com.easydev.app.ui
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -68,7 +69,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -112,15 +112,7 @@ fun ConnectScreen(state: UiState, vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Spacer(Modifier.height(24.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("easy", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace)
-            Text("dev", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary)
-            Text("_", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace, color = AccentLime)
-        }
+        EasyDevWordmark(fontSize = 40.sp)
         Text(Strings.t(lang, "connect_title"), style = MaterialTheme.typography.titleMedium)
         Text(
             Strings.t(lang, "connect_hint"),
@@ -245,7 +237,7 @@ fun ConnectScreen(state: UiState, vm: AppViewModel) {
                             }
                             Text(profile.url, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = FontFamily.Monospace)
+                                fontFamily = JetBrainsMono)
                         }
                         TextButton(onClick = { vm.deleteProfile(profile) }) {
                             Text(Strings.t(lang, "delete"), color = MaterialTheme.colorScheme.error)
@@ -521,7 +513,7 @@ fun SessionsScreen(state: UiState, vm: AppViewModel) {
         AlertDialog(
             onDismissRequest = { vm.clearShareUrl() },
             title = { Text(Strings.t(lang, "share_link")) },
-            text = { Text(url, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+            text = { Text(url, fontFamily = JetBrainsMono, fontSize = 12.sp) },
             confirmButton = {
                 Button(onClick = {
                     copyToClipboard(context, "share link", url)
@@ -632,7 +624,7 @@ fun FilesScreen(state: UiState, vm: AppViewModel) {
                                 Spacer(Modifier.width(7.dp))
                                 Text(
                                     dir, fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                                    fontFamily = JetBrainsMono, fontSize = 13.sp,
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
@@ -657,7 +649,7 @@ fun FilesScreen(state: UiState, vm: AppViewModel) {
                                     Spacer(Modifier.width(7.dp))
                                     Text(
                                         path,
-                                        fontFamily = FontFamily.Monospace, fontSize = 12.5.sp,
+                                        fontFamily = JetBrainsMono, fontSize = 12.5.sp,
                                         maxLines = 1,
                                     )
                                 }
@@ -672,13 +664,13 @@ fun FilesScreen(state: UiState, vm: AppViewModel) {
     state.fileContentPath?.let { path ->
         AlertDialog(
             onDismissRequest = { vm.closeFile() },
-            title = { Text(path, fontFamily = FontFamily.Monospace, fontSize = 13.sp) },
+            title = { Text(path, fontFamily = JetBrainsMono, fontSize = 13.sp) },
             text = {
                 Box(modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                     if (state.fileContent == null) LoadingState(Strings.t(lang, "loading"))
                     else Text(
                         state.fileContent,
-                        fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp,
+                        fontFamily = JetBrainsMono, fontSize = 11.5.sp, lineHeight = 16.sp,
                     )
                 }
             },
@@ -744,7 +736,7 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
                     item(key = "empty", contentType = "line") {
                         Text(
                             "${state.terminalCwd} \$ _",
-                            color = CodeMuted, fontFamily = FontFamily.Monospace,
+                            color = CodeMuted, fontFamily = JetBrainsMono,
                             fontSize = 12.5.sp,
                         )
                     }
@@ -762,7 +754,7 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
                             line.startsWith("[exit") -> DarkStatus.err
                             else -> CodeText
                         },
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = JetBrainsMono,
                         fontSize = 12.5.sp, lineHeight = 18.sp,
                     )
                 }
@@ -791,17 +783,17 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
             Text(
                 "${state.terminalCwd} \$",
                 color = MaterialTheme.colorScheme.primary,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = JetBrainsMono,
                 fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1,
                 modifier = Modifier.widthIn(max = 140.dp),
             )
             OutlinedTextField(
                 value = command, onValueChange = { command = it },
                 placeholder = {
-                    Text("ls -la", fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                    Text("ls -la", fontFamily = JetBrainsMono, fontSize = 13.sp)
                 },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                    fontFamily = JetBrainsMono, fontSize = 13.sp,
                 ),
                 modifier = Modifier.weight(1f), singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -883,7 +875,7 @@ fun GitScreen(state: UiState, vm: AppViewModel) {
                 ) {
                     Text(
                         state.gitOutput, color = CodeText,
-                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp,
+                        fontFamily = JetBrainsMono, fontSize = 12.sp, lineHeight = 17.sp,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
@@ -906,7 +898,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
         Text(Strings.t(lang, "settings"), style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold)
 
-        // Zen: mode switch + Connect AI + TTS + usage
+        SectionTitle(Strings.t(lang, "settings_ai"))
         ModeSwitch(state, vm)
         if (state.accountEmail != null) {
             OutlinedButton(
@@ -925,6 +917,24 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
                 )
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { vm.openMedia() },
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            ) {
+                GlyphIcon(Glyph.SPARKLE, size = 17.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(Strings.t(lang, "open_media"), fontSize = 13.sp, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { vm.openTools("agents") },
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            ) {
+                GlyphIcon(Glyph.WRENCH, size = 17.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(Strings.t(lang, "open_tools"), fontSize = 13.sp, maxLines = 1)
+            }
+        }
         SettingSwitch(
             label = Strings.t(lang, "tts"),
             glyph = Glyph.VOLUME,
@@ -934,6 +944,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             if (!value) vm.stopSpeaking()
         }
 
+        SectionTitle(Strings.t(lang, "settings_server"))
         state.activeProfile?.let { profile ->
             Card(
                 colors = CardDefaults.cardColors(
@@ -948,7 +959,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(profile.name, fontWeight = FontWeight.Bold)
-                    Text(profile.url, fontFamily = FontFamily.Monospace,
+                    Text(profile.url, fontFamily = JetBrainsMono,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state.serverVersion?.let {
@@ -963,7 +974,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
                     }
                     state.statsText?.let {
                         Spacer(Modifier.height(6.dp))
-                        Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp,
+                        Text(it, fontFamily = JetBrainsMono, fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -971,7 +982,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
         }
 
         // Account (companion) section
-        SectionTitle(Strings.t(lang, "account"))
+        SectionTitle(Strings.t(lang, "settings_account"))
         if (state.accountEmail != null) {
             Text(
                 "${state.accountName?.let { "$it · " } ?: ""}${state.accountEmail}",
@@ -1061,6 +1072,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             }
         }
 
+        SectionTitle(Strings.t(lang, "settings_appearance"))
         SectionTitle(Strings.t(lang, "language"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
@@ -1094,7 +1106,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             steps = 5,
         )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        SectionTitle(Strings.t(lang, "settings_privacy"))
         SettingSwitch(
             label = Strings.t(lang, "notifications"),
             checked = settings.notifications,
@@ -1108,17 +1120,92 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             checked = settings.biometricLock,
         ) { value -> onBiometricToggle(value) }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { vm.clearCache() }, modifier = Modifier.fillMaxWidth()) {
             Text(Strings.t(lang, "clear_cache"))
         }
+
+        SectionTitle(Strings.t(lang, "settings_offline"))
+        LaunchedEffect(Unit) { vm.refreshOfflineStatus() }
+        OfflineAssetsSection(state, vm, lang)
+
+        SectionTitle(Strings.t(lang, "settings_about"))
+        EasyDevWordmark(fontSize = 26.sp)
         Text(
-            "Easy Dev native 1.0.0 · Kotlin + Jetpack Compose",
+            "Easy Dev native 1.1.0 · Kotlin + Jetpack Compose",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 12.dp),
         )
+
+        DeveloperInfoSection(lang)
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+/**
+ * Developer / sponsor links at the bottom of Settings. Handles are LTR
+ * isolated so they read correctly inside the Persian RTL layout.
+ */
+@Composable
+private fun DeveloperInfoSection(lang: String) {
+    val context = LocalContext.current
+    fun openTelegram(handle: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$handle")),
+            )
+        }
+    }
+    SectionTitle(Strings.t(lang, "developer"))
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth()
+            .border(
+                1.dp, MaterialTheme.colorScheme.outlineVariant,
+                MaterialTheme.shapes.large,
+            ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = { openTelegram("TirexNet") },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                GlyphIcon(Glyph.BOLT, size = 17.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    Strings.t(lang, "sponser"),
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                )
+                Spacer(Modifier.width(8.dp))
+                LtrIsolate {
+                    Text(
+                        "@TirexNet", fontFamily = JetBrainsMono, fontSize = 13.sp,
+                    )
+                }
+            }
+            listOf("HRMPMADEUA", "Amirali_Kiaee", "ARAD_ALUCARD").forEach { handle ->
+                OutlinedButton(
+                    onClick = { openTelegram(handle) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                    GlyphIcon(Glyph.ROBOT, size = 17.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(Strings.t(lang, "developer"), fontSize = 13.sp)
+                    Spacer(Modifier.width(8.dp))
+                    LtrIsolate {
+                        Text(
+                            "@$handle", fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

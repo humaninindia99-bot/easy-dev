@@ -1,4 +1,17 @@
 # TODO — honest unfinished list
+- Slash commands that exist as CLI only (`/diff`, `/doctor`, `/status`,
+  `/cost`, `/tools`, `/skills`, `/mcp`, `/permissions`, `/config`,
+  `/commands` — catalog in `packages/core/src/catalog.ts`) are not wired
+  into the TUI yet; planned slash: /clear, /memory, /hooks, /add-dir,
+  /vim, /statusline, /mention, /feedback. See docs/FEATURE-MATRIX.md.
+- `@agent` mentions are not routed to subagents in the TUI (only `@path`
+  file attach works); no fuzzy mention picker; `/sessions` lists but has
+  no resume picker.
+- Server `POST /session/:id/abort` only broadcasts an event — it is not
+  wired to the engine AbortSignal / provider / running tool yet.
+- MCP: tools only (no resources/prompts); no skill install/marketplace or
+  per-skill permissions; no OS sandbox/worktree isolation; no Claude-style
+  hooks-in-settings (plugins are the mechanism).
 - TUI is a real ANSI UI but not OpenTUI/Ink-grade: no mouse click handling,
   no scrollback viewport, syntax highlighting is minimal (code fences only),
   image paste/drag not wired (image URLs work via API/SDK), keybinds config

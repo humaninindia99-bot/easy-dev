@@ -9,6 +9,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,14 +33,19 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,12 +66,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.easydev.app.data.Screen
 import com.easydev.app.data.TodoItem
+import com.easydev.app.domain.SlashAction
+import com.easydev.app.domain.SlashCommand
+import com.easydev.app.domain.SlashCommands
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChatScreen(state: UiState, vm: AppViewModel) {
@@ -75,6 +86,61 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     var mentionSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var showTodos by remember { mutableStateOf(true) }
+    var showSlashHelp by remember { mutableStateOf(false) }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var showAgentPicker by remember { mutableStateOf(false) }
+    var showTodosDialog by remember { mutableStateOf(false) }
+    var sessionMenuOpen by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val text = pendingExport
+        if (uri != null && text != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(text.toByteArray())
+                }
+            }
+        }
+        pendingExport = null
+    }
+    fun exportCurrent(format: String) {
+        val session = state.currentSession ?: return
+        scope.launch {
+            vm.exportSession(session, format).onSuccess { text ->
+                pendingExport = text
+                val ext = if (format == "markdown") "md" else "json"
+                exportLauncher.launch("easydev-${session.id}.$ext")
+            }
+        }
+    }
+    fun runSlash(command: SlashCommand) {
+        input = ""
+        val session = state.currentSession
+        when (command.action) {
+            SlashAction.HELP -> showSlashHelp = true
+            SlashAction.MODEL -> showModelPicker = true
+            SlashAction.AGENT -> showAgentPicker = true
+            SlashAction.TERMINAL -> vm.go(Screen.TERMINAL)
+            SlashAction.GIT -> vm.go(Screen.GIT)
+            SlashAction.FILES -> vm.go(Screen.FILES)
+            SlashAction.SHARE -> session?.let { vm.shareSession(it) }
+            SlashAction.EXPORT -> exportCurrent("markdown")
+            SlashAction.FORK -> session?.let { vm.forkSession(it) }
+            SlashAction.UNDO -> session?.let { vm.revertSession(it) }
+            SlashAction.MCP -> vm.openTools("mcp")
+            SlashAction.SKILLS -> vm.openTools("skills")
+            SlashAction.TODOS -> {
+                showTodos = true
+                if (state.todos.isEmpty()) showTodosDialog = true
+            }
+            SlashAction.TOOLS -> vm.openTools("tools")
+            SlashAction.MEDIA -> vm.openMedia()
+            SlashAction.NEW -> vm.newSession()
+        }
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -174,6 +240,94 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                 GlyphIcon(Glyph.GIT, size = 15.dp)
                 Spacer(Modifier.width(6.dp))
                 Text(Strings.t(lang, "diff"), fontSize = 12.sp)
+            }
+            Box {
+                IconButton(
+                    onClick = { sessionMenuOpen = true },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = Strings.t(lang, "session_actions"),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = sessionMenuOpen,
+                    onDismissRequest = { sessionMenuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "new_session")) },
+                        onClick = { sessionMenuOpen = false; vm.newSession() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "fork")) },
+                        enabled = session != null,
+                        onClick = {
+                            sessionMenuOpen = false
+                            session?.let { vm.forkSession(it) }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "share")) },
+                        enabled = session != null,
+                        onClick = {
+                            sessionMenuOpen = false
+                            session?.let { vm.shareSession(it) }
+                        },
+                    )
+                    if (session?.shareId != null) {
+                        DropdownMenuItem(
+                            text = { Text(Strings.t(lang, "unshare")) },
+                            onClick = {
+                                sessionMenuOpen = false
+                                vm.unshareSession(session)
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "export_md")) },
+                        enabled = session != null,
+                        onClick = { sessionMenuOpen = false; exportCurrent("markdown") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "export_json")) },
+                        enabled = session != null,
+                        onClick = { sessionMenuOpen = false; exportCurrent("json") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "revert")) },
+                        enabled = session != null,
+                        onClick = {
+                            sessionMenuOpen = false
+                            session?.let { vm.revertSession(it) }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "redo")) },
+                        enabled = session != null,
+                        onClick = {
+                            sessionMenuOpen = false
+                            session?.let { vm.revertSession(it, redo = true) }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "compact")) },
+                        enabled = session != null,
+                        onClick = {
+                            sessionMenuOpen = false
+                            session?.let { vm.compactSession(it) }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "open_tools")) },
+                        onClick = { sessionMenuOpen = false; vm.openTools("agents") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "open_media")) },
+                        onClick = { sessionMenuOpen = false; vm.openMedia() },
+                    )
+                }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -277,7 +431,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                     mentionSuggestions.forEach { path ->
                         Text(
                             "@$path",
-                            fontFamily = FontFamily.Monospace, fontSize = 12.5.sp,
+                            fontFamily = JetBrainsMono, fontSize = 12.5.sp,
                             modifier = Modifier.fillMaxWidth()
                                 .clickable {
                                     val idx = input.lastIndexOf('@')
@@ -323,106 +477,166 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
             }
         }
 
-        // Agent / model pickers
+        // Agent / model pills (Claude-like quiet row above the composer)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val agentOptions = remember(state.agents) {
-                state.agents.filter { it.mode != "subagent" }
-                    .map { it.name }.ifEmpty { listOf("build", "plan") }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.heightIn(min = 40.dp)
+                    .clickable(role = Role.Button) { showAgentPicker = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GlyphIcon(Glyph.ROBOT, size = 15.dp)
+                    LtrIsolate {
+                        Text(
+                            state.settings.agent, fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium, maxLines = 1,
+                        )
+                    }
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
-            PickerButton(
-                label = "${Strings.t(lang, "agent")}: ${state.settings.agent}",
-                options = agentOptions,
-                selected = state.settings.agent,
-                modifier = Modifier.weight(1f),
-            ) { chosen -> vm.updateSettings { it.copy(agent = chosen) } }
-
-            val modelOptions = remember(state.models, state.defaultModel, lang) {
-                listOf("" to
-                    Strings.t(lang, "default_model") +
-                    if (state.defaultModel.isNotBlank()) " (${state.defaultModel})" else "") +
-                    state.models.map { it.fullId to "${it.providerName} · ${it.id}" }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp)
+                    .clickable(role = Role.Button) { showModelPicker = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GlyphIcon(Glyph.BOLT, size = 15.dp)
+                    Text(
+                        state.settings.model.ifBlank {
+                            Strings.t(lang, "default_model") +
+                                if (state.defaultModel.isNotBlank()) {
+                                    " (${state.defaultModel})"
+                                } else ""
+                        },
+                        fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
-            PickerButton(
-                label = "${Strings.t(lang, "model")}: " +
-                    (state.settings.model.ifBlank { Strings.t(lang, "default_model") }),
-                options = modelOptions.map { it.first },
-                optionLabels = modelOptions.map { it.second },
-                selected = state.settings.model,
-                modifier = Modifier.weight(1.4f),
-            ) { chosen -> vm.updateSettings { it.copy(model = chosen) } }
         }
 
-        // Composer
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // Slash-command palette (typing "/…")
+        SlashCommands.paletteQuery(input)?.let { query ->
+            SlashPalette(query = query, lang = lang) { command -> runSlash(command) }
+        }
+
+        // Composer: one soft rounded bar — attach, mic, text, round send.
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(26.dp),
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .border(
+                    1.dp, MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(26.dp),
+                ),
         ) {
-            OutlinedButton(
-                onClick = { imagePicker.launch("image/*") },
-                modifier = Modifier.size(52.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                GlyphIcon(
-                    Glyph.IMAGE, size = 21.dp,
-                    description = Strings.t(lang, "attach_image"),
-                )
-            }
-            OutlinedButton(
-                onClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
-                modifier = Modifier.size(52.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-            ) {
-                GlyphIcon(
-                    Glyph.MIC, size = 21.dp,
-                    description = Strings.t(lang, "voice"),
-                )
-            }
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                placeholder = { Text(Strings.t(lang, "ask")) },
-                modifier = Modifier.weight(1f).heightIn(max = 140.dp),
-                maxLines = 6,
-                shape = MaterialTheme.shapes.small,
-            )
-            if (state.sending) {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        vm.abort()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    modifier = Modifier.height(52.dp),
+                IconButton(
+                    onClick = { imagePicker.launch("image/*") },
+                    modifier = Modifier.size(44.dp),
                 ) {
-                    GlyphIcon(Glyph.STOP, size = 15.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(Strings.t(lang, "stop"))
-                }
-            } else {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        vm.send(input, imageUri)
-                        input = ""
-                        imageUri = null
-                    },
-                    enabled = input.isNotBlank() || imageUri != null,
-                    modifier = Modifier.height(52.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Send,
-                        contentDescription = Strings.t(lang, "send"),
-                        modifier = Modifier.size(16.dp),
+                    GlyphIcon(
+                        Glyph.IMAGE, size = 20.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        description = Strings.t(lang, "attach_image"),
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(Strings.t(lang, "send"))
+                }
+                IconButton(
+                    onClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    GlyphIcon(
+                        Glyph.MIC, size = 20.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        description = Strings.t(lang, "voice"),
+                    )
+                }
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = { Text(Strings.t(lang, "ask")) },
+                    modifier = Modifier.weight(1f).heightIn(max = 140.dp),
+                    maxLines = 6,
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                        unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                        focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
+                )
+                if (state.sending) {
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.abort()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        GlyphIcon(
+                            Glyph.STOP, size = 15.dp,
+                            description = Strings.t(lang, "stop"),
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val slash = if (imageUri == null) {
+                                SlashCommands.parseSubmitted(input)
+                            } else null
+                            if (slash != null) {
+                                runSlash(slash.first)
+                            } else {
+                                vm.send(input, imageUri)
+                                input = ""
+                                imageUri = null
+                            }
+                        },
+                        enabled = input.isNotBlank() || imageUri != null,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Send,
+                            contentDescription = Strings.t(lang, "send"),
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
             }
         }
@@ -440,6 +654,267 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
             }
         }
     }
+    if (showSlashHelp) {
+        SlashHelpDialog(
+            lang = lang,
+            onDismiss = { showSlashHelp = false },
+            onPick = { command ->
+                showSlashHelp = false
+                runSlash(command)
+            },
+        )
+    }
+    if (showModelPicker) {
+        CodingModelPickerDialog(state, vm, lang) { showModelPicker = false }
+    }
+    if (showAgentPicker) {
+        AgentPickerDialog(state, vm, lang) { showAgentPicker = false }
+    }
+    if (showTodosDialog) {
+        AlertDialog(
+            onDismissRequest = { showTodosDialog = false },
+            title = { Text(Strings.t(lang, "todos")) },
+            text = {
+                if (state.todos.isEmpty()) {
+                    Text(Strings.t(lang, "todos_empty"))
+                } else {
+                    Column { state.todos.forEach { TodoRow(it) } }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTodosDialog = false }) {
+                    Text(Strings.t(lang, "close"))
+                }
+            },
+        )
+    }
+    state.shareUrl?.let { url ->
+        AlertDialog(
+            onDismissRequest = { vm.clearShareUrl() },
+            title = { Text(Strings.t(lang, "share_link")) },
+            text = {
+                LtrIsolate {
+                    Text(url, fontFamily = JetBrainsMono, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    copyToClipboard(context, "share link", url)
+                    vm.clearShareUrl()
+                }) { Text(Strings.t(lang, "copy")) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, url)
+                        }
+                        context.startActivity(
+                            Intent.createChooser(intent, Strings.t(lang, "share")),
+                        )
+                    }) { Text(Strings.t(lang, "share")) }
+                    TextButton(onClick = { vm.clearShareUrl() }) {
+                        Text(Strings.t(lang, "close"))
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CodingModelPickerDialog(
+    state: UiState,
+    vm: AppViewModel,
+    lang: String,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val options = remember(state.models, state.defaultModel, lang) {
+        listOf(
+            "" to Strings.t(lang, "default_model") +
+                if (state.defaultModel.isNotBlank()) " (${state.defaultModel})" else "",
+        ) + state.models.map { it.fullId to "${it.providerName} · ${it.id}" }
+    }
+    val filtered = options.filter { (id, label) ->
+        query.isBlank() || id.contains(query, ignoreCase = true) ||
+            label.contains(query, ignoreCase = true)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(
+                    Glyph.BOLT, size = 20.dp,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(Strings.t(lang, "choose_model"))
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    placeholder = { Text(Strings.t(lang, "search_models")) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.Search, contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(filtered, key = { it.first.ifBlank { "__default" } }) { (id, label) ->
+                        val selected = id == state.settings.model
+                        Surface(
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                androidx.compose.ui.graphics.Color.Transparent
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable(role = Role.RadioButton) {
+                                        vm.updateSettings { it.copy(model = id) }
+                                        onDismiss()
+                                    }
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        label, fontSize = 13.5.sp,
+                                        fontWeight = if (selected) {
+                                            FontWeight.Bold
+                                        } else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                    if (id.isNotBlank()) {
+                                        LtrIsolate {
+                                            Text(
+                                                id, style = statStyle(11f),
+                                                color = MaterialTheme.colorScheme
+                                                    .onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(Strings.t(lang, "close")) }
+        },
+    )
+}
+
+@Composable
+private fun AgentPickerDialog(
+    state: UiState,
+    vm: AppViewModel,
+    lang: String,
+    onDismiss: () -> Unit,
+) {
+    val agents = state.agents.filter { it.mode != "subagent" }
+        .ifEmpty {
+            listOf(
+                com.easydev.app.data.AgentInfo("build"),
+                com.easydev.app.data.AgentInfo("plan"),
+            )
+        }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(
+                    Glyph.ROBOT, size = 20.dp,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(Strings.t(lang, "agent"))
+            }
+        },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                items(agents, key = { it.name }) { agent ->
+                    val selected = agent.name == state.settings.agent
+                    Surface(
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            androidx.compose.ui.graphics.Color.Transparent
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable(role = Role.RadioButton) {
+                                    vm.updateSettings { it.copy(agent = agent.name) }
+                                    onDismiss()
+                                }
+                                .heightIn(min = 52.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                LtrIsolate {
+                                    Text(
+                                        agent.name, fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (agent.description.isNotBlank()) {
+                                    Text(
+                                        agent.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (selected) {
+                                Icon(
+                                    Icons.Filled.Check, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = {
+                    onDismiss()
+                    vm.openTools("agents")
+                }) { Text(Strings.t(lang, "open_tools")) }
+                TextButton(onClick = onDismiss) { Text(Strings.t(lang, "close")) }
+            }
+        },
+    )
+
 }
 
 @Composable

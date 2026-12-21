@@ -1,5 +1,7 @@
 export * from "./agents.ts";
 export * from "./auth.ts";
+export * from "./catalog.ts";
+export * from "./doctor.ts";
 export * from "./config.ts";
 export * from "./engine.ts";
 export * from "./extensions.ts";

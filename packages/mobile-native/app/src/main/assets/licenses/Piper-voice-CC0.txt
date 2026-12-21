@@ -1,0 +1,10 @@
+Piper voice fa_IR-amir-medium (fa_IR-amir-medium.onnx + .onnx.json)
+===================================================================
+From rhasspy/piper-voices (https://huggingface.co/rhasspy/piper-voices),
+fa/fa_IR/amir/medium. Model card: language fa_IR (Persian, Iran), one
+speaker, medium quality, 22050 Hz, finetuned from the rdh base model.
+
+Dataset: https://datacula.com/tts-databases
+License: CC0 1.0 Universal (public domain dedication) — the dataset and
+the trained voice may be copied, modified and distributed without asking
+permission. Piper itself is MIT-licensed (https://github.com/rhasspy/piper).

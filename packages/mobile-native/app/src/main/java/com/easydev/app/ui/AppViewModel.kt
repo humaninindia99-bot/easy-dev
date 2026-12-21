@@ -6,6 +6,8 @@ import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.easydev.app.data.AgentInfo
+import com.easydev.app.data.CatalogItem
+import com.easydev.app.data.OfflineAssetStore
 import com.easydev.app.data.AppSettings
 import com.easydev.app.data.ChatMessage
 import com.easydev.app.data.ModelInfo
@@ -119,6 +121,23 @@ data class UiState(
     val newZenApiKeySecret: String? = null,
     val pendingAttachments: List<PendingAttachment> = emptyList(),
     val uploadingAttachment: Boolean = false,
+    // ---- Agents & tools catalogue ----
+    val toolsTab: String = "agents", // agents | tools | mcp | skills | commands
+    val catalogLoading: Boolean = false,
+    val catalogNote: String? = null,
+    val toolItems: List<CatalogItem> = emptyList(),
+    val mcpItems: List<CatalogItem> = emptyList(),
+    val skillItems: List<CatalogItem> = emptyList(),
+    val commandItems: List<CatalogItem> = emptyList(),
+    // ---- Media studio ----
+    val mediaBusy: Boolean = false,
+    val mediaImageBase64: String? = null,
+    val mediaImageUrl: String? = null,
+    val mediaResultText: String? = null,
+    val mediaResultTitle: String? = null,
+    // ---- Offline assets ----
+    val offlineBusy: Boolean = false,
+    val offlineStatuses: List<OfflineAssetStore.AssetStatus> = emptyList(),
 ) {
     val appMode: AppMode
         get() = if (settings.appMode == "coding") AppMode.CODING else AppMode.ASSISTANT
@@ -975,6 +994,258 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearNewZenApiKeySecret() = _state.update { it.copy(newZenApiKeySecret = null) }
 
+    // ---- Agents & tools catalogue / Media studio / Offline assets ----
+
+    fun openTools(tab: String = "agents") {
+        _state.update { it.copy(screen = Screen.TOOLS, toolsTab = tab) }
+        loadCatalog()
+    }
+
+    fun openMedia() {
+        _state.update { it.copy(screen = Screen.MEDIA) }
+        refreshOfflineStatus()
+    }
+
+    /**
+     * Loads agents (/agent), custom commands (/command) and the
+     * tools/MCP/skills catalogue (probed endpoints, /config fallback).
+     * Each part fails independently; without a coding server the screen
+     * explains itself instead of erroring.
+     */
+    fun loadCatalog() {
+        val client = api
+        if (client == null) {
+            _state.update {
+                it.copy(
+                    catalogLoading = false,
+                    catalogNote = Strings.t(it.settings.language, "catalog_no_server"),
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(catalogLoading = true, catalogNote = null) }
+            runCatching { client.agents() }.getOrNull()?.takeIf { it.isNotEmpty() }
+                ?.let { agents -> _state.update { it.copy(agents = agents) } }
+            val commands = runCatching { client.commands() }.getOrDefault(emptyList())
+            val (tools, toolsLive) = runCatching { client.tools() }
+                .getOrDefault(emptyList<CatalogItem>() to false)
+            val (mcp, mcpLive) = runCatching { client.mcpServers() }
+                .getOrDefault(emptyList<CatalogItem>() to false)
+            val (skills, skillsLive) = runCatching { client.skills() }
+                .getOrDefault(emptyList<CatalogItem>() to false)
+            _state.update {
+                it.copy(
+                    catalogLoading = false,
+                    commandItems = commands,
+                    toolItems = tools,
+                    mcpItems = mcp,
+                    skillItems = skills,
+                    catalogNote = if (!toolsLive || !mcpLive || !skillsLive) {
+                        Strings.t(it.settings.language, "catalog_not_exposed")
+                    } else null,
+                )
+            }
+        }
+    }
+
+    /** POST /media/generate-image via Zen; result renders in Media studio. */
+    fun generateImage(prompt: String) {
+        if (prompt.isBlank() || _state.value.mediaBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(mediaBusy = true, error = null) }
+            try {
+                val zen = zenApi() ?: throw ApiException(
+                    Strings.t(_state.value.settings.language, "login_required_assistant")
+                )
+                val image = zen.generateImage(prompt.trim())
+                _state.update {
+                    it.copy(
+                        mediaBusy = false,
+                        mediaImageBase64 = image.base64,
+                        mediaImageUrl = image.url,
+                        mediaResultTitle = Strings.t(it.settings.language, "media_generate"),
+                        mediaResultText = image.revisedPrompt
+                            ?: image.model?.let { model -> "model: $model" },
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(mediaBusy = false, error = e.message) }
+            }
+        }
+    }
+
+    /** POST /media/upload analysis for one picked file (any media kind). */
+    fun analyzeMedia(uri: Uri) {
+        if (_state.value.mediaBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(mediaBusy = true, error = null) }
+            try {
+                val (name, mime, bytes) = readUriBytes(uri)
+                val zen = zenApi() ?: throw ApiException(
+                    Strings.t(_state.value.settings.language, "login_required_assistant")
+                )
+                val result = zen.uploadMedia(name, mime, bytes)
+                _state.update {
+                    it.copy(
+                        mediaBusy = false,
+                        mediaResultTitle = name,
+                        mediaResultText = result.extractedText
+                            ?: result.url
+                            ?: Strings.t(it.settings.language, "catalog_empty"),
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(mediaBusy = false, error = e.message) }
+            }
+        }
+    }
+
+    /** POST /v1/audio/transcriptions for a picked audio file. */
+    fun transcribeMedia(uri: Uri) {
+        if (_state.value.mediaBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(mediaBusy = true, error = null) }
+            try {
+                val (name, mime, bytes) = readUriBytes(uri)
+                transcribeBytes(name, mime, bytes)
+            } catch (e: Exception) {
+                _state.update { it.copy(mediaBusy = false, error = e.message) }
+            }
+        }
+    }
+
+    /** POST /v1/audio/transcriptions for an in-app recording. */
+    fun transcribeRecorded(file: File) {
+        if (_state.value.mediaBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(mediaBusy = true, error = null) }
+            try {
+                val bytes = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO,
+                ) { file.readBytes() }
+                transcribeBytes(file.name, "audio/mp4", bytes)
+            } catch (e: Exception) {
+                _state.update { it.copy(mediaBusy = false, error = e.message) }
+            }
+        }
+    }
+
+    private suspend fun transcribeBytes(name: String, mime: String, bytes: ByteArray) {
+        val zen = zenApi() ?: throw ApiException(
+            Strings.t(_state.value.settings.language, "login_required_assistant")
+        )
+        val lang = _state.value.settings.language
+        val text = zen.transcribe(name, mime, bytes, language = if (lang == "fa") "fa" else "en")
+        _state.update {
+            it.copy(
+                mediaBusy = false,
+                mediaResultTitle = Strings.t(lang, "media_transcribe"),
+                mediaResultText = text,
+            )
+        }
+    }
+
+    private suspend fun readUriBytes(uri: Uri): Triple<String, String, ByteArray> {
+        val resolver = getApplication<Application>().contentResolver
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        var name = "file"
+        runCatching {
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(
+                    android.provider.OpenableColumns.DISPLAY_NAME,
+                )
+                if (cursor.moveToFirst() && nameIdx >= 0) {
+                    name = cursor.getString(nameIdx) ?: name
+                }
+            }
+        }
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            resolver.openInputStream(uri)?.use { it.readBytes() }
+        } ?: throw ApiException("Cannot read $name")
+        if (bytes.size > MAX_ATTACHMENT_BYTES) {
+            throw ApiException("$name is too large (${bytes.size / 1024 / 1024} MB, max 25 MB)")
+        }
+        return Triple(name, mime, bytes)
+    }
+
+    fun clearMediaResult() = _state.update {
+        it.copy(
+            mediaImageBase64 = null, mediaImageUrl = null,
+            mediaResultText = null, mediaResultTitle = null,
+        )
+    }
+
+    /** Attach the generated image to the next assistant message. */
+    fun attachGeneratedImage() {
+        val base64 = _state.value.mediaImageBase64 ?: return
+        val pending = PendingAttachment(
+            id = UUID.randomUUID().toString(),
+            name = "generated.png",
+            kind = AttachmentKind.IMAGE,
+            mime = "image/png",
+            sizeBytes = base64.length * 3L / 4,
+            dataUri = "data:image/png;base64,$base64",
+        )
+        _state.update {
+            it.copy(
+                pendingAttachments = it.pendingAttachments + pending,
+                screen = Screen.ASSISTANT,
+            )
+        }
+    }
+
+    /** Send the media result text to the assistant as a new message. */
+    fun sendMediaResultToAssistant() {
+        val text = _state.value.mediaResultText?.takeIf { it.isNotBlank() } ?: return
+        _state.update { it.copy(screen = Screen.ASSISTANT) }
+        sendAssistant(text)
+    }
+
+    /** Markdown export of the current assistant chat (/export, /share). */
+    fun exportAssistantChat(): String {
+        val lang = _state.value.settings.language
+        return buildString {
+            appendLine("# ${Strings.t(lang, "assistant_export_title")}")
+            appendLine()
+            _state.value.zenMessages
+                .filter { !it.streaming }
+                .forEach { message ->
+                    appendLine(if (message.role == MsgRole.USER) "## User" else "## Assistant")
+                    appendLine()
+                    appendLine(message.content)
+                    appendLine()
+                }
+        }
+    }
+
+    /** Cheap offline-asset status (presence + size, no hashing). */
+    fun refreshOfflineStatus() {
+        _state.update {
+            it.copy(offlineStatuses = OfflineAssetStore.status(getApplication()))
+        }
+    }
+
+    /** Extract bundled models to filesDir and verify SHA-256 + headers. */
+    fun extractOfflineAssets() {
+        if (_state.value.offlineBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(offlineBusy = true, error = null) }
+            try {
+                val statuses = OfflineAssetStore.extractAndVerify(getApplication())
+                _state.update { it.copy(offlineBusy = false, offlineStatuses = statuses) }
+                val failed = statuses.firstOrNull { !it.extracted || !it.verified }
+                if (failed != null) {
+                    _state.update {
+                        it.copy(error = "${failed.asset.displayName}: ${failed.detail ?: "verify failed"}")
+                    }
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(offlineBusy = false, error = e.message) }
+            }
+        }
+    }
+
     // ---- attachments (multimodal) ----
 
     fun addAttachment(uri: Uri) {
@@ -1074,6 +1345,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Assistant chat ----
+
+    fun showNotice(text: String) = _state.update { it.copy(notice = text) }
+
+    /** /undo in Assistant: drop the last user+assistant exchange. */
+    fun undoAssistantChat() {
+        _state.update { state ->
+            val messages = state.zenMessages.filter { !it.streaming }
+            val lastUser = messages.indexOfLast { it.role == MsgRole.USER }
+            state.copy(
+                zenMessages = if (lastUser >= 0) messages.take(lastUser) else messages,
+            )
+        }
+    }
+
+    /** /fork in Assistant: keep the history, mark the branch point. */
+    fun forkAssistantChat() {
+        val lang = _state.value.settings.language
+        _state.update {
+            it.copy(
+                zenMessages = it.zenMessages + ChatMessage(
+                    id = "zen_fork_" + UUID.randomUUID().toString(),
+                    role = MsgRole.SYSTEM,
+                    content = "— ${Strings.t(lang, "fork")} —",
+                    created = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
 
     fun newAssistantChat() {
         zenSendJob?.cancel()

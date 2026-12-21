@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -71,16 +70,10 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
             .verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Spacer(Modifier.height(28.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("easy", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace)
-            Text("dev", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary)
-            Text("_", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace, color = AccentLime)
-        }
+        Spacer(Modifier.height(36.dp))
+        // Wordmark is always LTR (see Wordmark.kt) — in the Persian RTL
+        // layout the old three-Text Row rendered "_deveasy".
+        EasyDevWordmark(fontSize = 44.sp)
         Text(
             Strings.t(lang, "auth_hint"),
             style = MaterialTheme.typography.bodyMedium,
@@ -200,8 +193,11 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
         )
 
         TextButton(onClick = { showAdvanced = !showAdvanced }) {
-            Text("${if (showAdvanced) "▾" else "▸"} ${Strings.t(lang, "companion_url")}: $companionUrl",
-                fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text(
+                "${if (showAdvanced) "▾" else "▸"} ${Strings.t(lang, "companion_url")}: " +
+                    companionUrl.ltrIsolate(),
+                fontSize = 12.sp, fontFamily = JetBrainsMono,
+            )
         }
         if (showAdvanced) {
             OutlinedTextField(

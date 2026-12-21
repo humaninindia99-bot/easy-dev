@@ -38,7 +38,9 @@ export function loadAgents(cwd: string, config: Config): AgentDef[] {
       const name = file.replace(/\.md$/, "");
       byName.set(name, { name, description: meta.description ?? "", mode: (meta.mode as AgentDef["mode"]) ?? "all",
         model: meta.model, temperature: meta.temperature ? Number(meta.temperature) : undefined,
-        prompt: body, permission: BUILD_PERMISSIONS });
+        prompt: body, tools: parseToolToggles(meta.tools),
+        permission: { ...BUILD_PERMISSIONS, ...parsePermissionPairs(meta.permission) },
+        disable: meta.disable === "true" || undefined });
     }
   }
   for (const [name, over] of Object.entries(config.agent ?? {})) {
@@ -60,4 +62,25 @@ export function loadContextFiles(cwd: string, config: Config): string {
 }
 export function repoMap(cwd: string, files: string[]): string {
   return `Project: ${cwd}\nFiles (${files.length}):\n${files.slice(0, 200).join("\n")}`;
+}
+
+/** Frontmatter `tools: bash=false, edit=false` (also accepts `bash: false` pairs). */
+export function parseToolToggles(text?: string): Record<string, boolean> | undefined {
+  if (!text) return undefined;
+  const out: Record<string, boolean> = {};
+  for (const pair of text.split(",")) {
+    const m = pair.trim().match(/^([\w-]+)\s*[:=]\s*(true|false)$/);
+    if (m) out[m[1]] = m[2] === "true";
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+/** Frontmatter `permission: edit=ask, bash=deny, webfetch=allow`. */
+export function parsePermissionPairs(text?: string): RuleSet {
+  const out: RuleSet = {};
+  if (!text) return out;
+  for (const pair of text.split(",")) {
+    const m = pair.trim().match(/^([\w-]+)\s*[:=]\s*(allow|ask|deny)$/);
+    if (m) out[m[1]] = m[2] as RuleSet[string];
+  }
+  return out;
 }

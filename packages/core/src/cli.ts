@@ -4,7 +4,11 @@ import { join, resolve } from "node:path";
 import { loadAuth, removeCredential, setCredential } from "./auth.ts";
 import { configDir, loadConfig } from "./config.ts";
 import { Engine } from "./engine.ts";
-import { expandCommand, loadCommands } from "./extensions.ts";
+import { formatSlashCatalog, SLASH_COMMANDS_CATALOG } from "./catalog.ts";
+import { collectDoctorReport, effectivePermissions, formatDoctorReport, redactConfig } from "./doctor.ts";
+import { discoverSkills, expandCommand, loadCommands } from "./extensions.ts";
+import { Snapshots } from "./snapshot.ts";
+import { builtinTools } from "./tools.ts";
 import { loadProviders, refreshRegistry } from "./providers.ts";
 import { Store } from "./session.ts";
 
@@ -32,9 +36,15 @@ Usage:
   easydev auth login|list|logout [provider]
   easydev models [provider] [--refresh]
   easydev agent create|list
-  easydev mcp add|list|auth
-  easydev session list
-  easydev stats | export <id> | import <file> | upgrade
+  easydev mcp add|list|auth|enable|disable|remove
+  easydev session list|show|rename|fork|share|unshare|delete [id] [title]
+  easydev doctor [--json]        Diagnose install/config/providers/MCP/skills
+  easydev status [--json]        Project/git/model/agents/latest session
+  easydev diff                   Working-tree diff (incl. untracked files)
+  easydev commands|tools|skills list [--json]
+  easydev config [--json]        Effective config, secrets redacted
+  easydev permissions [--agent build] [--json]
+  easydev stats|cost | export <id> [--markdown] | import <file> | upgrade
   easydev github install|run
   easydev acp                    Agent Client Protocol (stdio JSON-RPC)
   easydev --version | --help`;
@@ -104,6 +114,7 @@ async function main(): Promise<void> {
   if (cmd === "mcp") {
     const config = loadConfig(cwd);
     if (args[1] === "list") {
+      if (has("json")) { console.log(JSON.stringify(redactConfig(config.mcp ?? {}), null, 2)); return; }
       for (const [name, c] of Object.entries(config.mcp ?? {})) console.log(`${name}\t${c.type}\t${c.command?.join(" ") ?? c.url}\t${c.enabled === false ? "disabled" : "enabled"}`);
       if (!Object.keys(config.mcp ?? {}).length) console.log("No MCP servers configured. Add with `easydev mcp add <name> <command...>`");
       return;
@@ -125,14 +136,109 @@ async function main(): Promise<void> {
       if (token) { setCredential(`mcp:${name}`, { type: "oauth", access: token }); console.log("Saved."); }
       return;
     }
-    throw new Error("Usage: easydev mcp add|list|auth");
+    if (["enable", "disable", "remove"].includes(args[1])) {
+      const name = args[2]; if (!name) throw new Error(`Usage: easydev mcp ${args[1]} <name>`);
+      const path = join(cwd, "easydev.json");
+      const existing = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+      if (!existing.mcp?.[name]) throw new Error(`MCP server ${name} is not in ${path} (only project easydev.json is edited)`);
+      if (args[1] === "remove") delete existing.mcp[name];
+      else existing.mcp[name].enabled = args[1] === "enable";
+      writeFileSync(path, JSON.stringify(existing, null, 2));
+      console.log(`${args[1] === "remove" ? "Removed" : args[1] === "enable" ? "Enabled" : "Disabled"} MCP server ${name}`);
+      return;
+    }
+    throw new Error("Usage: easydev mcp add|list|auth|enable|disable|remove");
   }
   if (cmd === "session") {
     const store = new Store();
-    for (const s of store.listSessions()) console.log(`${s.id}\t${s.title}\t${s.directory}\t$${s.cost.toFixed(4)}`);
+    const sub = args[1] ?? "list";
+    if (sub === "list") {
+      const sessions = store.listSessions(has("here") ? cwd : undefined);
+      if (has("json")) { console.log(JSON.stringify(sessions, null, 2)); return; }
+      for (const s of sessions) console.log(`${s.id}\t${s.title}\t${s.directory}\t$${s.cost.toFixed(4)}`);
+      return;
+    }
+    const id = args[2] ?? store.listSessions(cwd)[0]?.id;
+    if (!id || !store.getSession(id)) throw new Error(`Session not found: ${id ?? "(none in this directory)"}`);
+    if (sub === "show") {
+      const session = store.getSession(id)!;
+      if (has("json")) console.log(JSON.stringify({ session, messages: store.messages(id).length, todos: store.getTodos(id) }, null, 2));
+      else console.log(`${session.id}\t${session.title}\nagent ${session.agent} · model ${session.model ?? "(default)"} · $${session.cost.toFixed(4)} · ${session.inputTokens + session.outputTokens} tok · ${store.messages(id).length} messages\n${store.getTodos(id).map((t) => `[${t.status}] ${t.content}`).join("\n") || "(no todos)"}`);
+      return;
+    }
+    if (sub === "rename") {
+      const title = args.slice(3).join(" ").trim();
+      if (!title) throw new Error("Usage: easydev session rename <id> <title>");
+      store.updateSession(id, { title }); console.log(`Renamed ${id} to ${title}`); return;
+    }
+    if (sub === "fork") { console.log(`Forked session ${store.fork(id)!.id}`); return; }
+    if (sub === "share") { console.log(`Share: /share/${store.share(id)}`); return; }
+    if (sub === "unshare") { store.unshare(id); console.log(`Unshared ${id}`); return; }
+    if (sub === "delete") { store.deleteSession(id); console.log(`Deleted session ${id}`); return; }
+    throw new Error("Usage: easydev session list|show|rename|fork|share|unshare|delete [id] [title]");
+  }
+  if (cmd === "doctor") {
+    const report = await collectDoctorReport(cwd);
+    console.log(has("json") ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
+    if (!report.ok) process.exitCode = 1;
     return;
   }
-  if (cmd === "stats") { console.log(JSON.stringify(new Store().stats(), null, 2)); return; }
+  if (cmd === "status") {
+    const report = await collectDoctorReport(cwd);
+    const store = new Store();
+    const latest = store.listSessions(cwd)[0];
+    const status = { directory: cwd, checks: Object.fromEntries(report.checks.map((c) => [c.name, c.detail])),
+      latestSession: latest ? { id: latest.id, title: latest.title, agent: latest.agent, model: latest.model, cost: latest.cost, tokens: latest.inputTokens + latest.outputTokens } : null,
+      stats: store.stats() };
+    if (has("json")) { console.log(JSON.stringify(status, null, 2)); return; }
+    for (const c of report.checks) console.log(`${c.name}: ${c.detail}`);
+    console.log(latest ? `latest: ${latest.id} ${latest.title} · $${latest.cost.toFixed(4)} · ${latest.inputTokens + latest.outputTokens} tok` : "latest: (no sessions in this directory)");
+    return;
+  }
+  if (cmd === "diff") {
+    const diff = await new Snapshots(cwd).diff();
+    console.log(diff || "(no changes)");
+    return;
+  }
+  if (cmd === "commands") {
+    const custom = loadCommands(cwd, loadConfig(cwd));
+    if (has("json")) { console.log(JSON.stringify({ slash: SLASH_COMMANDS_CATALOG, promptCommands: custom.map(({ name, description, agent, model }) => ({ name, description, agent, model })) }, null, 2)); return; }
+    console.log(formatSlashCatalog());
+    console.log("## prompt commands (TUI + run, user-overridable)");
+    for (const c of custom) console.log(`/${c.name}\t${c.description}`);
+    return;
+  }
+  if (cmd === "tools") {
+    const tools = builtinTools().map(({ name, description }) => ({ name, description }));
+    if (has("json")) { console.log(JSON.stringify(tools, null, 2)); return; }
+    for (const t of tools) console.log(`${t.name}\t${t.description}`);
+    console.log("(plus MCP and plugin/custom tools when configured)");
+    return;
+  }
+  if (cmd === "skills") {
+    const skills = discoverSkills(cwd);
+    if (has("json")) { console.log(JSON.stringify(skills.map(({ name, description, path }) => ({ name, description, path })), null, 2)); return; }
+    if (!skills.length) console.log("No skills discovered. Add .easydev/skill/<name>/SKILL.md (or .claude/skills, .agents/skills).");
+    for (const s of skills) console.log(`${s.name}\t${s.description}\t${s.path}`);
+    return;
+  }
+  if (cmd === "config") {
+    console.log(JSON.stringify(redactConfig(loadConfig(cwd)), null, 2));
+    return;
+  }
+  if (cmd === "permissions" || cmd === "approvals") {
+    const { agent, rules } = effectivePermissions(cwd, flag("agent") ?? "build");
+    if (has("json")) { console.log(JSON.stringify({ agent, rules }, null, 2)); return; }
+    console.log(`Effective permissions for agent ${agent} (agent rules overridden by config.permission):`);
+    for (const [tool, rule] of Object.entries(rules)) console.log(`${tool}\t${typeof rule === "string" ? rule : JSON.stringify(rule)}`);
+    return;
+  }
+  if (cmd === "stats" || cmd === "cost" || cmd === "usage") {
+    const stats = new Store().stats();
+    if (cmd === "stats" || has("json")) console.log(JSON.stringify(stats, null, 2));
+    else console.log(`${stats.sessions} sessions · ${stats.messages} messages · ${stats.inputTokens + stats.outputTokens} tokens (${stats.inputTokens} in / ${stats.outputTokens} out) · $${stats.cost.toFixed(4)}`);
+    return;
+  }
   if (cmd === "export") {
     const store = new Store();
     const id = args[1] ?? store.listSessions(cwd)[0]?.id;

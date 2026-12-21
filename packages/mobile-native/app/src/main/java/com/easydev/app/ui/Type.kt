@@ -4,20 +4,32 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.easydev.app.R
 
 /**
  * Vazirmatn (bundled in res/font, OFL — see assets/Vazirmatn-OFL.txt) is the
- * UI face for both Persian and Latin. Monospace stays for code, model ids and
- * instrument readouts; stats use tabular figures so numbers don't jitter.
+ * UI face for both Persian and Latin. JetBrains Mono (below) carries code,
+ * model ids and instrument readouts; stats use tabular figures so numbers
+ * don't jitter.
  */
 val Vazirmatn = FontFamily(
     Font(R.font.vazirmatn_regular, FontWeight.Normal),
     Font(R.font.vazirmatn_medium, FontWeight.Medium),
     Font(R.font.vazirmatn_bold, FontWeight.Bold),
     Font(R.font.vazirmatn_bold, FontWeight.ExtraBold),
+)
+
+/** JetBrains Mono (bundled in res/font, OFL — assets/licenses/JetBrainsMono-OFL.txt):
+ *  code, terminal, model ids, the wordmark and instrument readouts. */
+val JetBrainsMono = FontFamily(
+    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+    Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+    Font(R.font.jetbrains_mono_bold, FontWeight.ExtraBold),
+    Font(R.font.jetbrains_mono_italic, FontWeight.Normal, FontStyle.Italic),
 )
 
 /** Dense-but-breathable scale; [fontScale] is the user's setting. */
@@ -49,9 +61,9 @@ fun easyDevTypography(fontScale: Float): Typography {
     )
 }
 
-/** Instrument readout: monospace + tabular figures (cost, tokens, latency). */
+/** Instrument readout: JetBrains Mono + tabular figures (cost, tokens, latency). */
 fun statStyle(sizeSp: Float = 11.5f, weight: FontWeight = FontWeight.Normal) = TextStyle(
-    fontFamily = FontFamily.Monospace,
+    fontFamily = JetBrainsMono,
     fontWeight = weight,
     fontSize = sizeSp.sp,
     lineHeight = (sizeSp * 1.45f).sp,

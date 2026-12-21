@@ -4,10 +4,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * Easy Dev design tokens — "developer's instrument panel".
- * Values mirror design-tokens.json / DESIGN.md at the repo root exactly;
- * change them there first, then here. One accent (acid lime) on warm
- * near-black / warm paper; status colors are muted and theme-aware.
+ * Easy Dev design tokens — clean warm premium (Claude-like calm) with one
+ * acid-lime accent on warm near-black / warm paper; status colors are
+ * muted and theme-aware. Borders are quiet; surfaces separate by tone
+ * first, outline second.
  */
 
 // ---- signature accent -------------------------------------------------------
@@ -16,19 +16,19 @@ val OnAccentLime = Color(0xFF1B2104)
 val AccentLimeDeep = Color(0xFF4E6B00) // accent-text on paper
 
 // ---- dark -------------------------------------------------------------------
-val BgDark = Color(0xFF141210)
-val PanelDark = Color(0xFF1C1915) // surface
-val Panel2Dark = Color(0xFF24201A) // surface-2
+val BgDark = Color(0xFF171512)
+val PanelDark = Color(0xFF201D19) // surface
+val Panel2Dark = Color(0xFF2A2620) // surface-2
 val InsetDark = Color(0xFF0F0D0B)
-val BorderDark = Color(0xFF4C4536) // border-strong
-val BorderVariantDark = Color(0xFF332E25) // border
+val BorderDark = Color(0xFF4A4438) // border-strong
+val BorderVariantDark = Color(0xFF322E27) // border
 val TextDark = Color(0xFFEDE8DC)
 val MutedDark = Color(0xFFACA28F)
 val FaintDark = Color(0xFF8A8069)
 
 // ---- light (paper) ----------------------------------------------------------
-val BgLight = Color(0xFFF4EFE3)
-val PanelLight = Color(0xFFFCF9F1)
+val BgLight = Color(0xFFF5F1E8)
+val PanelLight = Color(0xFFFCFAF4)
 val Panel2Light = Color(0xFFEFE9DA)
 val InsetLight = Color(0xFFECE5D4)
 val BorderLight = Color(0xFFB7AB8E)

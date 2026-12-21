@@ -434,6 +434,50 @@ object Zen {
         )
     }
 
+    /** Result of POST /media/generate-image: a URL and/or inline base64. */
+    data class GeneratedImage(
+        val url: String? = null,
+        val base64: String? = null,
+        val revisedPrompt: String? = null,
+        val model: String? = null,
+    )
+
+    /**
+     * Tolerant generated-image parser. Accepts the OpenAI images shape
+     * {data:[{url|b64_json,revised_prompt}]} and flat companion shapes
+     * {url|imageUrl|image|b64_json|base64, model}.
+     */
+    fun parseGeneratedImage(json: JSONObject): GeneratedImage {
+        val first = json.optJSONArray("data")?.optJSONObject(0)
+        val root = first ?: json.optJSONObject("image") ?: json
+        var url = root.str("url", "imageUrl", "image_url", "downloadUrl")
+            ?: json.str("url", "imageUrl", "image_url")
+        var base64 = root.str("b64_json", "base64", "b64", "imageBase64")
+            ?: json.str("b64_json", "base64")
+        // Some backends return the image itself as a data: URI in "image".
+        val imageField = root.str("image") ?: json.str("image")
+        if (imageField != null) {
+            when {
+                imageField.startsWith("data:") ->
+                    base64 = base64 ?: imageField.substringAfter("base64,", "")
+                        .takeIf { it.isNotBlank() }
+                imageField.startsWith("http") -> url = url ?: imageField
+            }
+        }
+        return GeneratedImage(
+            url = url?.takeIf { it.isNotBlank() },
+            base64 = base64?.takeIf { it.isNotBlank() },
+            revisedPrompt = root.str("revised_prompt", "revisedPrompt"),
+            model = json.str("model") ?: root.str("model"),
+        )
+    }
+
+    /** POST /v1/audio/transcriptions -> {text} (OpenAI shape) or aliases. */
+    fun parseTranscription(json: JSONObject): String {
+        val root = json.optJSONObject("result") ?: json.optJSONObject("data") ?: json
+        return root.str("text", "transcript", "transcription", "content").orEmpty()
+    }
+
     fun parseMediaUpload(json: JSONObject, fallbackName: String?, fallbackMime: String?): MediaUploadResult {
         val root = json.optJSONObject("file") ?: json.optJSONObject("media") ?: json
         val name = root.str("name", "fileName", "filename", "originalName") ?: fallbackName

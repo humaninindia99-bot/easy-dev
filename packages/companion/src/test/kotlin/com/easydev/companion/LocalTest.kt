@@ -54,12 +54,16 @@ class LocalTest {
         assertTrue(q.acquire(100)); q.release()
     }
 
-    private fun config(env: Map<String, String>, engine: MockEngine): AppConfig {
+    private fun config(
+        env: Map<String, String>, engine: MockEngine, quotaTokens: Long = 200_000,
+        adminPasswordHash: String? = null,
+    ): AppConfig {
         val dir = Files.createTempDirectory("companion-local-test").toFile()
         return AppConfig(
             port = 0, jwtSecret = "test-jwt-secret", encryptionKey = "test-encryption-key",
             dbPath = File(dir, "test.db").absolutePath, env = env,
-            zenQuotaRequestsPerMinute = 100, testHttpEngine = engine,
+            zenQuotaRequestsPerMinute = 100, zenQuotaTokensPerDay = quotaTokens, testHttpEngine = engine,
+            adminUsername = "admin", adminPasswordHash = adminPasswordHash,
         )
     }
 
@@ -149,5 +153,76 @@ class LocalTest {
         assertEquals(HttpStatusCode.OK, chat.status)
         assertEquals("0", chat.headers["X-EasyDev-Hops"]) // cloud never tried
         assertEquals("ollama", chat.headers["X-EasyDev-Provider"])
+    }
+
+    @Test fun adminLoginPremiumBypassesQuota() = testApplication {
+        // Quota limits stay (200k/day default); premium accounts are exempt.
+        assertEquals(200_000L, AppConfig(port = 0, jwtSecret = "s", encryptionKey = "k", dbPath = "x.db").zenQuotaTokensPerDay)
+        application {
+            module(config(mapOf(
+                "PACKET_API_KEY" to "pk", "PACKET_BASE_URL" to "http://packet.stub/v1",
+                "OLLAMA_BASE_URL" to "http://ollama.stub",
+            ), engine(), quotaTokens = 0, adminPasswordHash = hashPassword("test-admin-pass")))
+        }
+        val register = client.post("/auth/register") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"email":"premium@test.co","password":"password123"}""")
+        }
+        val regBody = register.bodyAsText()
+        val access = Regex(""""accessToken"\s*:\s*"([^"]+)"""").find(regBody)!!.groupValues[1]
+        val userId = Regex(""""id"\s*:\s*(\d+)""").find(regBody)!!.groupValues[1]
+
+        suspend fun chat(model: String) = client.post("/v1/chat/completions") {
+            header(HttpHeaders.Authorization, "Bearer $access")
+            contentType(ContentType.Application.Json)
+            setBody("""{"model":"$model","messages":[{"role":"user","content":"hi"}]}""")
+        }
+        // Zero quota: even local chat is blocked for a regular account.
+        val blocked = chat("easydev-local")
+        assertEquals(HttpStatusCode.TooManyRequests, blocked.status)
+        assertTrue(blocked.bodyAsText().contains("quota_tokens"))
+
+        // Admin endpoints reject anonymous + wrong password.
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/admin/users").status)
+        val wrong = client.post("/admin/login") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"username":"admin","password":"wrong-pass"}""")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, wrong.status)
+
+        // Admin login (username + password) -> token -> make the user premium.
+        val login = client.post("/admin/login") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"username":"admin","password":"test-admin-pass"}""")
+        }
+        assertEquals(HttpStatusCode.OK, login.status)
+        val adminToken = Regex(""""adminToken"\s*:\s*"([^"]+)"""")
+            .find(login.bodyAsText())!!.groupValues[1]
+        val users = client.get("/admin/users") { header(HttpHeaders.Authorization, "Bearer $adminToken") }
+        assertEquals(HttpStatusCode.OK, users.status)
+        assertTrue(users.bodyAsText().contains("premium@test.co"))
+        assertTrue(users.bodyAsText().contains(""""premium":false"""))
+        val toggle = client.post("/admin/users/$userId/premium") {
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"premium":true}""")
+        }
+        assertEquals(HttpStatusCode.OK, toggle.status)
+        assertTrue(toggle.bodyAsText().contains(""""premium":true"""))
+
+        // Premium: chat works despite zero quota, local and cloud-alias alike.
+        for (model in listOf("easydev-local", "auto")) {
+            val ok = chat(model)
+            assertEquals(HttpStatusCode.OK, ok.status, model)
+            assertTrue(ok.bodyAsText().contains("local hello"), model)
+        }
+        // Ban/unban still work through the admin token.
+        val ban = client.post("/admin/users/$userId/ban") {
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"banned":true}""")
+        }
+        assertEquals(HttpStatusCode.OK, ban.status)
+        assertEquals(HttpStatusCode.Forbidden, chat("easydev-local").status)
     }
 }

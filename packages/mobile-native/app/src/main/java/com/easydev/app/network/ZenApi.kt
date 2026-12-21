@@ -29,6 +29,8 @@ import kotlin.coroutines.coroutineContext
  *   GET|POST /me/api-keys, DELETE /me/api-keys/{id}
  *   GET    /me/usage
  *   POST   /media/upload               multipart file -> extracted context
+ *   POST   /media/generate-image       {prompt} -> {url|b64_json|data:[…]}
+ *   POST   /v1/audio/transcriptions    multipart file -> {text}
  *   POST   /terminal/run               {command} -> {stdout,stderr,exitCode,cwd}
  * Google sign-in lives in CompanionApi.loginWithGoogle (POST /auth/google).
  *
@@ -277,6 +279,76 @@ class ZenApi(
 
     suspend fun uploadMediaFile(file: File, mime: String): MediaUploadResult =
         uploadMedia(file.name, mime, withContext(Dispatchers.IO) { file.readBytes() })
+
+    /**
+     * POST /media/generate-image {prompt, model?} — image generation on the
+     * Zen server. A returned URL is downloaded to bytes here so the UI can
+     * render/attach it without a second auth dance; base64 passes through.
+     */
+    suspend fun generateImage(prompt: String, model: String? = null): Zen.GeneratedImage {
+        val body = JSONObject().put("prompt", prompt)
+        if (!model.isNullOrBlank()) body.put("model", model)
+        val parsed = Zen.parseGeneratedImage(call("POST", "/media/generate-image", body))
+        if (parsed.base64 == null && parsed.url != null) {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val request = Request.Builder().url(parsed.url)
+                        .header("Authorization", "Bearer ${currentToken()}")
+                        .header("User-Agent", "EasyDev-Android/1.0")
+                        .build()
+                    Api.client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) null
+                        else response.body?.bytes()?.takeIf { it.size <= 12 * 1024 * 1024 }
+                    }
+                }.getOrNull()
+            }
+            if (bytes != null) {
+                return parsed.copy(
+                    base64 = android.util.Base64.encodeToString(
+                        bytes, android.util.Base64.NO_WRAP,
+                    ),
+                )
+            }
+        }
+        if (parsed.url == null && parsed.base64 == null) {
+            throw ApiException("Image generation returned no image")
+        }
+        return parsed
+    }
+
+    /**
+     * POST /v1/audio/transcriptions — multipart "file" (+ model hint),
+     * OpenAI-compatible. Returns the transcript text.
+     */
+    suspend fun transcribe(
+        fileName: String,
+        mime: String,
+        bytes: ByteArray,
+        language: String? = null,
+    ): String {
+        suspend fun attempt(token: String): String = withContext(Dispatchers.IO) {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+                .addFormDataPart("model", "whisper-1")
+                .apply {
+                    if (!language.isNullOrBlank()) addFormDataPart("language", language)
+                }
+                .build()
+            val request = builder("/v1/audio/transcriptions", token).post(body).build()
+            Zen.parseTranscription(executeJson(request))
+        }
+        val token = currentToken()
+        val text = try {
+            attempt(token)
+        } catch (e: ApiException) {
+            if (e.status != 401) throw e
+            val fresh = refreshAfter401(token) ?: throw e
+            attempt(fresh)
+        }
+        if (text.isBlank()) throw ApiException("Transcription returned empty text")
+        return text
+    }
 
     /** Answer + route metadata for the route strip under the answer. */
     data class ChatResult(

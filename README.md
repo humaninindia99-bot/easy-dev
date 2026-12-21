@@ -36,13 +36,18 @@ easydev web                      # server + web UI
 globally — see docs/config.md. Project rules in `AGENTS.md` (`/init`).
 
 ## Features
-build/plan agents + general/explore subagents + custom agents; tools
+build/plan agents + general/explore subagents + custom agents; 17 tools
 (bash/read/write/edit/patch/glob/grep/web/todo/task/lsp/skill/question);
-allow/ask/deny permissions with patterns; MCP (stdio + remote); skills;
-plugins + custom tools; LSP diagnostics + auto-formatters; sessions with
-fork/revert/undo-redo snapshots/compaction/share/export; custom commands;
+allow/ask/deny permissions with patterns; MCP (stdio + remote); skills
+(.easydev/.claude/.agents dirs); plugins + custom tools; LSP diagnostics +
+auto-formatters; sessions with fork/rename/undo-redo snapshots/compaction/
+share/export/import and persisted todos; custom + built-in prompt commands
+(/review, /security-review, /commit); `doctor`/`status`/`diff`/`cost`/
+`commands`/`config`/`permissions` CLI diagnostics;
 VS Code extension; GitHub Action (`/easydev` mentions); ACP for editors;
 Android app (`packages/mobile`, Capacitor) connecting to `easydev serve`
 — APK artifact `easy-dev-debug-apk` from the Android workflow.
 
-Docs in `docs/`. Honest unfinished list in `TODO.md`.
+Docs in `docs/` — slash-command catalog in `docs/commands.md`, feature
+matrix vs OpenCode/Claude Code/Codex in `docs/FEATURE-MATRIX.md`.
+Honest unfinished list in `TODO.md`.

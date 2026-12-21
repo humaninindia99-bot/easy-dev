@@ -20,11 +20,15 @@ easydev port (4096) to the internet**:
   (connect failures and upstream 502/503/504). Connect/socket/request
   timeouts are enforced separately so dead upstreams fail fast while long
   model calls and streams are not cut off.
-- Website (FA/EN, RTL, dark green) served by Ktor at `/`: landing,
-  register/login (+ Google button when configured), dashboard for
-  servers/tokens, Connect AI, Zen API keys, usage/quotas, web chat with
-  file upload, admin page, privacy/docs, APK download (`/download/apk`).
-  JSON API docs at `/api/docs`.
+- Website (FA/EN, RTL, Claude-like warm ivory/charcoal + terracotta,
+  `easy_dev` wordmark bidi-isolated LTR) served by Ktor at `/`: landing,
+  register/login (+ Google/GitHub OAuth buttons), dashboard for
+  servers/tokens, Connect AI (API key + OpenRouter/Google/GitHub OAuth +
+  subscription note), Media studio (generate/analyze/library), Features
+  catalog, Zen API keys, usage/quotas, web chat with file upload and
+  session save/fork/share/export/undo, organized settings, admin page,
+  privacy/docs, APK download (`/download/apk`). JSON API docs at
+  `/api/docs`.
 - **Easy Dev Zen gateway**: OpenAI-compatible `POST /v1/chat/completions`
   (SSE streaming, tool-calling passthrough), `GET /v1/models` (aliases with
   badges/capabilities) and `POST /v1/audio/transcriptions`, authenticated by
@@ -49,14 +53,44 @@ easydev port (4096) to the internet**:
   (`GET /me/usage`). Errors are always sent as JSON with their true status
   (never negotiated against `Accept`, so an expired JWT on a streaming
   `Accept: text/event-stream` request is a 401, not a 406).
-- **Connect AI**: per-user provider keys, AES-GCM encrypted, masked in the
-  API, validated with a cheap `GET /models` test call
-  (`connected`/`error` status). OpenRouter OAuth PKCE and Ollama detection
-  included. A connected key is used by Zen before the free pool.
-- **Google sign-in**: `POST /auth/google` verifies the ID token against
-  Google JWKS (RS256, issuer, audience=`GOOGLE_CLIENT_ID`, expiry, verified
-  email) and creates/links the account. Unset client id -> honest `501`.
-  Plus `POST /auth/logout-everywhere` and `DELETE /me` (account deletion).
+- **Connect AI (premium)**: per-user provider keys, AES-GCM encrypted,
+  masked in the API, validated with a cheap `GET /models` test call
+  (`connected`/`error` status), dry-run validation (`POST
+  /me/providers/validate`, nothing stored), status summary, per-connection
+  preferred model, revoke (`POST /me/providers/{id}/revoke`). Catalog:
+  Groq, Gemini, OpenRouter, Cloudflare, Mistral, Cerebras, GitHub Models,
+  OpenAI, Anthropic, DeepSeek, xAI, Packet/Coarena, Ollama and Custom
+  OpenAI-compatible (base URL + key + model id). A connected key is used by
+  Zen before the free pool — including OpenAI/Anthropic/Custom.
+  **ChatGPT Plus / Claude Pro subscriptions cannot be connected directly**:
+  OpenAI/Anthropic offer no official API/OAuth for third-party apps on those
+  plans. The catalog says so honestly (`chatgpt-plus`/`claude-pro` entries,
+  `connectable:false`); the official routes are an OpenAI/Anthropic API key
+  or OpenRouter OAuth. OAuth connect: OpenRouter PKCE (no secret needed),
+  Google (links the Google identity; does **not** grant a Gemini API key)
+  and GitHub (links the account + stores the token as a GitHub Models
+  connection). Unconfigured OAuth (env client id/secret missing) -> honest
+  `501` naming the env vars; API-key connect keeps working.
+- **Google/GitHub sign-in**: `POST /auth/google` verifies the ID token
+  against Google JWKS (RS256, issuer, audience=`GOOGLE_CLIENT_ID`, expiry,
+  verified email). Authorization-code + PKCE OAuth sign-in for Google and
+  GitHub: `POST /auth/oauth/{provider}/start` -> `{authUrl}`, callback parks
+  a one-time exchange code (hashed, 5 min), `POST /auth/oauth/exchange
+  {code}` -> tokens. Unset env -> honest `501`. Plus
+  `POST /auth/logout-everywhere` and `DELETE /me` (account deletion).
+- **Features catalog**: `GET /features` (+ `/features/{section}`) is the
+  discovery document clients render: agents, modes, tools with honest
+  availability (ffmpeg/whisper/terminal/zen state), MCP server catalog
+  (filesystem, GitHub, fetch, memory, Playwright, Context7, SQLite) with
+  commands, skills, slash commands, connect/media/session/settings maps.
+- **Chat sessions**: companion-side `POST|GET /chat/sessions` with append
+  messages, rename, delete, **fork** (up to a message/index), **export**
+  (JSON/Markdown download), **share** (token shown once, hashed at rest,
+  public read-only `GET /chat/shared/{token}`, revocable) and **undo**
+  (last exchange by default).
+- **Organized settings**: `GET|PUT /me/settings`, `PUT
+  /me/settings/{section}` — allow-listed JSON sections
+  (general/chat/connect/media/privacy) merged over defaults, type-checked.
 - **Terminal**: `POST /terminal/run {command, session?, timeoutMs?}` (JWT
   only, banned accounts refused, one command at a time per user) runs a real
   shell in a per-user sandbox (`/tmp/easydev-terminal/<uid>`, optional named
@@ -66,15 +100,24 @@ easydev port (4096) to the internet**:
   describes the sandbox. `TERMINAL_ENABLED=false` disables it. It is not a
   VM jail — run the companion unprivileged (the Docker image does).
 - **Media pipeline**: `POST /media/upload` (auth, size limit, magic-byte
-  MIME sniffing, retention cleanup). Images go to the Zen vision model
-  (local moondream fallback), audio to Groq/Mistral transcription with a
-  local whisper fallback (host service `WHISPER_URL`, default
-  `http://127.0.0.1:18098/transcribe`, raw audio bytes in, `{text,language}`
-  out; or `WHISPER_CMD` / a python3 faster-whisper install), video gets
-  ffmpeg frames + transcript, PDFs get
-  text extraction (`pdftotext`, built-in fallback, OCR when
-  tesseract+pdftoppm exist). Missing pieces are reported as warnings, never
-  faked. Returns extracted-context JSON ready to paste into a chat.
+  MIME sniffing, retention cleanup) plus typed aliases
+  `POST /media/analyze-image|analyze-video|analyze-voice` (kind enforced
+  against the sniffed type, custom `prompt`/`language` fields). Images go
+  to the Zen vision model (local moondream fallback), audio to Groq/Mistral
+  transcription with a local whisper fallback (host service `WHISPER_URL`,
+  default `http://127.0.0.1:18098/transcribe`, raw audio bytes in,
+  `{text,language}` out; or `WHISPER_CMD` / a python3 faster-whisper
+  install), video gets ffprobe duration + ffmpeg frames (up to 3 described,
+  timestamped) + transcript, PDFs get text extraction (`pdftotext`,
+  built-in fallback, OCR when tesseract+pdftoppm exist). Missing pieces are
+  reported as warnings, never faked. **Image generation**:
+  `POST /media/generate-image {prompt,width?,height?,model?(flux|turbo),
+  seed?,enhance?,format?(json|bytes),includeDataUri?}` fetches Pollinations
+  server-side (prompt/size/model validated, upstream bytes sniffed and
+  size-capped, optional `POLLINATIONS_TOKEN` sent as a header only), stores
+  the image and returns `{id,url:/media/{id}/content,...}` or raw bytes.
+  Media library: `GET /media`, `GET|DELETE /media/{id}`,
+  `GET /media/{id}/content` (own files only, auth required).
 - **Admin**: emails in `ADMIN_EMAILS` get provider health, usage, quotas
   and user ban/unban (`/admin/*`).
 - Hardening: bounded HikariCP connection pool over SQLite/WAL, per-IP **and**
@@ -120,7 +163,8 @@ Requires JDK 17+ for `./run.sh` (Gradle wrapper downloads Gradle 8.2.1).
 | `UPSTREAM_RETRY_ATTEMPTS` | `3` | attempts for idempotent GET/HEAD proxy + health calls |
 | `ZEN_ENABLED` | `true` | kill switch for the Zen gateway (`false` -> `/v1/*` 503) |
 | `ZEN_QUOTA_REQUESTS_PER_MINUTE` | `20` | per-user Zen quota |
-| `ZEN_QUOTA_TOKENS_PER_DAY` | `200000` | per-user Zen quota (UTC day) |
+| `ZEN_QUOTA_TOKENS_PER_DAY` | `200000` | per-user Zen quota (UTC day); premium accounts (admin panel) are exempt |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | `admin` / — | website admin-panel login; password stored only as a bcrypt hash |
 | `GROQ_API_KEYS` / `GEMINI_API_KEYS` / `OPENROUTER_API_KEYS` / `MISTRAL_API_KEYS` / `CEREBRAS_API_KEYS` | unset | comma-separated provider keys for the Zen pool (singular `*_API_KEY` also works) |
 | `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | unset | Cloudflare Workers AI pool entry |
 | `GITHUB_MODELS_TOKEN` | unset | GitHub Models pool entry |
@@ -128,6 +172,10 @@ Requires JDK 17+ for `./run.sh` (Gradle wrapper downloads Gradle 8.2.1).
 | `PACKET_API_KEY` / `COARENA_API_KEY` | unset | DeepSeek code/fast fallback entries; override endpoint/model with `PACKET_BASE_URL`, `PACKET_MODEL_CODE`, … |
 | `<PROVIDER>_BASE_URL`, `<PROVIDER>_MODEL_FAST/CODE/VISION/REASONING` | unset | per-provider endpoint/model overrides |
 | `GOOGLE_CLIENT_ID` | unset | enables Google sign-in + website button |
+| `GOOGLE_CLIENT_SECRET` | unset | enables Google OAuth auth-code flow (sign-in + connect); unset -> that flow is `501` |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | unset | enables GitHub OAuth sign-in + connect (`GITHUB_OAUTH_CLIENT_ID/SECRET` also accepted); unset -> `501` |
+| `POLLINATIONS_BASE_URL` / `POLLINATIONS_TOKEN` / `POLLINATIONS_MODELS` | `https://image.pollinations.ai` / unset / `flux,turbo` | image generation upstream, optional header token, allowed models |
+| `GENERATED_IMAGE_MAX_BYTES` | 12MB | cap on generated-image upstream bytes |
 | `ADMIN_EMAILS` | unset | comma-separated admin emails |
 | `PUBLIC_BASE_URL` | unset | public origin for OAuth callbacks |
 | `TEST_MODE` | unset | `true` shows the test-mode banner on the website |
@@ -180,6 +228,20 @@ POST /me/providers/{id}/test     re-validate a connected provider
 POST /me/providers/ollama/detect probe local Ollama -> { found, baseUrl, models }
 POST /me/providers/openrouter/oauth/start  -> { authUrl } (PKCE; callback stores the key)
 POST /media/upload               multipart/raw file -> extracted context JSON
+POST /media/generate-image       { prompt, width?, height?, model?, seed?, format? } -> stored image { id, url } or bytes
+POST /media/analyze-image|analyze-video|analyze-voice  typed analysis (kind enforced)
+GET  /media, GET|DELETE /media/{id}, GET /media/{id}/content   own media library
+GET  /connect/catalog            public connect catalog + subscription note
+GET  /me/providers/status, GET /me/providers/oauth/status, GET /me/providers/{id}
+POST /me/providers/validate      dry-run key validation (nothing stored)
+POST /me/providers/{id}/validate|revoke   re-validate / revoke a connection
+POST /me/providers/{openrouter|google|github}/oauth/start  -> { authUrl } (501 if env unset)
+GET  /auth/oauth/providers, POST /auth/oauth/{google|github}/start, POST /auth/oauth/exchange { code }
+GET  /features, GET /features/{section}   agents/tools/MCP/skills/slash-commands catalog
+POST|GET /chat/sessions, GET|PUT|DELETE /chat/sessions/{id}
+POST /chat/sessions/{id}/messages|fork|share|undo, DELETE /chat/sessions/{id}/share
+GET  /chat/sessions/{id}/export?format=markdown|json, GET /chat/shared/{token}
+GET|PUT /me/settings, PUT /me/settings/{section}   organized settings
 GET  /admin/overview             provider health, usage, quotas (admin)
 GET  /admin/users                user list (admin)
 POST /admin/users/{id}/ban       { banned } (admin)

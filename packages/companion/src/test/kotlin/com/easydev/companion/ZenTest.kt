@@ -124,7 +124,7 @@ class ZenTest {
         assertEquals(listOf("groq", "packet"), code.map { it.providerId })
         assertEquals("deepseek-ai-deepseek-v4-1-flash-1214", code.last().model)
         // User's own key goes first.
-        val own = pool.candidatesFor("fast", mapOf("packet" to ("my-key" to null)))
+        val own = pool.candidatesFor("fast", mapOf("packet" to OwnProviderKey("my-key")))
         assertEquals("packet", own.first().providerId)
         assertTrue(own.first().ownKey)
         // Nothing configured -> no aliases.

@@ -12,9 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * "Developer's instrument panel": warm near-black / warm paper, ONE acid-lime
- * accent, muted status colors, small radii. Every M3 color role is pinned so
- * no default purple (or purple-tinted container) can leak in. Dark and light
+ * Clean, calm, Claude-like premium surface: warm near-black / warm paper,
+ * generous soft radii, quiet borders, ONE acid-lime accent reserved for
+ * the primary action and live status. Every M3 color role is pinned so no
+ * default purple (or purple-tinted container) can leak in. Dark and light
  * are both first-class.
  */
 private val DarkScheme = darkColorScheme(
@@ -97,13 +98,13 @@ private val LightScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE2D8C2),
 )
 
-/** Instrument feel: small radii, no pill-soft cards. */
+/** Soft premium radii: cards and sheets breathe, chips stay compact. */
 private val InstrumentShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(10.dp),
-    extraLarge = RoundedCornerShape(10.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

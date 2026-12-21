@@ -89,12 +89,15 @@ export class Engine {
       emit("permission.asked", { tool, target });
       return opts.ask ? opts.ask(tool, target) : "reject";
     });
-    if (!this.todos.has(sessionID)) this.todos.set(sessionID, []);
+    if (!this.todos.has(sessionID)) this.todos.set(sessionID, this.store.getTodos(sessionID));
     const tools = this.toolsFor(agent);
     const ctx: ToolContext = {
       root: this.root, gate, sessionID, todos: this.todos.get(sessionID)!, signal: opts.signal,
       askQuestion: opts.askQuestion,
-      onEvent: (type, data) => emit(type, data),
+      onEvent: (type, data) => {
+        if (type === "todo.updated") this.store.setTodos(sessionID, data as ToolContext["todos"]);
+        emit(type, data);
+      },
       loadSkill: async (name) => {
         const skill = skills.find((s) => s.name === name);
         if (!skill) throw new Error(`Skill not found: ${name}. Available: ${skills.map((s) => s.name).join(", ")}`);

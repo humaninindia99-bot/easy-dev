@@ -18,8 +18,8 @@ android {
         applicationId = "com.easydev.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         vectorDrawables { useSupportLibrary = true }
@@ -45,6 +45,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    // Bundled offline models (assets/models: Whisper ggml-tiny ~74 MB +
+    // Piper fa_IR-amir ONNX ~60 MB, see domain/OfflineAssets.kt) are stored
+    // uncompressed so they can be memory-mapped / extracted as-is and the
+    // APK honestly carries the real model bytes.
+    androidResources {
+        noCompress += listOf("bin", "ggml", "onnx")
     }
     packaging {
         resources {

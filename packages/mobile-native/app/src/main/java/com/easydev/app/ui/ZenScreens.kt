@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
@@ -66,12 +67,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.easydev.app.data.Screen
 import com.easydev.app.domain.AppMode
+import com.easydev.app.domain.SlashAction
+import com.easydev.app.domain.SlashCommand
+import com.easydev.app.domain.SlashCommands
 import com.easydev.app.domain.ModelGroup
 import com.easydev.app.domain.ProviderStatus
 import com.easydev.app.domain.Zen
@@ -214,14 +218,91 @@ fun ConnectAiScreen(state: UiState, vm: AppViewModel) {
                     tint = LocalStatusColors.current.warn, modifier = Modifier.size(17.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    Strings.t(lang, "subscription_note"),
-                    style = MaterialTheme.typography.bodySmall, lineHeight = 20.sp,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        Strings.t(lang, "subscription_title"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        Strings.t(lang, "subscription_note"),
+                        style = MaterialTheme.typography.bodySmall, lineHeight = 20.sp,
+                    )
+                }
             }
         }
 
-        state.zenProviders.forEach { provider ->
+        // ---- 1 · Quick connect (OAuth / official key pages) ----
+        SectionTitle(Strings.t(lang, "connect_section_oauth"))
+        Text(
+            Strings.t(lang, "oauth_hint"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
+        )
+        Button(
+            onClick = {
+                vm.openRouterStartUrl { url ->
+                    if (url != null) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url)),
+                            )
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
+            GlyphIcon(Glyph.PLUG, size = 17.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(Strings.t(lang, "oauth_openrouter"), fontWeight = FontWeight.Bold)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://aistudio.google.com/apikey"),
+                            ),
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            ) {
+                Text(Strings.t(lang, "oauth_google"), fontSize = 12.5.sp, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/settings/tokens"),
+                            ),
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            ) {
+                Text(Strings.t(lang, "oauth_github"), fontSize = 12.5.sp, maxLines = 1)
+            }
+        }
+        Text(
+            Strings.t(lang, "oauth_google_hint"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
+        )
+        Text(
+            Strings.t(lang, "oauth_github_hint"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
+        )
+
+        // ---- 2 · API key providers ----
+        SectionTitle(Strings.t(lang, "connect_section_keys"))
+        state.zenProviders.filter { !it.local }.forEach { provider ->
             ProviderCard(
                 provider = provider,
                 lang = lang,
@@ -243,6 +324,34 @@ fun ConnectAiScreen(state: UiState, vm: AppViewModel) {
             )
         }
 
+        // ---- 3 · Local models ----
+        if (state.zenProviders.any { it.local }) {
+            SectionTitle(Strings.t(lang, "connect_section_local"))
+            state.zenProviders.filter { it.local }.forEach { provider ->
+                ProviderCard(
+                    provider = provider,
+                    lang = lang,
+                    validating = state.zenValidatingProvider == provider.id,
+                    onConnectKey = { key -> vm.connectZenProvider(provider.id, key) },
+                    onConnectOllama = { url -> vm.connectOllama(url) },
+                    onDisconnect = { vm.disconnectZenProvider(provider) },
+                    onOpenRouter = {
+                        vm.openRouterStartUrl { url ->
+                            if (url != null) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url)),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+        // ---- 4 · Usage & Zen keys ----
+        SectionTitle(Strings.t(lang, "connect_section_account"))
         state.zenUsage?.let { usage ->
             SectionTitle(Strings.t(lang, "usage"))
             Text(
@@ -265,7 +374,7 @@ fun ConnectAiScreen(state: UiState, vm: AppViewModel) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(key.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     key.masked?.let {
-                        Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp,
+                        Text(it, fontFamily = JetBrainsMono, fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -317,7 +426,7 @@ fun ConnectAiScreen(state: UiState, vm: AppViewModel) {
                     Text(Strings.t(lang, "copy_key_now"))
                     Surface(color = CodeBg, shape = MaterialTheme.shapes.small) {
                         Text(
-                            secret, color = AccentLime, fontFamily = FontFamily.Monospace,
+                            secret, color = AccentLime, fontFamily = JetBrainsMono,
                             fontSize = 12.sp, modifier = Modifier.padding(12.dp),
                         )
                     }
@@ -514,8 +623,18 @@ private fun ProviderCard(
 @Composable
 fun ModelPickerDialog(state: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
     val lang = state.settings.language
-    val groups = remember(state.zenModels) {
+    var query by remember { mutableStateOf("") }
+    val groups = remember(state.zenModels, query) {
         Zen.groupModels(Zen.withBuiltinModels(state.zenModels))
+            .mapValues { (_, models) ->
+                models.filter { model ->
+                    query.isBlank() ||
+                        model.name.contains(query, ignoreCase = true) ||
+                        model.id.contains(query, ignoreCase = true) ||
+                        model.providerName.contains(query, ignoreCase = true)
+                }
+            }
+            .filterValues { it.isNotEmpty() }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -527,10 +646,23 @@ fun ModelPickerDialog(state: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
             }
         },
         text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    placeholder = { Text(Strings.t(lang, "search_models")) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.Search, contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                )
             if (groups.isEmpty()) {
                 Text(Strings.t(lang, "no_models"))
             } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 520.dp)) {
+                LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
                     groups.forEach { (group, models) ->
                         item(key = "group-$group") {
                             Row(
@@ -585,6 +717,7 @@ fun ModelPickerDialog(state: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
                         }
                     }
                 }
+            }
             }
         },
         confirmButton = {
@@ -692,7 +825,61 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
     val haptics = LocalHapticFeedback.current
     var input by remember { mutableStateOf("") }
     var showModels by remember { mutableStateOf(false) }
+    var showSlashHelp by remember { mutableStateOf(false) }
+    var showTodosDialog by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf(false) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val text = pendingExport
+        if (uri != null && text != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(text.toByteArray())
+                }
+            }
+        }
+        pendingExport = null
+    }
+    fun runSlash(command: SlashCommand) {
+        input = ""
+        when (command.action) {
+            SlashAction.HELP -> showSlashHelp = true
+            SlashAction.MODEL -> showModels = true
+            SlashAction.AGENT -> vm.openTools("agents")
+            SlashAction.TERMINAL -> vm.go(Screen.TERMINAL)
+            SlashAction.GIT -> {
+                vm.setAppMode(AppMode.CODING)
+                vm.go(Screen.GIT)
+            }
+            SlashAction.FILES -> {
+                vm.setAppMode(AppMode.CODING)
+                vm.go(Screen.FILES)
+            }
+            SlashAction.SHARE -> {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, vm.exportAssistantChat())
+                }
+                context.startActivity(
+                    Intent.createChooser(intent, Strings.t(lang, "share")),
+                )
+            }
+            SlashAction.EXPORT -> {
+                pendingExport = vm.exportAssistantChat()
+                exportLauncher.launch("easydev-zen-chat.md")
+            }
+            SlashAction.FORK -> vm.forkAssistantChat()
+            SlashAction.UNDO -> vm.undoAssistantChat()
+            SlashAction.MCP -> vm.openTools("mcp")
+            SlashAction.SKILLS -> vm.openTools("skills")
+            SlashAction.TODOS -> showTodosDialog = true
+            SlashAction.TOOLS -> vm.openTools("tools")
+            SlashAction.MEDIA -> vm.openMedia()
+            SlashAction.NEW -> vm.newAssistantChat()
+        }
+    }
     val recorder = remember { VoiceRecorder(context) }
     DisposableEffect(Unit) { onDispose { recorder.cancel() } }
 
@@ -771,6 +958,16 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                 }
             }
             Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = { vm.openMedia() },
+                modifier = Modifier.size(44.dp),
+            ) {
+                GlyphIcon(
+                    Glyph.SPARKLE, size = 19.dp,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    description = Strings.t(lang, "open_media"),
+                )
+            }
             IconButton(
                 onClick = {
                     val enabled = !state.settings.ttsEnabled
@@ -956,6 +1153,10 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
             }
         }
 
+        SlashCommands.paletteQuery(input)?.let { query ->
+            SlashPalette(query = query, lang = lang) { command -> runSlash(command) }
+        }
+
         // Composer: one soft rounded bar — attach, mic, text, round send.
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -1031,8 +1232,15 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                     Button(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            vm.sendAssistant(input)
-                            input = ""
+                            val slash = if (state.pendingAttachments.isEmpty()) {
+                                SlashCommands.parseSubmitted(input)
+                            } else null
+                            if (slash != null) {
+                                runSlash(slash.first)
+                            } else {
+                                vm.sendAssistant(input)
+                                input = ""
+                            }
                         },
                         enabled = input.isNotBlank() || state.pendingAttachments.isNotEmpty(),
                         shape = RoundedCornerShape(999.dp),
@@ -1052,5 +1260,41 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
 
     if (showModels) {
         ModelPickerDialog(state, vm) { showModels = false }
+    }
+    if (showSlashHelp) {
+        SlashHelpDialog(
+            lang = lang,
+            onDismiss = { showSlashHelp = false },
+            onPick = { command ->
+                showSlashHelp = false
+                runSlash(command)
+            },
+        )
+    }
+    if (showTodosDialog) {
+        AlertDialog(
+            onDismissRequest = { showTodosDialog = false },
+            title = { Text(Strings.t(lang, "todos")) },
+            text = {
+                if (state.todos.isEmpty()) {
+                    Text(Strings.t(lang, "todos_empty"))
+                } else {
+                    Column {
+                        state.todos.forEach { todo ->
+                            Text(
+                                "${if (todo.status == "completed") "✓" else "•"} ${todo.content}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTodosDialog = false }) {
+                    Text(Strings.t(lang, "close"))
+                }
+            },
+        )
     }
 }

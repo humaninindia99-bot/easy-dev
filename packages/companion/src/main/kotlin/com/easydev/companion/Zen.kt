@@ -103,10 +103,19 @@ val ALIAS_META: Map<String, Triple<String, List<String>, List<String>>> = mapOf(
 
 /** Fallback order of providers per alias. Packet/Coarena are late fallbacks. */
 val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
-    "fast" to listOf("groq", "cerebras", "gemini", "cloudflare", "mistral", "openrouter", "github", "packet", "coarena", "ollama"),
-    "code" to listOf("groq", "gemini", "openrouter", "cerebras", "mistral", "cloudflare", "github", "packet", "coarena", "ollama"),
-    "vision" to listOf("gemini", "groq", "openrouter", "cloudflare", "mistral", "github", "ollama"),
-    "reasoning" to listOf("openrouter", "gemini", "groq", "cloudflare", "cerebras", "github", "mistral", "packet", "coarena", "ollama"),
+    // A user's own connected key always goes first (see candidatesFor);
+    // this order only ranks providers within the own/pooled groups.
+    "fast" to listOf("groq", "cerebras", "gemini", "cloudflare", "mistral", "openrouter", "github", "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama"),
+    "code" to listOf("groq", "gemini", "openrouter", "cerebras", "mistral", "cloudflare", "github", "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama"),
+    "vision" to listOf("gemini", "groq", "openrouter", "cloudflare", "mistral", "github", "openai", "anthropic", "xai", "ollama"),
+    "reasoning" to listOf("openrouter", "gemini", "groq", "cloudflare", "cerebras", "github", "mistral", "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama"),
+)
+
+/** A user's own connected provider (Connect AI): key + optional base/model overrides. */
+data class OwnProviderKey(
+    val key: String?,
+    val baseUrl: String? = null,
+    val model: String? = null,
 )
 
 fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
@@ -160,6 +169,23 @@ fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
             listOf("GITHUB_MODELS_TOKEN", "GITHUB_MODELS_TOKENS"),
             "openai/gpt-4o-mini", "openai/gpt-4o", "openai/gpt-4o", "openai/o4-mini",
             docs = "https://github.com/settings/tokens"),
+        // Premium API-key providers. Official APIs only: a ChatGPT Plus or
+        // Claude Pro *subscription* cannot be connected directly (no official
+        // OAuth/API for third-party apps) — users connect an OpenAI/Anthropic
+        // API key, or OpenRouter (which can route to those models).
+        def("openai", "OpenAI", "https://api.openai.com/v1", listOf("OPENAI_API_KEYS", "OPENAI_API_KEY"),
+            "gpt-4o-mini", "gpt-4o", "gpt-4o", "o4-mini",
+            docs = "https://platform.openai.com/api-keys"),
+        def("anthropic", "Anthropic", "https://api.anthropic.com/v1", listOf("ANTHROPIC_API_KEYS", "ANTHROPIC_API_KEY"),
+            "claude-3-5-haiku-20241022", "claude-3-5-sonnet-20241022", "claude-3-5-sonnet-20241022",
+            "claude-3-7-sonnet-20250219",
+            docs = "https://console.anthropic.com/settings/keys"),
+        def("deepseek", "DeepSeek", "https://api.deepseek.com/v1", listOf("DEEPSEEK_API_KEYS", "DEEPSEEK_API_KEY"),
+            "deepseek-chat", "deepseek-chat", null, "deepseek-reasoner",
+            docs = "https://platform.deepseek.com/api_keys"),
+        def("xai", "xAI (Grok)", "https://api.x.ai/v1", listOf("XAI_API_KEYS", "XAI_API_KEY"),
+            "grok-3-mini", "grok-3", "grok-2-vision-1212", "grok-3",
+            docs = "https://console.x.ai"),
         // Packet / Coarena: only present when their key env var is set; the
         // DeepSeek model is the code/fast fallback. Base URL is overridable
         // (PACKET_BASE_URL / COARENA_BASE_URL) if the deployment differs.
@@ -238,7 +264,7 @@ class ProviderPool(env: Map<String, String>) {
      * (apiKey, baseUrlOverride) for the user's own connected providers; those
      * candidates go first so a connected account is used before the free pool.
      */
-    fun candidatesFor(shortAlias: String, userKeys: Map<String, Pair<String?, String?>>): List<Candidate> {
+    fun candidatesFor(shortAlias: String, userKeys: Map<String, OwnProviderKey>): List<Candidate> {
         val order = ALIAS_PROVIDER_ORDER[shortAlias] ?: return emptyList()
         val own = mutableListOf<Candidate>()
         val pooled = mutableListOf<Candidate>()
@@ -247,7 +273,10 @@ class ProviderPool(env: Map<String, String>) {
             val model = state.def.models[shortAlias] ?: continue
             val userKey = userKeys[providerId]
             if (userKey != null) {
-                own += Candidate(providerId, userKey.second ?: state.def.defaultBaseUrl, model, userKey.first, ownKey = true)
+                own += Candidate(
+                    providerId, userKey.baseUrl ?: state.def.defaultBaseUrl,
+                    userKey.model?.takeIf { it.isNotBlank() } ?: model, userKey.key, ownKey = true,
+                )
             }
             if (state.configured) {
                 val keyState = state.pickKey()
@@ -258,11 +287,20 @@ class ProviderPool(env: Map<String, String>) {
                 }
             }
         }
+        // Custom OpenAI-compatible connection: usable for every alias once
+        // the user set a model id on the connection (we cannot guess one).
+        userKeys["custom"]?.let { custom ->
+            val customModel = custom.model?.takeIf { it.isNotBlank() }
+            val customBase = custom.baseUrl?.takeIf { it.isNotBlank() }
+            if (customModel != null && customBase != null) {
+                own += Candidate("custom", customBase, customModel, custom.key, ownKey = true)
+            }
+        }
         return own + pooled
     }
 
     /** Chain for a direct model id: `provider:model`, a known real model, or any model on the first configured provider that lists it. */
-    fun candidatesForModel(model: String, userKeys: Map<String, Pair<String?, String?>>): List<Candidate> {
+    fun candidatesForModel(model: String, userKeys: Map<String, OwnProviderKey>): List<Candidate> {
         val trimmed = model.trim()
         if (":" in trimmed) {
             val (providerId, realModel) = trimmed.split(":", limit = 2)
@@ -270,13 +308,23 @@ class ProviderPool(env: Map<String, String>) {
             if (state != null && realModel.isNotBlank()) {
                 val userKey = userKeys[state.def.id]
                 val list = mutableListOf<Candidate>()
-                if (userKey != null) list += Candidate(state.def.id, userKey.second ?: state.def.defaultBaseUrl, realModel, userKey.first, ownKey = true)
+                if (userKey != null) list += Candidate(state.def.id, userKey.baseUrl ?: state.def.defaultBaseUrl, realModel, userKey.key, ownKey = true)
                 if (state.configured) {
                     val ks = state.pickKey()
                     if (ks != null || !state.def.needsKey)
                         list += Candidate(state.def.id, state.def.defaultBaseUrl, realModel, ks?.value, ks)
                 }
                 return list
+            }
+        }
+        if (":" in trimmed) {
+            val (providerId, realModel) = trimmed.split(":", limit = 2)
+            if (providerId.lowercase() == "custom" && realModel.isNotBlank()) {
+                val custom = userKeys["custom"]
+                val base = custom?.baseUrl?.takeIf { it.isNotBlank() }
+                if (custom != null && base != null) {
+                    return listOf(Candidate("custom", base, realModel, custom.key, ownKey = true))
+                }
             }
         }
         // Known real model on some provider -> that provider (+ same alias fallbacks).
@@ -358,15 +406,20 @@ internal suspend fun resolveZenUser(call: ApplicationCall, deps: ZenDeps): UserR
     return io { deps.db.userById(userId) }
 }
 
-/** User's own connected provider keys, decrypted: provider -> (key, baseUrl). */
-internal suspend fun userProviderKeys(deps: ZenDeps, userId: Long): Map<String, Pair<String?, String?>> =
+/** User's own connected provider keys, decrypted (first connected row per provider wins). */
+internal suspend fun userProviderKeys(deps: ZenDeps, userId: Long): Map<String, OwnProviderKey> =
     io { deps.db.listProviderKeys(userId) }
         .filter { it.status == "connected" }
-        .associate { row ->
-            row.provider to (
-                row.keyEncrypted?.let { runCatching { decryptToken(it, deps.config.encryptionKey) }.getOrNull() }
-                    to row.baseUrl
-                )
+        .groupBy { it.provider }
+        .mapValues { (_, rows) ->
+            val row = rows.first()
+            OwnProviderKey(
+                key = row.keyEncrypted?.let {
+                    runCatching { decryptToken(it, deps.config.encryptionKey) }.getOrNull()
+                },
+                baseUrl = row.baseUrl,
+                model = row.model,
+            )
         }
 
 internal suspend fun checkZenQuota(call: ApplicationCall, deps: ZenDeps, user: UserRow): Boolean {
@@ -378,6 +431,7 @@ internal suspend fun checkZenQuota(call: ApplicationCall, deps: ZenDeps, user: U
         call.respondError(HttpStatusCode.Forbidden, "banned", "account is banned")
         return false
     }
+    if (user.premium) return true
     val decision = deps.rateLimiter.tryAcquire("zen:user:${user.id}", deps.config.zenQuotaRequestsPerMinute)
     if (!decision.allowed) {
         val retry = ((decision.retryAfterMs + 999) / 1000).coerceAtLeast(1)
@@ -562,6 +616,10 @@ internal suspend fun zenChat(call: ApplicationCall, deps: ZenDeps, user: UserRow
                 header(HttpHeaders.ContentType, "application/json")
                 header(HttpHeaders.Accept, if (stream) "text/event-stream" else "application/json")
                 candidate.key?.takeIf { it.isNotBlank() }?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                if (candidate.providerId == "anthropic") {
+                    candidate.key?.takeIf { it.isNotBlank() }?.let { header("x-api-key", it) }
+                    header("anthropic-version", "2023-06-01")
+                }
                 if (candidate.providerId == "openrouter") {
                     header("HTTP-Referer", deps.config.publicBaseUrl ?: "https://easydev.local")
                     header("X-Title", "Easy Dev Zen")
@@ -705,7 +763,7 @@ internal suspend fun zenTranscribe(
     val userKeys = userProviderKeys(deps, user.id)
     data class Target(val provider: String, val baseUrl: String, val key: String?, val model: String, val ks: KeyState?)
     val targets = mutableListOf<Target>()
-    userKeys["groq"]?.let { targets += Target("groq", it.second ?: "https://api.groq.com/openai/v1", it.first, fields["model"]?.takeIf { m -> m.contains("whisper") } ?: "whisper-large-v3-turbo", null) }
+    userKeys["groq"]?.let { targets += Target("groq", it.baseUrl ?: "https://api.groq.com/openai/v1", it.key, fields["model"]?.takeIf { m -> m.contains("whisper") } ?: "whisper-large-v3-turbo", null) }
     deps.pool.provider("groq")?.takeIf { it.configured }?.let { state ->
         state.pickKey()?.let { ks -> targets += Target("groq", state.def.defaultBaseUrl, ks.value, "whisper-large-v3-turbo", ks) }
     }
@@ -863,6 +921,11 @@ fun Route.zenRoutes(deps: ZenDeps) {
             put("testMode", config.testMode)
             config.googleClientId?.let { put("googleClientId", it) } ?: put("googleClientId", JsonPrimitive(null as String?))
             put("googleEnabled", config.googleClientId != null)
+            put("googleOAuthEnabled", config.googleClientId != null && config.googleClientSecret != null)
+            put("githubOAuthEnabled", config.githubClientId != null && config.githubClientSecret != null)
+            put("openRouterOAuthEnabled", true)
+            put("imageGenerationEnabled", true)
+            put("featuresUrl", "/features")
             // The full free-agent catalog (>= 10) is always listed, even
             // before every local target model has been pulled.
             putJsonArray("zenAliases") { FREE_AGENTS.forEach { add(JsonPrimitive(it.id)) } }
@@ -998,13 +1061,13 @@ fun Route.zenRoutes(deps: ZenDeps) {
         post("/chat/completions") {
             val user = resolveZenUser(call, deps)
                 ?: return@post call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized: send a JWT access token or personal API key (edz_…)")
-            if (!checkZenQuota(call, deps, user)) return@post
             val raw = runCatching { call.receiveText() }.getOrNull()
                 ?: return@post call.respondError(HttpStatusCode.BadRequest, "bad_request", "expected JSON body")
             val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
                 ?: return@post call.respondError(HttpStatusCode.BadRequest, "bad_request", "expected JSON object body")
             if (body["messages"] == null)
                 return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "messages is required")
+            if (!checkZenQuota(call, deps, user)) return@post
             zenChat(call, deps, user, body)
         }
 
@@ -1059,69 +1122,118 @@ fun Route.zenRoutes(deps: ZenDeps) {
             ))
         }
 
-        // ---- admin (ADMIN_EMAILS role) ----
-        get("/admin/overview") {
-            val user = call.userId()?.let { io { db.userById(it) } }
-                ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
-            if (user.email.lowercase() !in config.adminEmails)
-                return@get call.respondError(HttpStatusCode.Forbidden, "forbidden", "admin role required (ADMIN_EMAILS)")
-            val (requests, prompt, completion) = io { db.totalUsageSince(startOfUtcDayMs()) }
-            val localModels = deps.discovery.models()
-            call.respondText(buildJsonObject {
-                put("zenEnabled", config.zenEnabled)
-                put("users", io { db.countUsers() })
-                putJsonObject("usageToday") {
-                    put("requests", requests); put("promptTokens", prompt)
-                    put("completionTokens", completion); put("totalTokens", prompt + completion)
-                }
-                putJsonObject("quotas") {
-                    put("requestsPerMinute", config.zenQuotaRequestsPerMinute)
-                    put("tokensPerDay", config.zenQuotaTokensPerDay)
-                }
-                put("providers", deps.pool.healthJson())
-                put("demoOffline", deps.demoOffline)
-                putJsonObject("local") {
-                    put("baseUrl", deps.ollamaBase)
-                    put("reachable", localModels.isNotEmpty())
-                    putJsonArray("models") { localModels.forEach { add(JsonPrimitive(it)) } }
-                    put("queueWaiting", deps.localQueue.waitingCount())
-                    put("inFlight", deps.localQueue.inFlight)
-                }
-            }.toString(), ContentType.Application.Json)
+    }
+
+    // ---- admin panel: username/password login (ADMIN_USERNAME +
+    // ADMIN_PASSWORD_HASH bcrypt in env) OR a user JWT whose email is in
+    // ADMIN_EMAILS. Admin token is a short-lived type=admin JWT. ----
+    suspend fun ApplicationCall.requireAdmin(): Boolean {
+        val bearer = request.header(HttpHeaders.Authorization)
+            ?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
+        if (bearer != null && verifyAdminToken(bearer, config.jwtSecret)) return true
+        val uid = bearer?.let { verifyAccessToken(it, config.jwtSecret)?.subject?.toLongOrNull() }
+        val user = uid?.let { io { db.userById(it) } }
+        if (user != null && user.email.lowercase() in config.adminEmails) return true
+        if (user != null) {
+            respondError(HttpStatusCode.Forbidden, "admin_forbidden", "admin access required")
+        } else {
+            respondError(HttpStatusCode.Unauthorized, "admin_unauthorized", "admin login required")
         }
-        get("/admin/users") {
-            val user = call.userId()?.let { io { db.userById(it) } }
-                ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
-            if (user.email.lowercase() !in config.adminEmails)
-                return@get call.respondError(HttpStatusCode.Forbidden, "forbidden", "admin role required (ADMIN_EMAILS)")
-            val users = io { db.listUsers(500) }
-            call.respondText(buildJsonObject {
-                putJsonArray("users") {
-                    users.forEach { u ->
-                        add(buildJsonObject {
-                            put("id", u.id); put("email", u.email)
-                            u.name?.let { put("name", it) }
-                            put("banned", u.banned)
-                            put("role", if (u.email.lowercase() in config.adminEmails) "admin" else "user")
-                            put("createdAt", u.createdAt)
-                        })
-                    }
+        return false
+    }
+
+    post("/admin/login") {
+        val hash = config.adminPasswordHash
+            ?: return@post call.respondError(HttpStatusCode.NotImplemented, "admin_disabled",
+                "admin panel login is not configured (set ADMIN_PASSWORD_HASH)")
+        val req = runCatching { call.receive<AdminLoginRequest>() }.getOrNull()
+            ?: return@post call.respondError(HttpStatusCode.BadRequest, "bad_request", "expected {username,password}")
+        val userOk = req.username.trim() == config.adminUsername
+        // Always run bcrypt so timing does not reveal which part failed.
+        val passOk = verifyPassword(req.password, hash)
+        if (!userOk || !passOk) {
+            audit(db, null, "admin_login_failed", call, config, detail = req.username.trim().take(60))
+            return@post call.respondError(HttpStatusCode.Unauthorized, "invalid_credentials", "invalid admin username or password")
+        }
+        audit(db, null, "admin_login", call, config)
+        call.respondText(buildJsonObject {
+            put("adminToken", issueAdminToken(config.jwtSecret))
+            put("tokenType", "Bearer"); put("expiresIn", 12 * 3600)
+            put("username", config.adminUsername)
+        }.toString(), ContentType.Application.Json)
+    }
+
+    get("/admin/overview") {
+        if (!call.requireAdmin()) return@get
+        val (requests, prompt, completion) = io { db.totalUsageSince(startOfUtcDayMs()) }
+        val localModels = deps.discovery.models()
+        call.respondText(buildJsonObject {
+            put("zenEnabled", config.zenEnabled)
+            put("users", io { db.countUsers() })
+            putJsonObject("usageToday") {
+                put("requests", requests); put("promptTokens", prompt)
+                put("completionTokens", completion); put("totalTokens", prompt + completion)
+            }
+            putJsonObject("quotas") {
+                put("requestsPerMinute", config.zenQuotaRequestsPerMinute)
+                put("tokensPerDay", config.zenQuotaTokensPerDay)
+            }
+            put("providers", deps.pool.healthJson())
+            put("demoOffline", deps.demoOffline)
+            putJsonObject("local") {
+                put("baseUrl", deps.ollamaBase)
+                put("reachable", localModels.isNotEmpty())
+                putJsonArray("models") { localModels.forEach { add(JsonPrimitive(it)) } }
+                put("queueWaiting", deps.localQueue.waitingCount())
+                put("inFlight", deps.localQueue.inFlight)
+            }
+        }.toString(), ContentType.Application.Json)
+    }
+
+    get("/admin/users") {
+        if (!call.requireAdmin()) return@get
+        val users = io { db.listUsers(500) }
+        val usage = io { db.usageByUserSince(startOfUtcDayMs()) }
+        call.respondText(buildJsonObject {
+            putJsonArray("users") {
+                users.forEach { u ->
+                    val (reqToday, tokToday) = usage[u.id] ?: (0L to 0L)
+                    add(buildJsonObject {
+                        put("id", u.id); put("email", u.email)
+                        u.name?.let { put("name", it) }
+                        put("banned", u.banned); put("premium", u.premium)
+                        put("role", if (u.email.lowercase() in config.adminEmails) "admin" else "user")
+                        put("createdAt", u.createdAt)
+                        put("requestsToday", reqToday); put("tokensToday", tokToday)
+                        put("quotaTokensPerDay", config.zenQuotaTokensPerDay)
+                    })
                 }
-            }.toString(), ContentType.Application.Json)
-        }
-        post("/admin/users/{id}/ban") {
-            val user = call.userId()?.let { io { db.userById(it) } }
-                ?: return@post call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
-            if (user.email.lowercase() !in config.adminEmails)
-                return@post call.respondError(HttpStatusCode.Forbidden, "forbidden", "admin role required (ADMIN_EMAILS)")
-            val id = call.parameters["id"]?.toLongOrNull()
-                ?: return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "invalid user id")
-            val req = runCatching { call.receive<BanRequest>() }.getOrNull() ?: BanRequest()
-            if (!io { db.setBanned(id, req.banned) })
-                return@post call.respondError(HttpStatusCode.NotFound, "user_not_found", "user not found")
-            if (req.banned) io { db.revokeAllRefreshTokens(id, reason = "banned") }
-            audit(db, user.id, if (req.banned) "admin_ban" else "admin_unban", call, config, detail = id.toString())
-            call.respond(OkResponse(ok = true))
-        }
+            }
+        }.toString(), ContentType.Application.Json)
+    }
+
+    post("/admin/users/{id}/ban") {
+        if (!call.requireAdmin()) return@post
+        val id = call.parameters["id"]?.toLongOrNull()
+            ?: return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "invalid user id")
+        val req = runCatching { call.receive<BanRequest>() }.getOrNull() ?: BanRequest()
+        if (!io { db.setBanned(id, req.banned) })
+            return@post call.respondError(HttpStatusCode.NotFound, "user_not_found", "user not found")
+        if (req.banned) io { db.revokeAllRefreshTokens(id, reason = "banned") }
+        audit(db, null, if (req.banned) "admin_ban" else "admin_unban", call, config, detail = id.toString())
+        call.respond(OkResponse(ok = true))
+    }
+
+    post("/admin/users/{id}/premium") {
+        if (!call.requireAdmin()) return@post
+        val id = call.parameters["id"]?.toLongOrNull()
+            ?: return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "invalid user id")
+        val req = runCatching { call.receive<PremiumRequest>() }.getOrNull() ?: PremiumRequest()
+        if (!io { db.setPremium(id, req.premium) })
+            return@post call.respondError(HttpStatusCode.NotFound, "user_not_found", "user not found")
+        audit(db, null, if (req.premium) "admin_premium_on" else "admin_premium_off", call, config, detail = id.toString())
+        call.respondText(buildJsonObject {
+            put("ok", true); put("id", id); put("premium", req.premium)
+        }.toString(), ContentType.Application.Json)
     }
 }

@@ -78,4 +78,17 @@ data class AppSettings(
     val connectAiSeen: Boolean = false,
 )
 
-enum class Screen { AUTH, CONNECT, CONNECT_AI, ASSISTANT, CHAT, SESSIONS, FILES, TERMINAL, GIT, SETTINGS }
+enum class Screen {
+    AUTH, CONNECT, CONNECT_AI, ASSISTANT, CHAT, SESSIONS, FILES, TERMINAL,
+    GIT, SETTINGS, TOOLS, MEDIA,
+}
+
+/** One row of the agents/tools/MCP/skills/commands catalogue. */
+data class CatalogItem(
+    val name: String,
+    val description: String = "",
+    /** Small mono detail: mode, command line, path, enabled state… */
+    val detail: String = "",
+    /** agent | tool | mcp | skill | command */
+    val kind: String = "tool",
+)

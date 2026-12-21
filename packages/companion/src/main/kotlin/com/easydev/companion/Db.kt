@@ -11,7 +11,7 @@ import java.util.UUID
 
 data class UserRow(
     val id: Long, val email: String, val name: String?, val passwordHash: String,
-    val createdAt: Long, val googleSub: String? = null, val banned: Boolean = false,
+    val createdAt: Long, val googleSub: String? = null, val banned: Boolean = false, val premium: Boolean = false,
 )
 data class ApiKeyRow(
     val id: Long, val userId: Long, val name: String, val prefix: String,
@@ -26,6 +26,23 @@ data class ProviderKeyRow(
     val id: Long, val userId: Long, val provider: String, val label: String, val baseUrl: String?,
     val keyEncrypted: String?, val masked: String, val status: String, val statusDetail: String?,
     val lastCheckedAt: Long?, val createdAt: Long, val updatedAt: Long,
+    val model: String? = null, val authMethod: String = "api_key",
+)
+data class MediaRow(
+    val id: String, val userId: Long, val filename: String, val mime: String, val kind: String,
+    val size: Long, val path: String, val createdAt: Long,
+)
+data class ChatSessionRow(
+    val id: String, val userId: Long, val title: String, val model: String?,
+    val createdAt: Long, val updatedAt: Long, val shared: Boolean = false,
+    val forkedFrom: String? = null, val messageCount: Int = 0,
+)
+data class ChatMessageRow(
+    val id: Long, val sessionId: String, val role: String, val content: String, val createdAt: Long,
+)
+data class OAuthLoginFlowRow(
+    val state: String, val provider: String, val codeVerifier: String,
+    val createdAt: Long, val expiresAt: Long, val userId: Long?, val exchangeHash: String?,
 )
 data class OAuthStateRow(
     val state: String, val userId: Long, val provider: String,
@@ -147,7 +164,10 @@ class Db(
             val userCols = tableColumns(conn, "users")
             if ("google_sub" !in userCols) st.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
             if ("banned" !in userCols) st.execute("ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0")
+            if ("premium" !in userCols) st.execute("ALTER TABLE users ADD COLUMN premium INTEGER NOT NULL DEFAULT 0")
             st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL")
+            if ("github_id" !in userCols) st.execute("ALTER TABLE users ADD COLUMN github_id TEXT")
+            st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_github_id ON users(github_id) WHERE github_id IS NOT NULL")
             st.execute(
                 """CREATE TABLE IF NOT EXISTS api_keys(
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -210,6 +230,54 @@ class Db(
             st.execute("CREATE INDEX IF NOT EXISTS idx_refresh_tokens_family ON refresh_tokens(family_id)")
             st.execute("CREATE INDEX IF NOT EXISTS idx_servers_user ON servers(user_id)")
             st.execute("CREATE INDEX IF NOT EXISTS idx_audit_user_time ON audit_log(user_id, created_at DESC)")
+            val providerCols = tableColumns(conn, "provider_keys")
+            if ("model" !in providerCols) st.execute("ALTER TABLE provider_keys ADD COLUMN model TEXT")
+            if ("auth_method" !in providerCols)
+                st.execute("ALTER TABLE provider_keys ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'api_key'")
+            // Companion-side chat sessions (share/export/fork/undo), user
+            // settings (organized JSON sections) and unauthenticated OAuth
+            // login flows (state -> one-time exchange code, hashed at rest).
+            st.execute(
+                """CREATE TABLE IF NOT EXISTS chat_sessions(
+                    id TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL DEFAULT '',
+                    model TEXT,
+                    share_hash TEXT,
+                    forked_from TEXT,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL)"""
+            )
+            st.execute(
+                """CREATE TABLE IF NOT EXISTS chat_messages(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at INTEGER NOT NULL)"""
+            )
+            st.execute(
+                """CREATE TABLE IF NOT EXISTS user_settings(
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    section TEXT NOT NULL,
+                    json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY(user_id, section))"""
+            )
+            st.execute(
+                """CREATE TABLE IF NOT EXISTS oauth_login_flows(
+                    state TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL,
+                    code_verifier TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                    exchange_hash TEXT)"""
+            )
+            st.execute("CREATE INDEX IF NOT EXISTS idx_chat_sessions_user ON chat_sessions(user_id, updated_at DESC)")
+            st.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
+            st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_sessions_share ON chat_sessions(share_hash) WHERE share_hash IS NOT NULL")
+            st.execute("CREATE INDEX IF NOT EXISTS idx_oauth_login_exchange ON oauth_login_flows(exchange_hash)")
         }
     }
 
@@ -256,7 +324,7 @@ class Db(
     }
 
     fun userByEmail(email: String): UserRow? = withConn { conn ->
-        conn.prepareStatement("SELECT id,email,name,password_hash,created_at,google_sub,banned FROM users WHERE email=?").use { ps ->
+        conn.prepareStatement("SELECT id,email,name,password_hash,created_at,google_sub,banned,premium FROM users WHERE email=?").use { ps ->
             ps.setString(1, email)
             ps.executeQuery().use { rs ->
                 if (rs.next()) userRow(rs) else null
@@ -265,7 +333,7 @@ class Db(
     }
 
     fun userById(id: Long): UserRow? = withConn { conn ->
-        conn.prepareStatement("SELECT id,email,name,password_hash,created_at,google_sub,banned FROM users WHERE id=?").use { ps ->
+        conn.prepareStatement("SELECT id,email,name,password_hash,created_at,google_sub,banned,premium FROM users WHERE id=?").use { ps ->
             ps.setLong(1, id)
             ps.executeQuery().use { rs ->
                 if (rs.next()) userRow(rs) else null
@@ -564,12 +632,12 @@ class Db(
 
     private fun userRow(rs: java.sql.ResultSet) = UserRow(
         rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5),
-        rs.getString(6), rs.getInt(7) != 0,
+        rs.getString(6), rs.getInt(7) != 0, rs.getInt(8) != 0,
     )
 
     fun userByGoogleSub(sub: String): UserRow? = withConn { conn ->
         conn.prepareStatement(
-            "SELECT id,email,name,password_hash,created_at,google_sub,banned FROM users WHERE google_sub=?"
+            "SELECT id,email,name,password_hash,created_at,google_sub,banned,premium FROM users WHERE google_sub=?"
         ).use { ps ->
             ps.setString(1, sub)
             ps.executeQuery().use { rs -> if (rs.next()) userRow(rs) else null }
@@ -585,9 +653,46 @@ class Db(
         Unit
     }
 
+    fun userByGithubId(githubId: String): UserRow? = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT id,email,name,password_hash,created_at,google_sub,banned,premium FROM users WHERE github_id=?"
+        ).use { ps ->
+            ps.setString(1, githubId)
+            ps.executeQuery().use { rs -> if (rs.next()) userRow(rs) else null }
+        }
+    }
+
+    fun linkGithubId(userId: Long, githubId: String, name: String?) = withConn { conn ->
+        conn.prepareStatement(
+            "UPDATE users SET github_id=?, name=COALESCE(name, ?) WHERE id=?"
+        ).use { ps ->
+            ps.setString(1, githubId); ps.setString(2, name); ps.setLong(3, userId); ps.executeUpdate()
+        }
+        Unit
+    }
+
     fun setBanned(userId: Long, banned: Boolean): Boolean = withConn { conn ->
         conn.prepareStatement("UPDATE users SET banned=? WHERE id=?").use { ps ->
             ps.setInt(1, if (banned) 1 else 0); ps.setLong(2, userId); ps.executeUpdate() > 0
+        }
+    }
+
+    fun setPremium(userId: Long, premium: Boolean): Boolean = withConn { conn ->
+        conn.prepareStatement("UPDATE users SET premium=? WHERE id=?").use { ps ->
+            ps.setInt(1, if (premium) 1 else 0); ps.setLong(2, userId); ps.executeUpdate() > 0
+        }
+    }
+
+    /** userId -> (requests, totalTokens) since [sinceMs], for the admin panel. */
+    fun usageByUserSince(sinceMs: Long): Map<Long, Pair<Long, Long>> = withConn { conn ->
+        conn.prepareStatement(
+            """SELECT user_id, COUNT(*), COALESCE(SUM(total_tokens),0) FROM usage_records
+               WHERE created_at>=? AND status='ok' GROUP BY user_id"""
+        ).use { ps ->
+            ps.setLong(1, sinceMs)
+            ps.executeQuery().use { rs ->
+                buildMap { while (rs.next()) put(rs.getLong(1), rs.getLong(2) to rs.getLong(3)) }
+            }
         }
     }
 
@@ -601,7 +706,7 @@ class Db(
 
     fun listUsers(limit: Int = 200): List<UserRow> = withConn { conn ->
         conn.prepareStatement(
-            "SELECT id,email,name,password_hash,created_at,google_sub,banned FROM users ORDER BY id LIMIT ?"
+            "SELECT id,email,name,password_hash,created_at,google_sub,banned,premium FROM users ORDER BY id LIMIT ?"
         ).use { ps ->
             ps.setInt(1, limit.coerceIn(1, 1000))
             ps.executeQuery().use { rs -> buildList { while (rs.next()) add(userRow(rs)) } }
@@ -723,28 +828,31 @@ class Db(
         rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4) ?: "", rs.getString(5),
         rs.getString(6), rs.getString(7) ?: "", rs.getString(8) ?: "unknown", rs.getString(9),
         rs.getLong(10).takeIf { !rs.wasNull() }, rs.getLong(11), rs.getLong(12),
+        rs.getString(13), rs.getString(14) ?: "api_key",
     )
 
     private val providerKeyCols =
-        "id,user_id,provider,label,base_url,key_encrypted,masked,status,status_detail,last_checked_at,created_at,updated_at"
+        "id,user_id,provider,label,base_url,key_encrypted,masked,status,status_detail,last_checked_at,created_at,updated_at,model,auth_method"
 
     fun createProviderKey(
         userId: Long, provider: String, label: String, baseUrl: String?,
         keyEncrypted: String?, masked: String, status: String, statusDetail: String?,
+        model: String? = null, authMethod: String = "api_key",
     ): ProviderKeyRow = withConn { conn ->
         val now = System.currentTimeMillis()
         conn.prepareStatement(
-            """INSERT INTO provider_keys(user_id,provider,label,base_url,key_encrypted,masked,status,status_detail,last_checked_at,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO provider_keys(user_id,provider,label,base_url,key_encrypted,masked,status,status_detail,last_checked_at,created_at,updated_at,model,auth_method)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             Statement.RETURN_GENERATED_KEYS,
         ).use { ps ->
             ps.setLong(1, userId); ps.setString(2, provider); ps.setString(3, label)
             ps.setString(4, baseUrl); ps.setString(5, keyEncrypted); ps.setString(6, masked)
             ps.setString(7, status); ps.setString(8, statusDetail); ps.setLong(9, now)
-            ps.setLong(10, now); ps.setLong(11, now); ps.executeUpdate()
+            ps.setLong(10, now); ps.setLong(11, now); ps.setString(12, model)
+            ps.setString(13, authMethod); ps.executeUpdate()
             ps.generatedKeys.use { rs ->
                 rs.next()
-                ProviderKeyRow(rs.getLong(1), userId, provider, label, baseUrl, keyEncrypted, masked, status, statusDetail, now, now, now)
+                ProviderKeyRow(rs.getLong(1), userId, provider, label, baseUrl, keyEncrypted, masked, status, statusDetail, now, now, now, model, authMethod)
             }
         }
     }
@@ -766,18 +874,20 @@ class Db(
     fun updateProviderKey(
         userId: Long, id: Long, label: String, baseUrl: String?,
         keyEncrypted: String?, masked: String?, status: String, statusDetail: String?,
+        model: String? = null,
     ): ProviderKeyRow? = withConn { conn ->
         val now = System.currentTimeMillis()
         val sql = if (keyEncrypted != null)
-            "UPDATE provider_keys SET label=?,base_url=?,key_encrypted=?,masked=?,status=?,status_detail=?,last_checked_at=?,updated_at=? WHERE user_id=? AND id=?"
+            "UPDATE provider_keys SET label=?,base_url=?,key_encrypted=?,masked=?,status=?,status_detail=?,last_checked_at=?,updated_at=?,model=? WHERE user_id=? AND id=?"
         else
-            "UPDATE provider_keys SET label=?,base_url=?,status=?,status_detail=?,last_checked_at=?,updated_at=? WHERE user_id=? AND id=?"
+            "UPDATE provider_keys SET label=?,base_url=?,status=?,status_detail=?,last_checked_at=?,updated_at=?,model=? WHERE user_id=? AND id=?"
         val updated = conn.prepareStatement(sql).use { ps ->
             var i = 1
             ps.setString(i++, label); ps.setString(i++, baseUrl)
             if (keyEncrypted != null) { ps.setString(i++, keyEncrypted); ps.setString(i++, masked ?: "") }
             ps.setString(i++, status); ps.setString(i++, statusDetail)
-            ps.setLong(i++, now); ps.setLong(i++, now); ps.setLong(i++, userId); ps.setLong(i, id)
+            ps.setLong(i++, now); ps.setLong(i++, now); ps.setString(i++, model)
+            ps.setLong(i++, userId); ps.setLong(i, id)
             ps.executeUpdate()
         }
         if (updated == 0) null else conn.prepareStatement(
@@ -863,5 +973,265 @@ class Db(
             ps.setLong(1, cutoffMs); ps.executeUpdate()
         }
         paths
+    }
+
+    // ---- media rows (list/get/delete for the media library endpoints) ----
+    private fun mediaRow(rs: java.sql.ResultSet) = MediaRow(
+        rs.getString(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getString(5),
+        rs.getLong(6), rs.getString(7), rs.getLong(8),
+    )
+
+    fun mediaById(userId: Long, id: String): MediaRow? = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT id,user_id,filename,mime,kind,size,path,created_at FROM media_files WHERE user_id=? AND id=?"
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setString(2, id)
+            ps.executeQuery().use { rs -> if (rs.next()) mediaRow(rs) else null }
+        }
+    }
+
+    fun listMedia(userId: Long, limit: Int = 50): List<MediaRow> = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT id,user_id,filename,mime,kind,size,path,created_at FROM media_files WHERE user_id=? ORDER BY created_at DESC LIMIT ?"
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setInt(2, limit.coerceIn(1, 200))
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(mediaRow(rs)) } }
+        }
+    }
+
+    /** Deletes the row; returns its file path (caller removes the file), or null. */
+    fun deleteMedia(userId: Long, id: String): String? = withConn { conn ->
+        val path = conn.prepareStatement("SELECT path FROM media_files WHERE user_id=? AND id=?").use { ps ->
+            ps.setLong(1, userId); ps.setString(2, id)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        } ?: return@withConn null
+        conn.prepareStatement("DELETE FROM media_files WHERE user_id=? AND id=?").use { ps ->
+            ps.setLong(1, userId); ps.setString(2, id); ps.executeUpdate()
+        }
+        path
+    }
+
+    // ---- companion chat sessions (share/export/fork/undo) ----
+    private fun chatSessionRow(rs: java.sql.ResultSet) = ChatSessionRow(
+        rs.getString(1), rs.getLong(2), rs.getString(3) ?: "", rs.getString(4),
+        rs.getLong(5), rs.getLong(6), rs.getString(7) != null, rs.getString(8), rs.getInt(9),
+    )
+
+    private val chatSessionCols =
+        "s.id,s.user_id,s.title,s.model,s.created_at,s.updated_at,s.share_hash,s.forked_from," +
+            "(SELECT COUNT(*) FROM chat_messages m WHERE m.session_id=s.id)"
+
+    fun createChatSession(
+        userId: Long, title: String, model: String?, forkedFrom: String? = null,
+    ): ChatSessionRow = withConn { conn ->
+        val now = System.currentTimeMillis()
+        val id = UUID.randomUUID().toString()
+        conn.prepareStatement(
+            "INSERT INTO chat_sessions(id,user_id,title,model,forked_from,created_at,updated_at) VALUES(?,?,?,?,?,?,?)"
+        ).use { ps ->
+            ps.setString(1, id); ps.setLong(2, userId); ps.setString(3, title)
+            ps.setString(4, model); ps.setString(5, forkedFrom)
+            ps.setLong(6, now); ps.setLong(7, now); ps.executeUpdate()
+        }
+        ChatSessionRow(id, userId, title, model, now, now, false, forkedFrom, 0)
+    }
+
+    fun listChatSessions(userId: Long, limit: Int = 100): List<ChatSessionRow> = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT $chatSessionCols FROM chat_sessions s WHERE s.user_id=? ORDER BY s.updated_at DESC LIMIT ?"
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setInt(2, limit.coerceIn(1, 500))
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(chatSessionRow(rs)) } }
+        }
+    }
+
+    fun chatSessionById(userId: Long, id: String): ChatSessionRow? = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT $chatSessionCols FROM chat_sessions s WHERE s.user_id=? AND s.id=?"
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setString(2, id)
+            ps.executeQuery().use { rs -> if (rs.next()) chatSessionRow(rs) else null }
+        }
+    }
+
+    fun chatSessionByShareHash(shareHash: String): ChatSessionRow? = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT $chatSessionCols FROM chat_sessions s WHERE s.share_hash=?"
+        ).use { ps ->
+            ps.setString(1, shareHash)
+            ps.executeQuery().use { rs -> if (rs.next()) chatSessionRow(rs) else null }
+        }
+    }
+
+    fun updateChatSession(userId: Long, id: String, title: String?, model: String?): ChatSessionRow? =
+        withConn { conn ->
+            val updated = conn.prepareStatement(
+                """UPDATE chat_sessions SET title=COALESCE(?,title), model=COALESCE(?,model), updated_at=?
+                   WHERE user_id=? AND id=?"""
+            ).use { ps ->
+                ps.setString(1, title); ps.setString(2, model)
+                ps.setLong(3, System.currentTimeMillis()); ps.setLong(4, userId); ps.setString(5, id)
+                ps.executeUpdate()
+            }
+            if (updated == 0) null else conn.prepareStatement(
+                "SELECT $chatSessionCols FROM chat_sessions s WHERE s.user_id=? AND s.id=?"
+            ).use { ps ->
+                ps.setLong(1, userId); ps.setString(2, id)
+                ps.executeQuery().use { rs -> if (rs.next()) chatSessionRow(rs) else null }
+            }
+        }
+
+    fun deleteChatSession(userId: Long, id: String): Boolean = withConn { conn ->
+        conn.prepareStatement("DELETE FROM chat_sessions WHERE user_id=? AND id=?").use { ps ->
+            ps.setLong(1, userId); ps.setString(2, id); ps.executeUpdate() > 0
+        }
+    }
+
+    fun setChatShareHash(userId: Long, id: String, shareHash: String?): Boolean = withConn { conn ->
+        conn.prepareStatement(
+            "UPDATE chat_sessions SET share_hash=?, updated_at=? WHERE user_id=? AND id=?"
+        ).use { ps ->
+            ps.setString(1, shareHash); ps.setLong(2, System.currentTimeMillis())
+            ps.setLong(3, userId); ps.setString(4, id); ps.executeUpdate() > 0
+        }
+    }
+
+    fun listChatMessages(sessionId: String, limit: Int = 1000): List<ChatMessageRow> = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT id,session_id,role,content,created_at FROM chat_messages WHERE session_id=? ORDER BY id LIMIT ?"
+        ).use { ps ->
+            ps.setString(1, sessionId); ps.setInt(2, limit.coerceIn(1, 5000))
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(ChatMessageRow(
+                        rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5),
+                    ))
+                }
+            }
+        }
+    }
+
+    fun appendChatMessage(sessionId: String, role: String, content: String): ChatMessageRow =
+        withConn { conn ->
+            val now = System.currentTimeMillis()
+            val id = conn.prepareStatement(
+                "INSERT INTO chat_messages(session_id,role,content,created_at) VALUES(?,?,?,?)",
+                Statement.RETURN_GENERATED_KEYS,
+            ).use { ps ->
+                ps.setString(1, sessionId); ps.setString(2, role); ps.setString(3, content)
+                ps.setLong(4, now); ps.executeUpdate()
+                ps.generatedKeys.use { rs -> rs.next(); rs.getLong(1) }
+            }
+            conn.prepareStatement("UPDATE chat_sessions SET updated_at=? WHERE id=?").use { ps ->
+                ps.setLong(1, now); ps.setString(2, sessionId); ps.executeUpdate()
+            }
+            ChatMessageRow(id, sessionId, role, content, now)
+        }
+
+    /** Removes the newest [count] messages; returns how many were removed. */
+    fun deleteLastChatMessages(sessionId: String, count: Int): Int = withConn { conn ->
+        val ids = conn.prepareStatement(
+            "SELECT id FROM chat_messages WHERE session_id=? ORDER BY id DESC LIMIT ?"
+        ).use { ps ->
+            ps.setString(1, sessionId); ps.setInt(2, count.coerceIn(1, 500))
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
+        }
+        if (ids.isEmpty()) return@withConn 0
+        val placeholders = ids.joinToString(",") { "?" }
+        val removed = conn.prepareStatement(
+            "DELETE FROM chat_messages WHERE session_id=? AND id IN ($placeholders)"
+        ).use { ps ->
+            ps.setString(1, sessionId)
+            ids.forEachIndexed { index, mid -> ps.setLong(index + 2, mid) }
+            ps.executeUpdate()
+        }
+        conn.prepareStatement("UPDATE chat_sessions SET updated_at=? WHERE id=?").use { ps ->
+            ps.setLong(1, System.currentTimeMillis()); ps.setString(2, sessionId); ps.executeUpdate()
+        }
+        removed
+    }
+
+    // ---- organized user settings (one JSON object per section) ----
+    fun userSettings(userId: Long): Map<String, String> = withConn { conn ->
+        conn.prepareStatement("SELECT section,json FROM user_settings WHERE user_id=?").use { ps ->
+            ps.setLong(1, userId)
+            ps.executeQuery().use { rs ->
+                buildMap { while (rs.next()) put(rs.getString(1), rs.getString(2)) }
+            }
+        }
+    }
+
+    fun saveUserSetting(userId: Long, section: String, json: String) = withConn { conn ->
+        conn.prepareStatement(
+            """INSERT INTO user_settings(user_id,section,json,updated_at) VALUES(?,?,?,?)
+               ON CONFLICT(user_id,section) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at"""
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setString(2, section); ps.setString(3, json)
+            ps.setLong(4, System.currentTimeMillis()); ps.executeUpdate()
+        }
+        Unit
+    }
+
+    // ---- unauthenticated OAuth login flows (Google/GitHub sign-in) ----
+    fun saveOAuthLoginFlow(state: String, provider: String, verifier: String, ttlMs: Long) =
+        withConn { conn ->
+            val now = System.currentTimeMillis()
+            conn.prepareStatement(
+                "INSERT INTO oauth_login_flows(state,provider,code_verifier,created_at,expires_at) VALUES(?,?,?,?,?)"
+            ).use { ps ->
+                ps.setString(1, state); ps.setString(2, provider); ps.setString(3, verifier)
+                ps.setLong(4, now); ps.setLong(5, now + ttlMs); ps.executeUpdate()
+            }
+            Unit
+        }
+
+    /** Consumes a login state (single use, unexpired only). */
+    fun consumeOAuthLoginFlow(state: String): OAuthLoginFlowRow? = withConn { conn ->
+        val row = conn.prepareStatement(
+            "SELECT state,provider,code_verifier,created_at,expires_at,user_id,exchange_hash FROM oauth_login_flows WHERE state=?"
+        ).use { ps ->
+            ps.setString(1, state)
+            ps.executeQuery().use { rs ->
+                if (rs.next()) OAuthLoginFlowRow(
+                    rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
+                    rs.getLong(6).takeIf { !rs.wasNull() }, rs.getString(7),
+                ) else null
+            }
+        }
+        if (row != null) conn.prepareStatement("DELETE FROM oauth_login_flows WHERE state=?").use { ps ->
+            ps.setString(1, state); ps.executeUpdate()
+        }
+        if (row == null || row.expiresAt < System.currentTimeMillis()) null else row
+    }
+
+    /** After a successful callback: park a one-time exchange code (hashed) for the client. */
+    fun saveOAuthExchange(exchangeHash: String, provider: String, userId: Long, ttlMs: Long) =
+        withConn { conn ->
+            val now = System.currentTimeMillis()
+            conn.prepareStatement(
+                """INSERT INTO oauth_login_flows(state,provider,code_verifier,created_at,expires_at,user_id,exchange_hash)
+                   VALUES(?,?,?,?,?,?,?)"""
+            ).use { ps ->
+                ps.setString(1, "exchange:$exchangeHash"); ps.setString(2, provider); ps.setString(3, "")
+                ps.setLong(4, now); ps.setLong(5, now + ttlMs); ps.setLong(6, userId)
+                ps.setString(7, exchangeHash); ps.executeUpdate()
+            }
+            Unit
+        }
+
+    /** Redeems a one-time exchange code hash -> user id (deleted on use). */
+    fun consumeOAuthExchange(exchangeHash: String): Long? = withConn { conn ->
+        val row = conn.prepareStatement(
+            "SELECT user_id,expires_at FROM oauth_login_flows WHERE exchange_hash=?"
+        ).use { ps ->
+            ps.setString(1, exchangeHash)
+            ps.executeQuery().use { rs ->
+                if (rs.next()) rs.getLong(1).takeIf { !rs.wasNull() } to rs.getLong(2) else null
+            }
+        }
+        if (row != null) conn.prepareStatement("DELETE FROM oauth_login_flows WHERE exchange_hash=?").use { ps ->
+            ps.setString(1, exchangeHash); ps.executeUpdate()
+        }
+        if (row == null || row.second < System.currentTimeMillis()) null else row.first
     }
 }

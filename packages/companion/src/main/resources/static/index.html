@@ -2,11 +2,11 @@
 <html lang="fa" dir="rtl" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<title>Easy Dev — Zen</title>
+<title>easy_dev — Zen</title>
 <meta name="description" content="Easy Dev Zen: free models with visible routing. هر جواب نشون می‌ده کدوم مدل، با چه تأخیری، از چه مسیری جواب داد.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Vazirmatn:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <script>/* theme before paint: no flash */
 try{var th=localStorage.getItem("edc.theme");if(!th)th=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=th;
 var lg=localStorage.getItem("edc.lang")||"fa";document.documentElement.lang=lg;document.documentElement.dir=lg==="fa"?"rtl":"ltr";}catch(e){}
@@ -18,25 +18,25 @@ var lg=localStorage.getItem("edc.lang")||"fa";document.documentElement.lang=lg;d
  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
  --fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-14:14px;--fs-16:16px;--fs-18:18px;--fs-22:22px;--fs-28:28px;--fs-40:clamp(30px,4.6vw,44px);
  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--sp-7:48px;--sp-8:72px;
- --r-1:4px;--r-2:6px;--r-3:10px;
+ --r-1:6px;--r-2:10px;--r-3:16px;
  --ease:cubic-bezier(.2,.7,.2,1);--dur-1:120ms;--dur-2:180ms;--dur-3:240ms;
  --wrap:1180px;
 }
 html[data-theme="dark"]{
- --bg:#141210;--surface:#1C1915;--surface-2:#24201A;--inset:#0F0D0B;
- --border:#332E25;--border-strong:#4C4536;
- --text:#EDE8DC;--muted:#ACA28F;--faint:#8A8069;
- --accent:#C8F542;--accent-hover:#D6FF5C;--on-accent:#1B2104;--accent-text:#C8F542;--accent-wash:rgba(200,245,66,.09);
- --ok:#93BC6E;--warn:#D9A441;--err:#DE7A68;--info:#8FA9B8;
- --shadow:0 18px 44px rgba(0,0,0,.45);
+ --bg:#262624;--surface:#30302E;--surface-2:#3A3A37;--inset:#1F1F1D;
+ --border:#44443F;--border-strong:#5C5B54;
+ --text:#F5F4ED;--muted:#C2C0B6;--faint:#9C9A90;
+ --accent:#D97757;--accent-hover:#E08A6D;--on-accent:#FFFFFF;--accent-text:#E8A58C;--accent-wash:rgba(217,119,87,.14);
+ --ok:#9DBE8C;--warn:#D9A441;--err:#E08A7A;--info:#9DB8C4;
+ --shadow:0 16px 40px rgba(0,0,0,.35);
 }
 html[data-theme="light"]{
- --bg:#F4EFE3;--surface:#FCF9F1;--surface-2:#EFE9DA;--inset:#ECE5D4;
- --border:#DCD2BB;--border-strong:#B7AB8E;
- --text:#221E15;--muted:#655C49;--faint:#6E6350;
- --accent:#C8F542;--accent-hover:#B4E62E;--on-accent:#1B2104;--accent-text:#4E6B00;--accent-wash:rgba(110,150,0,.10);
+ --bg:#F5F4ED;--surface:#FAF9F5;--surface-2:#EFEDE3;--inset:#ECE9DE;
+ --border:#E3E0D2;--border-strong:#C9C5B2;
+ --text:#1F1E1B;--muted:#5E5D56;--faint:#7A786C;
+ --accent:#D97757;--accent-hover:#C4643F;--on-accent:#FFFFFF;--accent-text:#B4552D;--accent-wash:rgba(217,119,87,.12);
  --ok:#4E7A34;--warn:#96690F;--err:#B2442F;--info:#47697E;
- --shadow:0 18px 44px rgba(60,50,20,.16);
+ --shadow:0 16px 40px rgba(60,50,30,.12);
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -46,9 +46,18 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);fon
 a{color:var(--accent-text);text-decoration:none}
 a:hover{text-decoration:underline;text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--accent-text);outline-offset:2px;border-radius:2px}
-h1,h2,h3{line-height:1.35;margin:0;font-weight:800}
+h1,h2,h3{line-height:1.35;margin:0;font-weight:700;font-family:"Fraunces","Vazirmatn",Tahoma,serif;letter-spacing:-.01em}
 p{margin:0}
 .mono{font-family:var(--mono);font-size:.92em;letter-spacing:-.01em}
+.brand,.ltr{direction:ltr;unicode-bidi:isolate}
+.brand{font-family:var(--mono);font-weight:700;letter-spacing:-.02em}
+.msg .body,.card .desc,.spec-row p{unicode-bidi:plaintext}
+.gen-img{max-width:100%;border-radius:var(--r-3);border:1px solid var(--border);display:block}
+.chip-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:var(--sp-3)}
+.feat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--sp-4)}
+.feat-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-3);padding:var(--sp-4)}
+.feat-card h3{font-size:var(--fs-16);margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.feat-card p{color:var(--muted);font-size:var(--fs-14)}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:var(--fs-13)}
 .hidden{display:none!important}
@@ -349,7 +358,7 @@ footer.site a{color:var(--muted)}
 </defs></svg>
 
 <header class="top"><div class="wrap top-in">
- <a class="wordmark" href="#/"><span class="tick" aria-hidden="true"></span>easydev<span class="sub">ZEN</span></a>
+ <a class="wordmark" href="#/"><span class="tick" aria-hidden="true"></span><bdi class="brand" dir="ltr">easy_dev</bdi><span class="sub">ZEN</span></a>
  <nav class="main" id="mainNav" aria-label="main"></nav>
  <div class="top-actions">
   <button class="icon-btn wide" id="langBtn" type="button"></button>
@@ -363,7 +372,7 @@ footer.site a{color:var(--muted)}
 <main id="app" class="wrap"></main>
 
 <footer class="site"><div class="wrap">
- <span class="mono">easydev zen</span><span id="footVer" class="mono"></span>
+ <bdi class="brand" dir="ltr">easy_dev</bdi><span class="mono">zen</span><span id="footVer" class="mono"></span>
  <nav id="footNav"></nav>
 </div></footer>
 
@@ -381,17 +390,17 @@ demoTitle:"zen — چت",demoSample:"داده نمونه",demoReplay:"پخش د�
 demoDirect:"مستقیم",demoFallback:"فالبک ابری",demoLocal:"تا لوکال",
 demoQ:"یه تابع بنویس که فایل CSV رو بخونه و میانگین ستون price رو برگردونه.",
 demoA:"حتماً. با csv.DictReader می‌خونمش و ردیف‌های خالی رو رد می‌کنم:\n\ndef avg_price(path):\n    rows = list(csv.DictReader(open(path)))\n    vals = [float(r[\"price\"]) for r in rows if r[\"price\"]]\n    return sum(vals) / len(vals)",
-you:"تو",assistant:"easydev",
+you:"تو",assistant:"easy_dev",
 howTitle:"مسیریابی، نه جادو",howLede:"درخواستت اول می‌ره سراغ کلید خودت اگه وصل کرده باشی، بعد استخر رایگان، آخرش مدل لوکال. هر پرش توی نوار مسیر ثبت می‌شه — موفق یا ناموفق، با دلیلش.",
 spec1t:"نوار مسیر زیر هر جواب",spec1:"مدل واقعی، تأخیر، اولین توکن، سرعت تولید و زنجیره فالبک. هیچ جوابی بی‌امضا نمیاد.",
 spec2t:"کلید تو، اولویت تو",spec2:"کلید Groq، Gemini، OpenRouter یا هر ارائه‌دهنده OpenAI-compatible رو وصل کن؛ AES-GCM رمزنگاری می‌شه و قبل از استخر رایگان استفاده می‌شه. وضعیت اتصال صادقانه نشون داده می‌شه، نه نمایشی.",
 spec3t:"لوکال، آخرین سنگر",spec3:"Ollama روی ماشین خودت رو پیدا می‌کنه. وقتی ابرها خوابن، جواب از خونه میاد — با برچسب local.",
-spec4t:"سرورت رو از هرجا کنترل کن",spec4:"سرور easydev خودت رو ذخیره کن و از اپ یا مرورگر از طریق پروکسی امن وصل شو؛ پورت ۴۰۹۶ لازم نیست روی اینترنت باز باشه.",
+spec4t:"سرورت رو از هرجا کنترل کن",spec4:"سرور easy_dev خودت رو ذخیره کن و از اپ یا مرورگر از طریق پروکسی امن وصل شو؛ پورت ۴۰۹۶ لازم نیست روی اینترنت باز باشه.",
 modelsTitle:"مدل‌ها و وضعیت زنده",modelsLede:"نام‌های مستعار Zen روی زنجیره‌ای از ارائه‌دهنده‌ها سوارن. این جدول از همین سرور خونده می‌شه، نه از روی کاغذ.",
 colModel:"مدل",colOwner:"ارائه‌دهنده",colBadges:"برچسب",colCaps:"توانایی",colResolves:"الان حل می‌شه به",colChain:"زنجیره",
 modelsSignIn:"برای جدول زنده کامل وارد شو.",refresh:"تازه‌سازی",loading:"در حال بارگذاری…",
 apkTitle:"اپ اندروید",apkText:"همون حساب، همون مدل‌ها، همون نوار مسیر — روی گوشی. سرور از قبل پر شده؛ فقط ثبت‌نام کن.",
-cliTitle:"یا از ترمینال",cliText:"سرور easydev رو روی ماشین خودت روشن کن و آدرسش رو توی داشبورد ذخیره کن:",
+cliTitle:"یا از ترمینال",cliText:"سرور easy_dev رو روی ماشین خودت روشن کن و آدرسش رو توی داشبورد ذخیره کن:",
 docsTitle:"مستندات",privacyTitle:"حریم خصوصی",
 privacyText:"رمزها با bcrypt هش می‌شن. کلید ارائه‌دهنده‌ها و توکن سرورها با AES-GCM رمزنگاری می‌شن و هیچ‌وقت به مرورگر برگردونده نمی‌شن. کلیدهای Zen فقط به‌صورت هش ذخیره می‌شن. فایل‌های آپلودی بعد از مدت نگهداری خودکار پاک می‌شن. حذف حساب، همه داده‌ها رو پاک می‌کنه.",
 zenDocsTitle:"استفاده از Zen با هر کلاینتی",zenDocsText:"مدل‌ها: easydev-free-fast / code / vision / reasoning و auto. سهمیه هر کاربر: درخواست در دقیقه و توکن در روز. Tool calling پاس داده می‌شه و خطای یک ارائه‌دهنده خودکار می‌ره سراغ بعدی — و توی هدرهای X-EasyDev-Model و X-EasyDev-Hops گزارش می‌شه.",
@@ -405,11 +414,11 @@ testMode:"حالت تست: این نسخه برای تست است؛ داده‌�
 offline:"آفلاینی. اتصال که برگشت، خودکار ادامه می‌دیم.",
 dashTitle:"داشبورد",usage:"مصرف امروز",reqToday:"درخواست امروز",tokToday:"توکن امروز",quotaDay:"سهمیه روزانه",perMin:"در دقیقه",
 recent:"درخواست‌های اخیر",colTime:"زمان",colAlias:"نام مستعار",colTokens:"توکن",colStatus:"وضعیت",
-myServers:"سرورهای من",addServer:"افزودن سرور",serverName:"نام سرور",serverUrl:"آدرس سرور easydev",
+myServers:"سرورهای من",addServer:"افزودن سرور",serverName:"نام سرور",serverUrl:"آدرس سرور easy_dev",
 serverToken:"توکن / رمز سرور (اختیاری)",tokenNote:"توکن رمزنگاری‌شده ذخیره می‌شه و فقط برای پروکسی استفاده می‌شه.",
 hasToken:"توکن ذخیره شده",noToken:"بدون توکن",test:"تست اتصال",del:"حذف",copyProxy:"کپی آدرس پروکسی",
 copied:"کپی شد",testing:"در حال تست…",testOk:"متصل شد — نسخه ",testFail:"اتصال نشد: ",
-noServers:"هنوز سروری ذخیره نکردی.",noServersHint:"آدرس سرور easydev خودت رو اضافه کن تا از اپ و مرورگر بهش وصل شی.",
+noServers:"هنوز سروری ذخیره نکردی.",noServersHint:"آدرس سرور easy_dev خودت رو اضافه کن تا از اپ و مرورگر بهش وصل شی.",
 zenKeys:"کلیدهای API زن",zenKeysNote:"برای استفاده از /v1 با هر کلاینت OpenAI-compatible. کلید فقط یک بار نشون داده می‌شه؛ همون لحظه کپیش کن.",
 createKey:"ساخت کلید",keyNamePh:"نام کلید (مثلاً default)",revoke:"لغو",revoked:"لغو شده",noKeys:"کلیدی نداری هنوز.",
 chatTitle:"چت وب",chatSub:"هر جواب با نوار مسیرش میاد.",modelPick:"مدل",grpConnected:"متصل (کلید تو)",grpFree:"رایگان (Zen)",grpLocal:"لوکال",
@@ -427,11 +436,27 @@ catalog:"کاتالوگ ارائه‌دهنده‌ها",needsKey:"کلید می�
 settingsTitle:"تنظیمات",account:"حساب",role:"نقش",theme:"تم",themeDark:"تیره",themeLight:"روشن",language:"زبان",
 sessions:"نشست‌های فعال",noSessions:"نشست فعالی ثبت نشده.",revokeSession:"بستن نشست",thisDevice:"این دستگاه",
 logoutEverywhere:"خروج از همه دستگاه‌ها",deleteAccount:"حذف حساب",deleteConfirm:"حساب و همه داده‌ها حذف بشه؟ برگشتی نیست.",
-adminTitle:"مدیریت",adminUsers:"کاربرها",ban:"بن",unban:"رفع بن",banned:"بن شده",
+adminTitle:"مدیریت",adminUsers:"کاربرها",ban:"بن",unban:"رفع بن",banned:"بن شده",premium:"پرمیوم",makePremium:"پرمیوم کن",removePremium:"حذف پرمیوم",adminLogin:"ورود ادمین",username:"نام کاربری",password:"رمز عبور",adminLogout:"خروج ادمین",usageToday:"مصرف امروز",noQuota:"بدون سهمیه",
 provHealth:"سلامت ارائه‌دهنده‌ها",colKeys:"کلید سالم / کل",colOkFail:"موفق / ناموفق",notConfigured:"تنظیم نشده",
 empty:"چیزی اینجا نیست.",retry:"دوباره تلاش کن",loadFail:"بارگذاری نشد.",free:"رایگان",local:"لوکال",ownKey:"کلید تو",
 latency:"تأخیر",ttft:"توکن اول",tokPerSec:"توکن/ثانیه",tokens:"توکن",via:"مسیر",
 proxyNote:"در اپ موبایل، به‌جای آدرس مستقیم سرور، آدرس پروکسی سرورت رو وارد کن (مثلاً ‎/proxy/1‎ روی همین دامنه) و توکن دسترسی companion رو بذار.",
+navFeatures:"قابلیت‌ها",navMedia:"مدیا",
+spec5t:"اتصال پرمیوم، صادقانه",spec5:"کلید رسمی OpenAI/Anthropic یا OAuth اوپن‌روتر/گوگل/گیت‌هاب رو وصل کن. اشتراک ChatGPT Plus و Claude Pro مستقیم وصل نمی‌شه — API رسمی برای اپ‌های دیگه ندارن؛ راه درست کلید API یا OpenRouterه.",
+spec6t:"مدیا: ساخت و فهمیدن",spec6:"با یه پرامپت عکس بساز (Pollinations، سمت سرور)، عکس و ویدیو رو تحلیل کن و ویس رو به متن تبدیل کن — مدل بینایی ابری یا moondream لوکال، فریم‌های ffmpeg و Whisper لوکال.",
+spec7t:"ایجنت، ابزار، MCP، اسکیل",spec7:"کاتالوگ زنده قابلیت‌ها از خود سرور خونده می‌شه: ایجنت‌ها، ابزارها با وضعیت واقعی، سرورهای MCP، اسکیل‌ها و دستورهای اسلش. سشن چت هم اشتراک، خروجی، فورک و آن‌دو داره.",
+subscriptionTitle:"درباره اشتراک‌های پرمیوم",subscriptionNote:"اشتراک ChatGPT Plus / Claude Pro مستقیم به easy_dev وصل نمی‌شه: OpenAI و Anthropic برای این پلن‌ها API یا OAuth رسمی برای اپ‌های دیگه نمی‌دن. راه رسمی: کلید API خود OpenAI/Anthropic رو وصل کن، یا با OAuth اوپن‌روتر به مدل‌های GPT/Claude برس.",
+connectGoogle:"اتصال گوگل (OAuth)",connectGithub:"اتصال گیت‌هاب (OAuth)",oauthNotConfigured:"OAuth روی این سرور تنظیم نشده؛ کلید API همچنان کار می‌کنه.",
+modelIdOpt:"آیدی مدل (اختیاری؛ برای Custom لازم)",validateKey:"تست کلید",revokeConn:"لغو اتصال",signInGithub:"ورود با گیت‌هاب",signInGoogleOauth:"ورود با گوگل (OAuth)",
+featuresTitle:"قابلیت‌ها",featuresSub:"کاتالوگ زنده از سرور: ایجنت، ابزار، MCP، اسکیل و دستور اسلش — با وضعیت واقعی هرکدوم.",
+featAgents:"ایجنت‌ها",featTools:"ابزارها",featMcp:"سرورهای MCP",featSkills:"اسکیل‌ها",featSlash:"دستورهای اسلش",featSearch:"جستجو در قابلیت‌ها…",
+mediaTitle:"مدیا",mediaSub:"عکس بساز، عکس/ویدیو/ویس رو تحلیل کن.",
+genImage:"ساخت عکس",genPrompt:"پرامپت عکس",genPromptPh:"مثلاً: یه گربه فضانورد روی ماه، نور سینمایی",genBtn:"بساز",generating:"در حال ساخت…",genDownload:"دانلود عکس",
+analyzeTitle:"تحلیل فایل",analyzeHint:"عکس، ویدیو یا ویس انتخاب کن؛ نتیجه با هشدارهای صادقانه برمی‌گرده.",analyzeBtn:"تحلیل کن",analyzing:"در حال تحلیل…",
+mediaLibrary:"کتابخانه مدیا",noMedia:"هنوز فایلی نداری.",
+sessSave:"ذخیره سشن",sessFork:"فورک",sessShare:"اشتراک",sessExport:"خروجی",sessUndo:"آن‌دو",sessSaved:"سشن ذخیره شد",sessShared:"لینک اشتراک کپی شد",
+settingsOrganized:"تنظیمات سازمان‌یافته",setGeneral:"عمومی",setChat:"چت",setConnect:"اتصال",setMedia:"مدیا",setPrivacy:"حریم خصوصی",
+setDefaultModel:"مدل پیش‌فرض",setStreaming:"استریم پاسخ",setPreferOwn:"اولویت با کلید خودم",setImageModel:"مدل ساخت عکس",setSave:"ذخیره تنظیمات",setSaved:"تنظیمات ذخیره شد",
 footNote:"ساخته‌شده برای توسعه‌دهنده‌ها؛ مسیر هر جواب شفافه."},
 en:{navHome:"Home",navChat:"Chat",navModels:"Models",navConnect:"Connect AI",navDash:"Dashboard",navDocs:"Docs",
 navPrivacy:"Privacy",navSettings:"Settings",navAdmin:"Admin",signIn:"Sign in",signOut:"Log out",register:"Register",
@@ -443,17 +468,17 @@ demoTitle:"zen — chat",demoSample:"sample data",demoReplay:"Replay",
 demoDirect:"Direct",demoFallback:"Cloud fallback",demoLocal:"Down to local",
 demoQ:"Write a function that reads a CSV file and returns the average of the price column.",
 demoA:"Sure — csv.DictReader, skipping empty rows:\n\ndef avg_price(path):\n    rows = list(csv.DictReader(open(path)))\n    vals = [float(r[\"price\"]) for r in rows if r[\"price\"]]\n    return sum(vals) / len(vals)",
-you:"you",assistant:"easydev",
+you:"you",assistant:"easy_dev",
 howTitle:"Routing, not magic",howLede:"Your request goes to your own key first if you connected one, then the free pool, then a local model. Every hop is recorded on the route strip — success or failure, with the reason.",
 spec1t:"A route strip under every answer",spec1:"The real model, latency, time to first token, generation speed and the fallback chain. No answer arrives unsigned.",
 spec2t:"Your key, your priority",spec2:"Connect Groq, Gemini, OpenRouter or any OpenAI-compatible provider; stored AES-GCM encrypted and used before the free pool. Connection status is measured, not decorative.",
 spec3t:"Local, the last resort",spec3:"Detects Ollama on your machine. When the clouds are asleep, the answer comes from home — labelled local.",
-spec4t:"Control your server from anywhere",spec4:"Save your easydev server and reach it from the app or browser through a secure proxy; port 4096 never has to face the internet.",
+spec4t:"Control your server from anywhere",spec4:"Save your easy_dev server and reach it from the app or browser through a secure proxy; port 4096 never has to face the internet.",
 modelsTitle:"Models & live status",modelsLede:"Zen aliases ride on a chain of providers. This table is read from this server, not from a brochure.",
 colModel:"Model",colOwner:"Provider",colBadges:"Badges",colCaps:"Capabilities",colResolves:"Resolves to now",colChain:"Chain",
 modelsSignIn:"Sign in for the full live table.",refresh:"Refresh",loading:"Loading…",
 apkTitle:"Android app",apkText:"Same account, same models, same route strip — on your phone. Server prefilled; just register.",
-cliTitle:"Or from the terminal",cliText:"Start the easydev server on your machine, then save its address in the dashboard:",
+cliTitle:"Or from the terminal",cliText:"Start the easy_dev server on your machine, then save its address in the dashboard:",
 docsTitle:"Docs",privacyTitle:"Privacy",
 privacyText:"Passwords are bcrypt-hashed. Provider keys and server tokens are AES-GCM encrypted and never returned to the browser. Zen API keys are stored hashed only. Uploaded media is auto-deleted after the retention window. Deleting your account removes all your data.",
 zenDocsTitle:"Use Zen from any client",zenDocsText:"Models: easydev-free-fast / code / vision / reasoning and auto. Per-user quotas: requests/minute and tokens/day. Tool calling is passed through and a provider failure falls back automatically — reported in the X-EasyDev-Model and X-EasyDev-Hops headers.",
@@ -467,11 +492,11 @@ testMode:"Test mode: this deployment is for testing; data may be wiped and model
 offline:"You're offline. We'll pick up automatically when the connection returns.",
 dashTitle:"Dashboard",usage:"Usage today",reqToday:"requests today",tokToday:"tokens today",quotaDay:"daily quota",perMin:"per minute",
 recent:"Recent requests",colTime:"Time",colAlias:"Alias",colTokens:"Tokens",colStatus:"Status",
-myServers:"My servers",addServer:"Add server",serverName:"Server name",serverUrl:"easydev server URL",
+myServers:"My servers",addServer:"Add server",serverName:"Server name",serverUrl:"easy_dev server URL",
 serverToken:"Server token / password (optional)",tokenNote:"The token is stored encrypted and only used for proxying.",
 hasToken:"token saved",noToken:"no token",test:"Test connection",del:"Delete",copyProxy:"Copy proxy URL",
 copied:"Copied",testing:"Testing…",testOk:"Connected — version ",testFail:"Connection failed: ",
-noServers:"No servers saved yet.",noServersHint:"Add your easydev server address to reach it from the app and browser.",
+noServers:"No servers saved yet.",noServersHint:"Add your easy_dev server address to reach it from the app and browser.",
 zenKeys:"Zen API keys",zenKeysNote:"Use /v1 from any OpenAI-compatible client. The key is shown only once; copy it right away.",
 createKey:"Create key",keyNamePh:"Key name (e.g. default)",revoke:"Revoke",revoked:"revoked",noKeys:"No keys yet.",
 chatTitle:"Web chat",chatSub:"Every answer arrives with its route strip.",modelPick:"Model",grpConnected:"Connected (your key)",grpFree:"Free (Zen)",grpLocal:"Local",
@@ -489,11 +514,27 @@ catalog:"Provider catalog",needsKey:"needs key",noKeyNeeded:"no key",lastChecked
 settingsTitle:"Settings",account:"Account",role:"Role",theme:"Theme",themeDark:"Dark",themeLight:"Light",language:"Language",
 sessions:"Active sessions",noSessions:"No active sessions recorded.",revokeSession:"Revoke session",thisDevice:"this device",
 logoutEverywhere:"Log out everywhere",deleteAccount:"Delete account",deleteConfirm:"Delete your account and all data? This cannot be undone.",
-adminTitle:"Admin",adminUsers:"Users",ban:"Ban",unban:"Unban",banned:"banned",
+adminTitle:"Admin",adminUsers:"Users",ban:"Ban",unban:"Unban",banned:"banned",premium:"Premium",makePremium:"Make premium",removePremium:"Remove premium",adminLogin:"Admin sign in",username:"Username",password:"Password",adminLogout:"Admin sign out",usageToday:"Usage today",noQuota:"no quota",
 provHealth:"Provider health",colKeys:"healthy / total keys",colOkFail:"success / failure",notConfigured:"not configured",
 empty:"Nothing here.",retry:"Try again",loadFail:"Failed to load.",free:"free",local:"local",ownKey:"your key",
 latency:"latency",ttft:"first token",tokPerSec:"tok/s",tokens:"tokens",via:"via",
 proxyNote:"In the mobile app, enter your server's proxy address (e.g. /proxy/1 on this domain) with your companion access token instead of the direct server address.",
+navFeatures:"Features",navMedia:"Media",
+spec5t:"Premium connect, honestly",spec5:"Connect an official OpenAI/Anthropic API key or OpenRouter/Google/GitHub OAuth. ChatGPT Plus and Claude Pro subscriptions cannot connect directly — no official API for third-party apps; the real routes are an API key or OpenRouter.",
+spec6t:"Media: generate & understand",spec6:"Generate images from a prompt (Pollinations, server-side), analyze images and video, transcribe voice — cloud vision or local moondream, ffmpeg frames, local Whisper.",
+spec7t:"Agents, tools, MCP, skills",spec7:"A live catalog read from this server: agents, tools with honest availability, MCP servers, skills and slash commands. Chat sessions get share, export, fork and undo.",
+subscriptionTitle:"About premium subscriptions",subscriptionNote:"ChatGPT Plus / Claude Pro cannot connect directly to easy_dev: OpenAI and Anthropic offer no official API or OAuth for third-party apps on those plans. The official routes: connect your own OpenAI/Anthropic API key, or reach GPT/Claude models through OpenRouter OAuth.",
+connectGoogle:"Connect Google (OAuth)",connectGithub:"Connect GitHub (OAuth)",oauthNotConfigured:"OAuth is not configured on this server; API-key connect still works.",
+modelIdOpt:"Model id (optional; required for Custom)",validateKey:"Validate key",revokeConn:"Revoke",signInGithub:"Sign in with GitHub",signInGoogleOauth:"Sign in with Google (OAuth)",
+featuresTitle:"Features",featuresSub:"Live catalog from this server: agents, tools, MCP, skills and slash commands — with honest availability.",
+featAgents:"Agents",featTools:"Tools",featMcp:"MCP servers",featSkills:"Skills",featSlash:"Slash commands",featSearch:"Search features…",
+mediaTitle:"Media",mediaSub:"Generate images; analyze image, video and voice.",
+genImage:"Generate image",genPrompt:"Image prompt",genPromptPh:"e.g. an astronaut cat on the moon, cinematic light",genBtn:"Generate",generating:"Generating…",genDownload:"Download image",
+analyzeTitle:"Analyze a file",analyzeHint:"Pick an image, video or voice file; results come back with honest warnings.",analyzeBtn:"Analyze",analyzing:"Analyzing…",
+mediaLibrary:"Media library",noMedia:"No files yet.",
+sessSave:"Save session",sessFork:"Fork",sessShare:"Share",sessExport:"Export",sessUndo:"Undo",sessSaved:"Session saved",sessShared:"Share link copied",
+settingsOrganized:"Organized settings",setGeneral:"General",setChat:"Chat",setConnect:"Connect",setMedia:"Media",setPrivacy:"Privacy",
+setDefaultModel:"Default model",setStreaming:"Stream replies",setPreferOwn:"Prefer my own key",setImageModel:"Image model",setSave:"Save settings",setSaved:"Settings saved",
 footNote:"Built for developers; every answer's route is visible."}};
 let lang=localStorage.getItem("edc.lang")||"fa";
 const $=id=>document.getElementById(id), t=k=>(I18N[lang]&&I18N[lang][k])||I18N.en[k]||k;
@@ -697,7 +738,8 @@ function viewLanding(){
 
  <section class="block">
   <div class="block-head"><h2>${esc(t("howTitle"))}</h2><p>${esc(t("howLede"))}</p></div>
-  ${[["route","spec1t","spec1"],["key","spec2t","spec2"],["cpu","spec3t","spec3"],["server","spec4t","spec4"]]
+  ${[["route","spec1t","spec1"],["key","spec2t","spec2"],["cpu","spec3t","spec3"],["server","spec4t","spec4"],
+     ["shield","spec5t","spec5"],["layers","spec6t","spec6"],["zap","spec7t","spec7"]]
    .map((s,i)=>`<div class="spec-row"><span class="idx">0${i+1}</span>
     <h3>${icon(s[0])}${esc(t(s[1]))}</h3><p>${esc(t(s[2]))}</p></div>`).join("")}
  </section>
@@ -754,6 +796,11 @@ function viewSignin(){
    <div class="or-line">${esc(t("orGoogle"))}</div>
    <div id="googleBtn"></div>
    <div id="googleNote"></div>
+   <div class="chip-row" style="justify-content:center">
+    <button class="btn sm" type="button" id="oauthGoogleBtn">${esc(t("signInGoogleOauth"))}</button>
+    <button class="btn sm" type="button" id="oauthGithubBtn">${esc(t("signInGithub"))}</button>
+   </div>
+   <p class="muted small" style="margin-top:var(--sp-3)">${esc(t("subscriptionNote"))}</p>
   </section></div></div>`;
  const setMode=m=>{authMode=m;viewSignin();const e=$("authEmail");if(e)e.focus();};
  $("tabLogin").onclick=()=>setMode("login");
@@ -766,6 +813,23 @@ function viewSignin(){
    await loadAccount();location.hash="#/app";
   }catch(e){$("authErr").textContent=e.message;btn.disabled=false;}};
  initGoogle();
+ const oauthSignIn=async provider=>{
+  try{
+   const d=await api("/auth/oauth/"+provider+"/start",{method:"POST",body:"{}"},false);
+   const popup=window.open(d.authUrl,"easydev-oauth","width=520,height=680");
+   const onMsg=async ev=>{
+    if(ev.origin!==location.origin||!ev.data||ev.data.type!=="easydev-oauth")return;
+    window.removeEventListener("message",onMsg);
+    try{saveTokens(await api("/auth/oauth/exchange",{method:"POST",
+      body:JSON.stringify({code:ev.data.code})},false));
+     await loadAccount();location.hash="#/app";
+    }catch(e){const ae=$("authErr");if(ae)ae.textContent=e.message;}};
+   window.addEventListener("message",onMsg);
+   if(!popup)location.href=d.authUrl;
+  }catch(e){const ae=$("authErr");if(ae)ae.textContent=e.message;}};
+ const og=$("oauthGoogleBtn"),oh=$("oauthGithubBtn");
+ if(og)og.onclick=()=>oauthSignIn("google");
+ if(oh)oh.onclick=()=>oauthSignIn("github");
 }
 function initGoogle(){
  const note=$("googleNote"),box=$("googleBtn");if(!note||!box)return;
@@ -928,19 +992,26 @@ function viewConnect(){
    <p class="desc">${esc(t("connectNote"))}</p>
    <div id="providerList">${window._providers.length?"":emptyState("key",t("noProviders"))}</div>
   </section>
+  <section class="card"><h2>${icon("shield")}${esc(t("subscriptionTitle"))}</h2>
+   <p class="desc" style="margin:0">${esc(t("subscriptionNote"))}</p></section>
   <section class="card"><h2>${icon("plus")}${esc(t("connectForm"))}</h2>
    <div class="row">
     <div><label class="fl" for="provSelect">${esc(t("provider"))}</label>
-     <select id="provSelect">${cat.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.needsKey?"":" ("+esc(t("noKeyNeeded"))+")"}</option>`).join("")}</select></div>
+     <select id="provSelect">${cat.map(c=>`<option value="${esc(c.id)}" ${c.connectable===false?"disabled":""}>${esc(c.name)}${c.connectable===false?" — API key / OpenRouter":c.needsKey?"":" ("+esc(t("noKeyNeeded"))+")"}</option>`).join("")}</select></div>
     <div><label class="fl" for="provKey">${esc(t("apiKey"))}</label>
      <input id="provKey" type="password" dir="ltr" autocomplete="off" placeholder="sk-…"></div>
     <div><label class="fl" for="provBase">${esc(t("baseUrlOpt"))}</label>
      <input id="provBase" type="url" dir="ltr" placeholder="https://…/v1"></div>
+    <div><label class="fl" for="provModel">${esc(t("modelIdOpt"))}</label>
+     <input id="provModel" type="text" dir="ltr" placeholder="gpt-4o / claude-…"></div>
    </div>
    <div class="err" id="provErr" role="alert"></div>
    <div class="row" style="align-items:center">
     <div class="narrow"><button class="btn primary" id="addProvBtn" type="button">${icon("check","sm")}${esc(t("connect"))}</button></div>
+    <div class="narrow"><button class="btn" id="validateProvBtn" type="button">${esc(t("validateKey"))}</button></div>
     <div class="narrow"><button class="btn" id="orOauthBtn" type="button">${esc(t("connectOpenRouter"))}</button></div>
+    <div class="narrow"><button class="btn" id="googleOauthBtn" type="button">${esc(t("connectGoogle"))}</button></div>
+    <div class="narrow"><button class="btn" id="githubOauthBtn" type="button">${esc(t("connectGithub"))}</button></div>
     <div class="narrow"><button class="btn" id="ollamaBtn" type="button">${icon("cpu","sm")}${esc(t("detectOllama"))}</button></div>
     <div class="narrow" id="provDocs"></div>
    </div>
@@ -953,7 +1024,8 @@ function viewConnect(){
      return `<tr><td><b>${esc(c.name)}</b> <span class="mono faint small" dir="ltr">${esc(c.id)}</span></td>
      <td>${mine?statusBadge(mine.status):`<span class="badge dim">${esc(c.needsKey?t("needsKey"):t("noKeyNeeded"))}</span>`}</td>
      <td class="mono small muted" dir="ltr">${esc(c.baseUrl||"—")}</td>
-     <td>${c.docsUrl?`<a href="${esc(c.docsUrl)}" target="_blank" rel="noopener">${esc(t("getKey"))}</a>`:""}</td></tr>`;}).join("")}
+     <td>${c.docsUrl?`<a href="${esc(c.docsUrl)}" target="_blank" rel="noopener">${esc(t("getKey"))}</a>`:""}
+     ${c.note?`<div class="muted small">${esc(c.note)}</div>`:""}</td></tr>`;}).join("")}
    </tbody></table></div></section></div>`;
  renderProviders();
  const docsLink=()=>{const c=cat.find(x=>x.id===$("provSelect").value);
@@ -961,13 +1033,24 @@ function viewConnect(){
  $("provSelect").onchange=docsLink;docsLink();
  $("addProvBtn").onclick=async()=>{$("provErr").textContent="";const b=$("addProvBtn");b.disabled=true;
   try{await api("/me/providers",{method:"POST",body:JSON.stringify({provider:$("provSelect").value,
-    apiKey:$("provKey").value||undefined,baseUrl:$("provBase").value.trim()||undefined})});
+    apiKey:$("provKey").value||undefined,baseUrl:$("provBase").value.trim()||undefined,model:$("provModel").value.trim()||undefined})});
    window._providers=(await api("/me/providers")).providers||[];viewConnect();toast(t("connect"));
   }catch(e){$("provErr").textContent=e.message;b.disabled=false;}};
- $("orOauthBtn").onclick=async()=>{try{
-   const d=await api("/me/providers/openrouter/oauth/start",{method:"POST",body:"{}"});
+ const oauthConnect=async provider=>{
+  try{
+   const d=await api("/me/providers/"+provider+"/oauth/start",{method:"POST",body:"{}"});
    window.open(d.authUrl,"_blank","noopener");
+   $("provOut").textContent=provider+" OAuth opened — finish there, then refresh this page.";
   }catch(e){$("provErr").textContent=e.message;}};
+ $("orOauthBtn").onclick=()=>oauthConnect("openrouter");
+ $("googleOauthBtn").onclick=()=>oauthConnect("google");
+ $("githubOauthBtn").onclick=()=>oauthConnect("github");
+ $("validateProvBtn").onclick=async()=>{$("provErr").textContent="";$("provOut").textContent=t("testing");
+  try{const d=await api("/me/providers/validate",{method:"POST",body:JSON.stringify({
+    provider:$("provSelect").value,apiKey:$("provKey").value.trim()||undefined,
+    baseUrl:$("provBase").value.trim()||undefined,model:$("provModel").value.trim()||undefined})});
+   $("provOut").textContent=(d.valid?"✓ ":"✗ ")+d.status+" — "+d.detail;
+  }catch(e){$("provOut").textContent="";$("provErr").textContent=e.message;}};
  $("ollamaBtn").onclick=async()=>{$("provOut").textContent=t("testing");
   try{const d=await api("/me/providers/ollama/detect",{method:"POST",
     body:JSON.stringify({baseUrl:$("provBase").value.trim()||undefined})});
@@ -980,15 +1063,15 @@ function renderProviders(){
  box.innerHTML=window._providers.map(pr=>`<div class="list-row">
   <span class="dot ${pr.status==="connected"?"ok":pr.status==="error"?"err":"warn"}"></span>
   <div class="grow"><span class="title mono" dir="ltr">${esc(pr.provider)}</span> ${statusBadge(pr.status)}
-   <div class="meta mono" dir="ltr">${esc(pr.masked||"")} ${esc(pr.baseUrl||"")}</div>
+   <div class="meta mono" dir="ltr">${esc(pr.masked||"")} ${esc(pr.baseUrl||"")}${pr.model?" · "+esc(pr.model):""}${pr.authMethod?" · "+esc(pr.authMethod):""}</div>
    ${pr.statusDetail?`<div class="meta">${esc(pr.statusDetail)}</div>`:""}
    ${pr.lastCheckedAt?`<div class="meta">${esc(t("lastChecked"))}: ${esc(new Date(pr.lastCheckedAt).toLocaleString(lang==="fa"?"fa-IR":"en-GB"))}</div>`:""}
   </div>
   <button class="btn sm" type="button" data-test="${pr.id}">${esc(t("test"))}</button>
-  <button class="btn sm danger" type="button" data-del="${pr.id}">${icon("trash","sm")}${esc(t("del"))}</button>
+  <button class="btn sm danger" type="button" data-del="${pr.id}">${icon("trash","sm")}${esc(t("revokeConn"))}</button>
  </div>`).join("");
  box.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
-  await api("/me/providers/"+b.dataset.del,{method:"DELETE"});
+  await api("/me/providers/"+b.dataset.del+"/revoke",{method:"POST",body:"{}"});
   window._providers=(await api("/me/providers")).providers||[];viewConnect();});
  box.querySelectorAll("[data-test]").forEach(b=>b.onclick=async()=>{
   b.disabled=true;b.textContent=t("testing");
@@ -999,7 +1082,7 @@ function renderProviders(){
 <script>
 "use strict";
 /* ================= chat ================= */
-let chatHistory=[],chatModel=null,chatPickName=null,chatBusy=false;
+let chatHistory=[],chatModel=null,chatPickName=null,chatBusy=false,chatSessionId=null;
 function modelGroups(){
  const models=window._models||[];
  const free=models.filter(m=>m.owned_by==="easydev-zen")
@@ -1075,6 +1158,16 @@ function viewChat(){
       <div class="small">${esc(t("legendHop"))}</div>
      </div>
     </div>
+    <div class="side-card"><h3>${icon("msg")}${esc(t("sessSave"))}</h3>
+     <div class="chip-row" style="margin:0">
+      <button class="btn sm" type="button" id="sessSaveBtn">${esc(t("sessSave"))}</button>
+      <button class="btn sm" type="button" id="sessForkBtn">${esc(t("sessFork"))}</button>
+      <button class="btn sm" type="button" id="sessShareBtn">${esc(t("sessShare"))}</button>
+      <button class="btn sm" type="button" id="sessExportBtn">${esc(t("sessExport"))}</button>
+      <button class="btn sm" type="button" id="sessUndoBtn">${esc(t("sessUndo"))}</button>
+     </div>
+     <div class="muted small mono ltr" dir="ltr" id="sessOut" style="margin-top:8px;word-break:break-all"></div>
+    </div>
     <div class="side-card"><h3>${icon("key")}${esc(t("navConnect"))}</h3>
      <p class="muted small" style="margin-bottom:var(--sp-3)">${esc(t("connectSub"))}</p>
      <a class="btn sm" href="#/connect">${esc(t("connectTitle"))}</a>
@@ -1113,7 +1206,47 @@ function viewChat(){
   setTimeout(()=>document.addEventListener("click",outside),0);
  };
  btn.onkeydown=e=>{if(e.key==="Escape")closePop();};
- $("chatClear").onclick=()=>{chatHistory=[];viewChat();};
+ $("chatClear").onclick=()=>{chatHistory=[];chatSessionId=null;viewChat();};
+ const sessMsgs=()=>chatHistory.map(m=>({role:m.role,content:m.display||m.content}));
+ const ensureSession=async()=>{
+  if(chatSessionId)return chatSessionId;
+  const d=await api("/chat/sessions",{method:"POST",body:JSON.stringify(
+   {model:chatModel||"auto",messages:sessMsgs()})});
+  chatSessionId=d.id;return chatSessionId;};
+ const sessErr=e=>{const o=$("sessOut");if(o)o.textContent=e.message;};
+ $("sessSaveBtn").onclick=async()=>{try{
+   if(chatSessionId){await api("/chat/sessions/"+chatSessionId,{method:"PUT",
+     body:JSON.stringify({model:chatModel||"auto"})});}
+   else await ensureSession();
+   $("sessOut").textContent=chatSessionId;toast(t("sessSaved"));
+  }catch(e){sessErr(e);}};
+ $("sessForkBtn").onclick=async()=>{try{
+   const id=await ensureSession();
+   const d=await api("/chat/sessions/"+id+"/fork",{method:"POST",body:"{}"});
+   chatSessionId=d.id;$("sessOut").textContent=d.id;toast(t("sessFork"));
+  }catch(e){sessErr(e);}};
+ $("sessShareBtn").onclick=async()=>{try{
+   const id=await ensureSession();
+   const d=await api("/chat/sessions/"+id+"/share",{method:"POST",body:"{}"});
+   $("sessOut").textContent=d.shareUrl;
+   await navigator.clipboard.writeText(d.shareUrl).catch(()=>{});
+   toast(t("sessShared"));
+  }catch(e){sessErr(e);}};
+ $("sessExportBtn").onclick=async()=>{try{
+   const id=await ensureSession();
+   const r=await fetch("/chat/sessions/"+id+"/export?format=markdown",
+    {headers:{authorization:"Bearer "+localStorage.getItem("edc.access")}});
+   if(!r.ok)throw new Error("HTTP "+r.status);
+   const url=URL.createObjectURL(await r.blob());
+   const a=document.createElement("a");a.href=url;a.download="easy_dev-chat.md";a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),4000);
+  }catch(e){sessErr(e);}};
+ $("sessUndoBtn").onclick=async()=>{try{
+   if(chatSessionId)await api("/chat/sessions/"+chatSessionId+"/undo",{method:"POST",body:"{}"});
+   if(chatHistory.length&&chatHistory[chatHistory.length-1].role==="assistant")chatHistory.pop();
+   if(chatHistory.length&&chatHistory[chatHistory.length-1].role==="user")chatHistory.pop();
+   viewChat();
+  }catch(e){sessErr(e);}};
  $("chatFile").onchange=()=>{
   const f=$("chatFile").files[0],row=$("fileChipRow");
   if(!f){row.classList.add("hidden");row.innerHTML="";return;}
@@ -1303,6 +1436,8 @@ async function viewSettings(){
      <button type="button" data-lang-set="fa" aria-pressed="${lang==="fa"}">فارسی</button>
      <button type="button" data-lang-set="en" aria-pressed="${lang==="en"}">English</button></div></div>
    </div></section>
+  <section class="card"><h2>${icon("settings")}${esc(t("settingsOrganized"))}</h2>
+   <div id="organizedSettings">${skel(2)}</div></section>
   <section class="card"><h2>${icon("shield")}${esc(t("sessions"))}</h2>
    <div id="sessionList">${skel(2)}</div></section>
   <section class="card"><h2>${icon("alert")}${esc(t("account"))}</h2>
@@ -1321,6 +1456,37 @@ async function viewSettings(){
   try{await api("/me",{method:"DELETE"});clearTokens();renderNav();location.hash="#/";}
   catch(e){toast(e.message);}};
  try{
+  const d=await api("/me/settings");const st=d.settings||{};
+  const box0=$("organizedSettings");
+  if(box0){
+   box0.innerHTML=`
+    <h3 class="small muted">${esc(t("setChat"))}</h3>
+    <div class="row">
+     <div><label class="fl" for="setModel">${esc(t("setDefaultModel"))}</label>
+      <input id="setModel" type="text" dir="ltr" value="${esc((st.chat&&st.chat.defaultModel)||"auto")}"></div>
+     <div class="narrow"><label class="fl"><input type="checkbox" id="setStreaming" ${st.chat&&st.chat.streaming?"checked":""}> ${esc(t("setStreaming"))}</label></div>
+    </div>
+    <h3 class="small muted" style="margin-top:var(--sp-4)">${esc(t("setConnect"))} · ${esc(t("setMedia"))}</h3>
+    <div class="row">
+     <div class="narrow"><label class="fl"><input type="checkbox" id="setPreferOwn" ${st.connect&&st.connect.preferOwnKey?"checked":""}> ${esc(t("setPreferOwn"))}</label></div>
+     <div><label class="fl" for="setImageModel">${esc(t("setImageModel"))}</label>
+      <select id="setImageModel">
+       <option value="flux" ${st.media&&st.media.imageModel==="flux"?"selected":""}>flux</option>
+       <option value="turbo" ${st.media&&st.media.imageModel==="turbo"?"selected":""}>turbo</option>
+      </select></div>
+     <div class="narrow"><button class="btn primary" type="button" id="setSaveBtn">${esc(t("setSave"))}</button></div>
+    </div>`;
+   $("setSaveBtn").onclick=async()=>{try{
+     await api("/me/settings",{method:"PUT",body:JSON.stringify({settings:{
+      chat:{defaultModel:$("setModel").value.trim()||"auto",streaming:$("setStreaming").checked},
+      connect:{preferOwnKey:$("setPreferOwn").checked},
+      media:{imageModel:$("setImageModel").value}}})});
+     toast(t("setSaved"));
+    }catch(e){toast(e.message);}};
+  }
+ }catch(e){const b=$("organizedSettings");if(b)b.innerHTML=errorState(e.message,"setRetry");
+  const rb=$("setRetry");if(rb)rb.onclick=viewSettings;}
+ try{
   const {sessions}=await api("/me/sessions");
   const box=$("sessionList");if(!box)return;
   box.innerHTML=sessions&&sessions.length?sessions.map(s=>`<div class="list-row">
@@ -1328,7 +1494,7 @@ async function viewSettings(){
    <div class="grow"><span class="title mono small" dir="ltr">${esc(s.ip||"—")}</span>
     <div class="meta mono" dir="ltr">${esc(s.userAgent||"")}</div>
     <div class="meta">${esc(new Date(s.createdAt).toLocaleString(lang==="fa"?"fa-IR":"en-GB"))}</div></div>
-   <button class="btn sm danger" type="button" data-session="${esc(s.familyId)}">${esc(t("revokeSession"))}</button>
+   <button class="btn sm danger" type="button" data-session="${esc(s.id)}">${esc(t("revokeSession"))}</button>
   </div>`).join(""):emptyState("shield",t("noSessions"));
   box.querySelectorAll("[data-session]").forEach(b=>b.onclick=async()=>{
    try{await api("/me/sessions/"+encodeURIComponent(b.dataset.session),{method:"DELETE"});viewSettings();}
@@ -1337,14 +1503,41 @@ async function viewSettings(){
   const b=$("sessRetry");if(b)b.onclick=viewSettings;}
 }
 async function viewAdmin(){
+ const adminToken=()=>sessionStorage.getItem("edc.adminToken");
+ const adminApi=(path,init={})=>api(path,{...init,headers:{...(init.headers||{}),
+  ...(adminToken()?{authorization:"Bearer "+adminToken()}:{})}},false);
  $("app").innerHTML=`<div class="view">
   <div class="view-head"><h1>${esc(t("adminTitle"))}</h1>
-   <span class="spacer"><button class="btn sm" type="button" id="adminRefresh">${icon("refresh","sm")}${esc(t("refresh"))}</button></span></div>
+   <span class="spacer"><button class="btn sm" type="button" id="adminRefresh">${icon("refresh","sm")}${esc(t("refresh"))}</button>
+   ${adminToken()?`<button class="btn sm" type="button" id="adminLogout">${esc(t("adminLogout"))}</button>`:""}</span></div>
   <div id="adminBody">${skel(4)}</div></div>`;
+ const lo=$("adminLogout");if(lo)lo.onclick=()=>{sessionStorage.removeItem("edc.adminToken");viewAdmin();};
+ const showLogin=(msg)=>{
+  const body=$("adminBody");if(!body)return;
+  body.innerHTML=`<section class="card" style="max-width:420px;margin:0 auto">
+   <h2>${icon("lock")}${esc(t("adminLogin"))}</h2>
+   ${msg?`<p class="desc" style="color:var(--err)">${esc(msg)}</p>`:""}
+   <label class="field"><span>${esc(t("username"))}</span>
+    <input id="adminUser" autocomplete="username" dir="ltr" value="admin"></label>
+   <label class="field"><span>${esc(t("password"))}</span>
+    <input id="adminPass" type="password" autocomplete="current-password" dir="ltr"></label>
+   <button class="btn primary" type="button" id="adminLoginBtn" style="width:100%">${esc(t("signIn"))}</button>
+  </section>`;
+  const go=async()=>{
+   try{
+    const d=await api("/admin/login",{method:"POST",body:JSON.stringify({
+     username:$("adminUser").value.trim(),password:$("adminPass").value})},false);
+    sessionStorage.setItem("edc.adminToken",d.adminToken);viewAdmin();
+   }catch(e){showLogin(e.message);}
+  };
+  $("adminLoginBtn").onclick=go;
+  $("adminPass").onkeydown=e=>{if(e.key==="Enter")go();};
+ };
  const load=async()=>{
   const body=$("adminBody");if(!body)return;
+  if(!adminToken()&&!(window._me&&window._me.role==="admin")){showLogin();return;}
   try{
-   const [o,usersRes]=await Promise.all([api("/admin/overview"),api("/admin/users")]);
+   const [o,usersRes]=await Promise.all([adminApi("/admin/overview"),adminApi("/admin/users")]);
    body.innerHTML=`
     <div class="stat-grid">
      <div class="stat"><b>${fmtN(o.users)}</b><span>${esc(t("adminUsers"))}</span></div>
@@ -1367,18 +1560,150 @@ async function viewAdmin(){
      ${(usersRes.users||[]).map(u=>`<div class="list-row">
       <span class="dot ${u.banned?"err":"ok"}"></span>
       <div class="grow"><span class="title mono" dir="ltr">${esc(u.email)}</span>
-       <span class="badge dim">${esc(u.role)}</span>${u.banned?`<span class="badge dim">${esc(t("banned"))}</span>`:""}
-       <div class="meta">${esc(new Date(u.createdAt).toLocaleDateString(lang==="fa"?"fa-IR":"en-GB"))}</div></div>
+       <span class="badge dim">${esc(u.role)}</span>
+       ${u.premium?`<span class="badge">${esc(t("premium"))} · ${esc(t("noQuota"))}</span>`:""}
+       ${u.banned?`<span class="badge dim">${esc(t("banned"))}</span>`:""}
+       <div class="meta">${esc(t("usageToday"))}: ${fmtN(u.requestsToday||0)} ${esc(t("reqToday"))} · ${fmtN(u.tokensToday||0)} / ${u.premium?"∞":fmtN(u.quotaTokensPerDay||0)} ${esc(t("tokToday"))}
+        · ${esc(new Date(u.createdAt).toLocaleDateString(lang==="fa"?"fa-IR":"en-GB"))}</div></div>
+      <button class="btn sm ${u.premium?"":"primary"}" type="button" data-premium="${u.id}" data-is-premium="${!!u.premium}">${esc(u.premium?t("removePremium"):t("makePremium"))}</button>
       <button class="btn sm ${u.banned?"":"danger"}" type="button" data-ban="${u.id}" data-banned="${u.banned}">${esc(u.banned?t("unban"):t("ban"))}</button>
      </div>`).join("")||emptyState("user",t("empty"))}
     </section>`;
    body.querySelectorAll("[data-ban]").forEach(b=>b.onclick=async()=>{
-    await api("/admin/users/"+b.dataset.ban+"/ban",{method:"POST",
+    await adminApi("/admin/users/"+b.dataset.ban+"/ban",{method:"POST",
      body:JSON.stringify({banned:b.dataset.banned!=="true"})});load();});
-  }catch(e){body.innerHTML=errorState(e.message,"adminRetry");
+   body.querySelectorAll("[data-premium]").forEach(b=>b.onclick=async()=>{
+    await adminApi("/admin/users/"+b.dataset.premium+"/premium",{method:"POST",
+     body:JSON.stringify({premium:b.dataset.isPremium!=="true"})});load();});
+  }catch(e){
+   if(/admin|unauthorized|401/i.test(e.message)){sessionStorage.removeItem("edc.adminToken");showLogin(e.message);return;}
+   body.innerHTML=errorState(e.message,"adminRetry");
    const b=$("adminRetry");if(b)b.onclick=load;}
  };
  $("adminRefresh").onclick=load;load();
+}
+/* ================= features catalog ================= */
+async function viewFeatures(){
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("featuresTitle"))}</h1><span class="sub">${esc(t("featuresSub"))}</span></div>
+  <div class="card"><input id="featSearch" type="text" placeholder="${esc(t("featSearch"))}" aria-label="${esc(t("featSearch"))}"></div>
+  <div id="featBody">${skel(4)}</div></div>`;
+ let data=null;
+ const card=(title,items,render)=>items&&items.length?`<section class="card"><h2>${esc(title)}</h2>
+  <div class="feat-grid">${items.map(render).join("")}</div></section>`:"";
+ const itemCard=(it,extra)=>`<div class="feat-card" data-feat="${esc((it.id+" "+it.name+" "+(it.description||"")).toLowerCase())}">
+   <h3><span class="dot ${it.available===false?"warn":"ok"}"></span><bdi class="ltr" dir="ltr">${esc(it.name||it.id)}</bdi></h3>
+   <p>${esc(it.description||"")}</p>${extra||""}
+   ${it.availabilityNote?`<p class="small" style="color:var(--warn)">${esc(it.availabilityNote)}</p>`:""}</div>`;
+ const render=q=>{
+  const body=$("featBody");if(!body||!data)return;
+  const match=it=>!q||(it.id+" "+it.name+" "+(it.description||"")).toLowerCase().includes(q);
+  body.innerHTML=
+   card(t("featAgents"),(data.agents||[]).filter(match),a=>itemCard(a,
+     `<div class="chip-row">${(a.badges||[]).map(b=>`<span class="badge dim">${esc(b)}</span>`).join("")}
+      <span class="mono small ltr" dir="ltr">${esc(a.id)}</span></div>`))+
+   card(t("featTools"),(data.tools||[]).filter(match),it=>itemCard(it,
+     it.endpoint?`<p class="mono small ltr" dir="ltr">${esc(it.endpoint)}</p>`:""))+
+   card(t("featMcp"),(data.mcpServers||[]).filter(match),it=>itemCard(it,
+     `${it.command?`<pre class="code" style="margin-top:8px">${esc(it.command)}</pre>`:""}
+      ${it.requires?`<p class="small mono ltr" dir="ltr">${esc(it.requires)}</p>`:""}
+      ${it.docsUrl?`<p class="small"><a href="${esc(it.docsUrl)}" target="_blank" rel="noopener">docs</a></p>`:""}`))+
+   card(t("featSkills"),(data.skills||[]).filter(match),it=>itemCard(it))+
+   card(t("featSlash"),(data.slashCommands||[]).filter(match),it=>itemCard(it,
+     it.usage?`<p class="mono small ltr" dir="ltr">${esc(it.usage)}</p>`:""))+
+   `<section class="card"><h2>${icon("shield")}${esc(t("subscriptionTitle"))}</h2>
+     <p class="desc" style="margin:0">${esc((data.connect&&data.connect.subscriptionNote)||t("subscriptionNote"))}</p></section>`;
+ };
+ try{
+  const r=await fetch("/features");if(!r.ok)throw new Error("HTTP "+r.status);
+  data=await r.json();render("");
+  const inp=$("featSearch");if(inp)inp.oninput=()=>render(inp.value.trim().toLowerCase());
+ }catch(e){const b=$("featBody");if(b)b.innerHTML=errorState(e.message,"featRetry");
+  const rb=$("featRetry");if(rb)rb.onclick=viewFeatures;}
+}
+
+/* ================= media studio ================= */
+function viewMedia(){
+ $("app").innerHTML=`<div class="view">
+  <div class="view-head"><h1>${esc(t("mediaTitle"))}</h1><span class="sub">${esc(t("mediaSub"))}</span></div>
+  <section class="card"><h2>${icon("layers")}${esc(t("genImage"))}</h2>
+   <label class="fl" for="genPrompt">${esc(t("genPrompt"))}</label>
+   <textarea id="genPrompt" rows="2" placeholder="${esc(t("genPromptPh"))}"></textarea>
+   <div class="row">
+    <div><label class="fl" for="genModel">model</label>
+     <select id="genModel"><option value="flux">flux</option><option value="turbo">turbo</option></select></div>
+    <div><label class="fl" for="genSize">size</label>
+     <select id="genSize"><option value="1024x1024">1024×1024</option>
+      <option value="1024x576">1024×576</option><option value="576x1024">576×1024</option></select></div>
+    <div class="narrow"><button class="btn primary" type="button" id="genBtn">${icon("zap","sm")}${esc(t("genBtn"))}</button></div>
+   </div>
+   <div class="err" id="genErr" role="alert"></div>
+   <div id="genOut" style="margin-top:var(--sp-4)"></div>
+  </section>
+  <section class="card"><h2>${icon("file")}${esc(t("analyzeTitle"))}</h2>
+   <p class="desc">${esc(t("analyzeHint"))}</p>
+   <div class="row">
+    <div><input type="file" id="analyzeFile" accept="image/*,video/*,audio/*"></div>
+    <div class="narrow"><button class="btn primary" type="button" id="analyzeBtn">${esc(t("analyzeBtn"))}</button></div>
+   </div>
+   <div class="err" id="analyzeErr" role="alert"></div>
+   <pre class="code hidden" id="analyzeOut" style="margin-top:var(--sp-4);white-space:pre-wrap"></pre>
+  </section>
+  <section class="card"><h2>${icon("layers")}${esc(t("mediaLibrary"))}</h2>
+   <div id="mediaList">${skel(2)}</div></section>
+ </div>`;
+ const authFetch=async(path,init={})=>{
+  const doFetch=()=>fetch(path,{...init,headers:{...(init.headers||{}),
+   authorization:"Bearer "+localStorage.getItem("edc.access")}});
+  let r=await doFetch();
+  if(r.status===401&&await refreshTokens())r=await doFetch();
+  return r;};
+ const loadLibrary=async()=>{
+  try{const d=await api("/media");const box=$("mediaList");if(!box)return;
+   box.innerHTML=(d.media&&d.media.length)?d.media.map(m=>`<div class="list-row">
+    <div class="grow"><span class="title mono small ltr" dir="ltr">${esc(m.filename)}</span>
+     <div class="meta mono ltr" dir="ltr">${esc(m.kind)} · ${esc(m.mime)} · ${fmtN(m.size)} B</div></div>
+    <button class="btn sm danger" type="button" data-media-del="${esc(m.id)}">${esc(t("del"))}</button></div>`).join("")
+    :emptyState("file",t("noMedia"));
+   box.querySelectorAll("[data-media-del]").forEach(b=>b.onclick=async()=>{
+    await api("/media/"+b.dataset.mediaDel,{method:"DELETE"});loadLibrary();});
+  }catch(e){const box=$("mediaList");if(box)box.innerHTML=errorState(e.message,"mediaRetry");
+   const rb=$("mediaRetry");if(rb)rb.onclick=loadLibrary;}};
+ loadLibrary();
+ $("genBtn").onclick=async()=>{
+  const prompt=$("genPrompt").value.trim(),err=$("genErr"),out=$("genOut"),btn=$("genBtn");
+  err.textContent="";if(!prompt){err.textContent=t("genPrompt");return;}
+  const[w,h]=$("genSize").value.split("x").map(Number);
+  btn.disabled=true;btn.textContent=t("generating");
+  try{
+   const d=await api("/media/generate-image",{method:"POST",body:JSON.stringify(
+    {prompt,width:w,height:h,model:$("genModel").value})});
+   const r=await authFetch(d.url);
+   if(!r.ok)throw new Error("HTTP "+r.status);
+   const blob=await r.blob(),url=URL.createObjectURL(blob);
+   out.innerHTML=`<img class="gen-img" src="${url}" alt="${esc(prompt)}">
+    <div class="chip-row"><a class="btn sm" href="${url}" download="easy_dev-${esc(d.id)}.png">${icon("download","sm")}${esc(t("genDownload"))}</a>
+    <span class="mono small ltr" dir="ltr">${esc(d.provider)} · ${esc(d.model)} · ${fmtN(d.width)}×${fmtN(d.height)}</span></div>`;
+   loadLibrary();
+  }catch(e){err.textContent=e.message;}
+  finally{btn.disabled=false;btn.textContent=t("genBtn");}};
+ $("analyzeBtn").onclick=async()=>{
+  const f=$("analyzeFile").files[0],err=$("analyzeErr"),out=$("analyzeOut"),btn=$("analyzeBtn");
+  err.textContent="";if(!f){err.textContent=t("analyzeHint");return;}
+  const kind=f.type.startsWith("image/")?"analyze-image"
+   :f.type.startsWith("video/")?"analyze-video"
+   :f.type.startsWith("audio/")?"analyze-voice":"upload";
+  btn.disabled=true;btn.textContent=t("analyzing");
+  try{
+   const fd=new FormData();fd.append("file",f);
+   const r=await authFetch("/media/"+kind,{method:"POST",body:fd});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(d.error||("HTTP "+r.status));
+   out.classList.remove("hidden");
+   out.textContent=d.context||JSON.stringify(d,null,2);
+   loadLibrary();
+  }catch(e){err.textContent=e.message;}
+  finally{btn.disabled=false;btn.textContent=t("analyzeBtn");}};
 }
 function viewDocs(){
  const origin=location.origin;
@@ -1409,7 +1734,7 @@ GET  /me/usage                   quotas + usage + recent
 GET  /me/sessions                active sessions
 GET|POST /me/api-keys            Zen keys (edz_…, shown once)
 GET|POST /me/providers           Connect AI (own keys, AES-GCM encrypted)
-GET  /servers                    my saved easydev servers
+GET  /servers                    my saved easy_dev servers
 POST /servers                    { name, url, token? }  (token AES-GCM encrypted)
 PUT  /servers/{id}               token: null=keep, ""=clear, value=replace
 DELETE /servers/{id}
@@ -1418,6 +1743,13 @@ GET  /v1/models                  Zen aliases + real models (badges/capabilities)
 POST /v1/chat/completions        OpenAI-compatible, stream + tools
 POST /v1/audio/transcriptions    multipart (Whisper)
 POST /media/upload               file -&gt; extracted context
+POST /media/generate-image       { prompt, width?, height?, model? } Pollinations server-side
+POST /media/analyze-image|video|voice   typed media analysis
+GET  /features                   agents/tools/MCP/skills/slash commands catalog
+POST|GET /chat/sessions          sessions (+ /fork /share /export /undo)
+GET|PUT /me/settings             organized settings sections
+GET  /connect/catalog            connect options + subscription note
+POST /auth/oauth/{google|github}/start   OAuth sign-in (501 when env unset)
 GET  /download/apk               Android app</pre>
    <p class="muted small" style="margin-top:var(--sp-3)">${esc(t("proxyNote"))}</p>
   </section></div>`;
@@ -1446,10 +1778,9 @@ async function doLogout(){
  clearTokens();chatHistory=[];renderNav();location.hash="#/";route();
 }
 function navItems(){
- const items=[["#/","navHome"],["#/models","navModels"],["#/docs","navDocs"]];
+ const items=[["#/","navHome"],["#/models","navModels"],["#/features","navFeatures"],["#/docs","navDocs"],["#/admin","navAdmin"]];
  if(loggedIn()){
-  items.splice(1,0,["#/chat","navChat"],["#/app","navDash"],["#/connect","navConnect"]);
-  if(window._me&&window._me.role==="admin")items.push(["#/admin","navAdmin"]);
+  items.splice(1,0,["#/chat","navChat"],["#/app","navDash"],["#/connect","navConnect"],["#/media","navMedia"]);
   items.push(["#/settings","navSettings"]);
  }
  return items;
@@ -1474,7 +1805,7 @@ function renderChrome(){
  if(pub&&pub.version)$("footVer").textContent="v"+pub.version;
  renderThemeBtn();renderNav();
 }
-const PROTECTED=["#/app","#/chat","#/connect","#/settings","#/admin"];
+const PROTECTED=["#/app","#/chat","#/connect","#/settings","#/media"];
 async function route(){
  demoTimers.forEach(clearTimeout);demoTimers=[];
  const hash=location.hash||"#/";
@@ -1492,6 +1823,8 @@ async function route(){
  else if(hash==="#/app")viewDashboard();
  else if(hash==="#/chat")viewChat();
  else if(hash==="#/connect")viewConnect();
+ else if(hash==="#/media")viewMedia();
+ else if(hash==="#/features")viewFeatures();
  else if(hash==="#/models")viewModels();
  else if(hash==="#/settings")viewSettings();
  else if(hash==="#/admin")viewAdmin();
@@ -1506,6 +1839,7 @@ async function loadPublic(){
  if(hash==="#/"||hash==="#")viewLanding();
  else if(hash==="#/signin")viewSignin();
  else if(hash==="#/models")viewModels();
+ else if(hash==="#/features")viewFeatures();
 }
 $("langBtn").onclick=()=>setLang(lang==="fa"?"en":"fa");
 $("themeBtn").onclick=()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");

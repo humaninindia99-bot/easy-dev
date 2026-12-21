@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { dataDir } from "./config.ts";
 
 export interface Session { id: string; title: string; directory: string; agent: string; model?: string; parentID?: string; shareID?: string; created: number; updated: number; cost: number; inputTokens: number; outputTokens: number }
+export interface Todo { content: string; status: string; priority: string }
 export interface Message { id: string; sessionID: string; role: "user" | "assistant" | "system" | "tool"; content: string; toolCalls?: unknown; created: number }
 export const uid = (p = "") => p + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
@@ -40,7 +41,20 @@ export class Store {
     const cols: Record<string, string> = { title: "title", agent: "agent", model: "model", shareID: "share_id", cost: "cost", inputTokens: "input_tokens", outputTokens: "output_tokens" };
     for (const [k, v] of Object.entries(patch)) if (cols[k]) this.db.query(`UPDATE sessions SET ${cols[k]}=?, updated=? WHERE id=?`).run(v as string, Date.now(), id);
   }
-  deleteSession(id: string): void { this.db.query("DELETE FROM messages WHERE session_id=?").run(id); this.db.query("DELETE FROM sessions WHERE id=?").run(id); }
+  deleteSession(id: string): void {
+    this.db.query("DELETE FROM messages WHERE session_id=?").run(id);
+    this.db.query("DELETE FROM todos WHERE session_id=?").run(id);
+    this.db.query("DELETE FROM shares WHERE session_id=?").run(id);
+    this.db.query("DELETE FROM sessions WHERE id=?").run(id);
+  }
+  getTodos(sessionID: string): Todo[] {
+    return (this.db.query("SELECT content,status,priority FROM todos WHERE session_id=? ORDER BY rowid").all(sessionID) as Record<string, string>[])
+      .map((r) => ({ content: r.content, status: r.status, priority: r.priority ?? "medium" }));
+  }
+  setTodos(sessionID: string, todos: Todo[]): void {
+    this.db.query("DELETE FROM todos WHERE session_id=?").run(sessionID);
+    for (const t of todos) this.db.query("INSERT INTO todos VALUES (?,?,?,?)").run(sessionID, t.content, t.status, t.priority ?? "medium");
+  }
   addMessage(sessionID: string, role: Message["role"], content: string, toolCalls?: unknown): Message {
     const msg: Message = { id: uid("msg_"), sessionID, role, content, toolCalls, created: Date.now() };
     this.db.query("INSERT INTO messages VALUES (?,?,?,?,?,?)").run(msg.id, sessionID, role, content, toolCalls ? JSON.stringify(toolCalls) : null, msg.created);
@@ -61,6 +75,7 @@ export class Store {
     const copy = this.createSession(src.directory, src.agent, src.model, src.id);
     this.updateSession(copy.id, { title: src.title + " (fork)" });
     for (const m of this.messages(sessionID)) { this.addMessage(copy.id, m.role, m.content, m.toolCalls); if (m.id === messageID) break; }
+    this.setTodos(copy.id, this.getTodos(sessionID));
     return copy;
   }
   share(sessionID: string): string {
@@ -82,14 +97,19 @@ export class Store {
   exportSession(id: string, format: "json" | "markdown" = "json"): string {
     const s = this.getSession(id); if (!s) throw new Error(`Session not found: ${id}`);
     const msgs = this.messages(id);
-    if (format === "markdown") return `# ${s.title}\n\n` + msgs.map((m) => `## ${m.role}\n\n${m.content}`).join("\n\n");
-    return JSON.stringify({ session: s, messages: msgs }, null, 2);
+    if (format === "markdown") {
+      const todos = this.getTodos(id);
+      return `# ${s.title}\n\n` + msgs.map((m) => `## ${m.role}\n\n${m.content}`).join("\n\n")
+        + (todos.length ? `\n\n## todos\n\n${todos.map((t) => `- [${t.status}] ${t.content}`).join("\n")}` : "");
+    }
+    return JSON.stringify({ session: s, messages: msgs, todos: this.getTodos(id) }, null, 2);
   }
   importSession(json: string, directory: string): Session {
-    const data = JSON.parse(json) as { session: Session; messages: Message[] };
+    const data = JSON.parse(json) as { session: Session; messages: Message[]; todos?: Todo[] };
     const s = this.createSession(directory, data.session.agent, data.session.model);
     this.updateSession(s.id, { title: data.session.title });
     for (const m of data.messages) this.addMessage(s.id, m.role, m.content, m.toolCalls);
+    if (data.todos?.length) this.setTodos(s.id, data.todos);
     return s;
   }
 }

@@ -52,4 +52,17 @@ printf 'smoke media text' > /tmp/smoke-media.txt
 MEDIA=$(curl -fsS -X POST "$BASE/media/upload" -H "Authorization: Bearer $ACCESS" -F "file=@/tmp/smoke-media.txt")
 echo "$MEDIA" | head -c 300; echo
 echo "$MEDIA" | grep -q '"kind":"text"' || { echo "FAIL: media upload"; exit 1; }
+
+echo "== Features / connect catalog / settings / chat sessions"
+FEATURES=$(curl -fsS "$BASE/features" -H 'Accept: application/json'); echo "$FEATURES" | head -c 300; echo
+echo "$FEATURES" | grep -q '"mcpServers"' || { echo "FAIL: /features"; exit 1; }
+echo "$FEATURES" | grep -q 'ChatGPT Plus' || { echo "FAIL: subscription note"; exit 1; }
+curl -fsS "$BASE/connect/catalog" -H 'Accept: application/json' | head -c 200; echo
+curl -fsS "$BASE/me/settings" -H "Authorization: Bearer $ACCESS" | head -c 200; echo
+SESS=$(curl -fsS -X POST "$BASE/chat/sessions" -H "Authorization: Bearer $ACCESS" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"smoke","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}')
+echo "$SESS" | head -c 200; echo
+echo "$SESS" | grep -q '"messageCount":2' || { echo "FAIL: chat session"; exit 1; }
+curl -fsS "$BASE/me/providers/status" -H "Authorization: Bearer $ACCESS"; echo
 echo "SMOKE OK"

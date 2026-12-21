@@ -57,7 +57,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -174,21 +173,7 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier.padding(32.dp),
             ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        "easy", fontFamily = FontFamily.Monospace, fontSize = 34.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        "dev", fontFamily = FontFamily.Monospace, fontSize = 34.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        "_", fontFamily = FontFamily.Monospace, fontSize = 34.sp,
-                        fontWeight = FontWeight.ExtraBold, color = AccentLime,
-                    )
-                }
+                EasyDevWordmark(fontSize = 38.sp)
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = {
                     activity.authenticate(
@@ -367,6 +352,8 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                     state.screen == Screen.CONNECT ||
                         (!state.connected && !state.offline && !assistant) ->
                         ConnectScreen(state, vm)
+                    state.screen == Screen.TOOLS -> ToolsScreen(state, vm)
+                    state.screen == Screen.MEDIA -> MediaScreen(state, vm)
                     state.screen == Screen.CHAT -> ChatScreen(state, vm)
                     state.screen == Screen.SESSIONS -> SessionsScreen(state, vm)
                     state.screen == Screen.FILES -> FilesScreen(state, vm)
@@ -422,7 +409,7 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                         ) {
                             Text(
                                 crash,
-                                color = CodeText, fontFamily = FontFamily.Monospace,
+                                color = CodeText, fontFamily = JetBrainsMono,
                                 fontSize = 10.5.sp, lineHeight = 14.sp,
                                 modifier = Modifier.padding(10.dp),
                             )
@@ -472,7 +459,7 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                     ) {
                         Text(
                             "${perm.tool}  →  ${perm.target}",
-                            color = LocalStatusColors.current.warn, fontFamily = FontFamily.Monospace,
+                            color = LocalStatusColors.current.warn, fontFamily = JetBrainsMono,
                             fontSize = 12.5.sp, lineHeight = 18.sp,
                             modifier = Modifier.padding(12.dp),
                         )

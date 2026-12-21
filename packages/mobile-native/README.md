@@ -1,9 +1,9 @@
 # Easy Dev — native Android app
 
 Kotlin + Jetpack Compose (Material 3), single module, minSdk 26 / targetSdk 34.
-FA/EN with RTL flip. Design: "developer's instrument panel" per repo-root
-`DESIGN.md` / `design-tokens.json` — warm near-black/paper, one acid-lime
-accent, bundled Vazirmatn (`res/font`, OFL in `assets/`), small radii, and a
+FA/EN with RTL flip. Design: clean, calm, Claude-like premium — warm
+near-black/paper, one acid-lime accent, bundled Vazirmatn + JetBrains Mono
+(`res/font`, OFL in `assets/licenses/`), soft radii, and a
 mono **route strip** under every assistant answer (model that answered,
 free/local/your-key badge, latency/TTFT/tokens, fallback hops from
 `X-EasyDev-Model`/`X-EasyDev-Hops` headers when the gateway sends them).
@@ -112,3 +112,51 @@ configured yet and email login keeps working.
 
 Cleartext HTTP is allowed (`network_security_config.xml`) because Easy Dev
 servers are typically self-hosted on a LAN/VPS; prefer HTTPS remotely.
+
+## Mega upgrade (1.1.0)
+
+- **RTL wordmark fix**: `ui/Wordmark.kt` renders `easydev_` as one annotated
+  string under a forced LTR layout/text direction (auth, connect, biometric
+  lock, settings). The old three-`Text` Row mirrored in Persian RTL and read
+  `_deveasy`. Latin readouts (URLs, model ids, handles) use LTR isolates.
+- **Slash commands**: typing `/` in either composer opens a palette
+  (`/help /model /agent /terminal /git /files /share /export /fork /undo
+  /mcp /skills /todos /tools /media /new`); sending the exact command runs
+  it too. Logic in `domain/SlashCommands.kt` (unit-tested).
+- **Agents & tools** (`Screen.TOOLS`): agents (`GET /agent`, tap to use),
+  custom commands (`GET /command`), tools/MCP/skills (probed `/tool`,
+  `/mcp`, `/skill` with a `GET /config` fallback for declared MCP servers
+  and tool toggles).
+- **Media studio** (`Screen.MEDIA`): generate image
+  (`POST /media/generate-image`), analyze file (`POST /media/upload`),
+  transcribe voice (`POST /v1/audio/transcriptions`); results can be copied,
+  sent to the assistant, or attached to the next message.
+- **Connect AI** is sectioned: quick connect (OpenRouter OAuth live;
+  Google/GitHub buttons open the official API-key/token pages), API-key
+  providers, local Ollama, usage + Zen keys — with the explicit note that
+  ChatGPT Plus / Claude Pro subscriptions cannot connect directly.
+- **Settings** is sectioned (AI, server, account, appearance, privacy,
+  offline assets, about) and ends with developer/sponsor Telegram links
+  (Sponser @TirexNet; developers @HRMPMADEUA, @Amirali_Kiaee,
+  @ARAD_ALUCARD).
+
+### Bundled offline assets (APK > 100 MB, legitimately)
+
+Real models ship inside the APK, stored uncompressed
+(`androidResources.noCompress = bin/ggml/onnx`), with a size + SHA-256
+manifest (`assets/models/manifest.json`, mirrored in
+`domain/OfflineAssets.kt`) and licenses in `assets/licenses/`:
+
+| Asset | Bytes | License |
+| --- | ---: | --- |
+| Whisper `ggml-tiny.bin` (multilingual STT) | 77,691,713 | MIT |
+| Piper `fa_IR-amir-medium.onnx` (Persian TTS) | 63,221,984 | CC0 dataset |
+| Piper config `fa_IR-amir-medium.onnx.json` | 6,067 | CC0 dataset |
+| JetBrains Mono ×4 (`res/font`) | 1,102,428 | SIL OFL 1.1 |
+| **Manifest total** | **142,022,192** | |
+
+Settings → Offline assets (and Media studio) extracts the models to
+`filesDir/models`, verifies SHA-256, and reads back real facts (ggml
+hparams, Piper sample rate). Honest scope: no native whisper.cpp/Piper
+runtime is linked yet, so server transcription/TTS stay primary; the
+verified model files are in place for the runtime.

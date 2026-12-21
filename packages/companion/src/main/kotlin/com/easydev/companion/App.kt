@@ -136,7 +136,7 @@ private fun validateServerUrl(raw: String): String? {
 internal fun UserRow.toDto(config: AppConfig? = null) = UserDto(
     id, email, name, createdAt,
     role = if (config != null && email.lowercase() in config.adminEmails) "admin" else "user",
-    banned = banned,
+    banned = banned, premium = premium,
 )
 private fun ServerRow.toDto() = ServerDto(id, name, url, tokenEncrypted != null, "/proxy/$id", createdAt, updatedAt)
 
@@ -248,7 +248,7 @@ fun Application.module(config: AppConfig) {
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com; " +
                 "style-src 'self' 'unsafe-inline' https://accounts.google.com; " +
-                "img-src 'self' data: https://*.googleusercontent.com; " +
+                "img-src 'self' data: blob: https:; " +
                 "connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; frame-ancestors 'none'",
         )
     }
@@ -307,7 +307,8 @@ fun Application.module(config: AppConfig) {
         call.response.header("X-Request-Id", requestId)
         if (path.startsWith("/auth/") || path.startsWith("/me") || path.startsWith("/servers") ||
             path.startsWith("/proxy/") || path.startsWith("/v1/") || path.startsWith("/media/") ||
-            path.startsWith("/terminal") || path.startsWith("/admin/") || path == "/metrics"
+            path.startsWith("/terminal") || path.startsWith("/admin/") || path.startsWith("/chat/") ||
+            path == "/metrics"
         ) call.response.header(HttpHeaders.CacheControl, "no-store")
 
         var statusForMetrics: Int? = null
@@ -551,8 +552,22 @@ fun Application.module(config: AppConfig) {
                 "POST /me/providers/{id}/test":"re-validate a connected provider",
                 "POST /me/providers/ollama/detect":"probe for a local Ollama",
                 "POST /me/providers/openrouter/oauth/start":"OpenRouter OAuth PKCE start -> {authUrl}",
+                "GET /connect/catalog":"public Connect AI catalog incl. ChatGPT Plus/Claude Pro subscription note (official API/OpenRouter only)",
+                "GET /me/providers/status|/oauth/status, GET /me/providers/{id}":"connection + OAuth status (501 details when env unset)",
+                "POST /me/providers/validate":"dry-run key validation, nothing stored",
+                "POST /me/providers/{id}/validate|revoke":"re-validate / revoke a connection",
+                "POST /me/providers/{provider}/oauth/start":"OAuth connect start for openrouter|google|github -> {authUrl} (501 if env unset)",
+                "GET /auth/oauth/providers, POST /auth/oauth/{google|github}/start, POST /auth/oauth/exchange":"OAuth sign-in (auth-code+PKCE, one-time exchange code; 501 if env unset)",
                 "POST /media/upload":"multipart upload -> extracted context JSON (vision/transcript/pdf/text)",
-                "GET /admin/overview|/admin/users, POST /admin/users/{id}/ban":"admin role (ADMIN_EMAILS)"},
+                "POST /media/generate-image":"{prompt,width?,height?,model?,seed?,format?} Pollinations server-side -> stored image {id,url} or bytes",
+                "POST /media/analyze-image|analyze-video|analyze-voice":"typed analysis (vision/moondream, ffmpeg frames, whisper)",
+                "GET /media, GET|DELETE /media/{id}, GET /media/{id}/content":"own media library (auth-protected bytes)",
+                "GET /features, GET /features/{section}":"agents/tools/MCP/skills/slash-commands/connect/media catalog with honest availability",
+                "POST|GET /chat/sessions, GET|PUT|DELETE /chat/sessions/{id}":"companion chat sessions",
+                "POST /chat/sessions/{id}/messages|fork|share|undo, GET /chat/sessions/{id}/export, GET /chat/shared/{token}":"append/fork/share/export/undo + public shared read",
+                "GET|PUT /me/settings, PUT /me/settings/{section}":"organized settings (general/chat/connect/media/privacy)",
+                "POST /admin/login":"{username,password} admin panel login (ADMIN_USERNAME/ADMIN_PASSWORD_HASH)",
+                "GET /admin/overview|/admin/users, POST /admin/users/{id}/ban|premium":"admin token or ADMIN_EMAILS role; premium = no Zen quota"},
                 "errors":"{error,code,message,requestId} + X-Request-Id header"}""",
                 ContentType.Application.Json,
             )
@@ -768,6 +783,7 @@ fun Application.module(config: AppConfig) {
         terminalRoutes(zenDeps)
         connectAiRoutes(zenDeps)
         mediaRoutes(zenDeps)
+        featuresRoutes(zenDeps)
         googleAuthRoutes(
             zenDeps,
             issueSession = { c, u -> newSessionTokens(c, u) },

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 enum class Glyph {
     MIC, ATTACH, IMAGE, FOLDER, TERMINAL, GIT, CHAT, PLUG, VOLUME, COPY,
     ROBOT, KEY, CHECKLIST, CODE, STOP, FILE, BOLT, CLOUD, SPEAKER_OFF, HOME,
+    SPARKLE, WRENCH, PUZZLE, SERVER, SHARE, DOWNLOAD,
 }
 
 @Composable
@@ -168,6 +169,55 @@ fun GlyphIcon(
                 path { m(4f, 11f); l(12f, 4f); l(20f, 11f) }
                 path { m(6.5f, 9.5f); l(6.5f, 20f); l(17.5f, 20f); l(17.5f, 9.5f) }
                 rect(10f, 14.5f, 4f, 5.5f)
+            }
+            Glyph.SPARKLE -> {
+                path(close = true) {
+                    m(11f, 3f); l(13f, 9f); l(19f, 11f); l(13f, 13f)
+                    l(11f, 19f); l(9f, 13f); l(3f, 11f); l(9f, 9f)
+                }
+                path(close = true) {
+                    m(18.5f, 15.5f); l(19.5f, 18f); l(22f, 19f); l(19.5f, 20f)
+                    l(18.5f, 22.5f); l(17.5f, 20f); l(15f, 19f); l(17.5f, 18f)
+                }
+            }
+            Glyph.WRENCH -> path {
+                m(14.5f, 6.5f)
+                quadraticBezierTo(14.5f * u, 3.5f * u, 18f * u, 3.5f * u)
+                l(15.8f, 6.2f); l(18.5f, 8.5f); l(21f, 6.5f)
+                quadraticBezierTo(21f * u, 10f * u, 17.8f * u, 10.5f * u)
+                l(8.5f, 19.8f)
+                quadraticBezierTo(6.8f * u, 21.5f * u, 5f * u, 19.8f * u)
+                quadraticBezierTo(3.3f * u, 18f * u, 5f * u, 16.3f * u)
+                l(13.8f, 7.5f)
+            }
+            Glyph.PUZZLE -> path {
+                m(9f, 4f); l(9f, 7f)
+                quadraticBezierTo(6.5f * u, 7f * u, 6.5f * u, 9.5f * u)
+                quadraticBezierTo(6.5f * u, 12f * u, 9f * u, 12f * u)
+                l(9f, 20f); l(20f, 20f); l(20f, 12f); l(15f, 12f)
+                quadraticBezierTo(15f * u, 9.5f * u, 17.5f * u, 9.5f * u)
+                quadraticBezierTo(20f * u, 9.5f * u, 20f * u, 7f * u)
+                l(15f, 7f)
+                quadraticBezierTo(15f * u, 4.5f * u, 12.5f * u, 4.5f * u)
+                quadraticBezierTo(10f * u, 4.5f * u, 9.8f * u, 4f * u)
+            }
+            Glyph.SERVER -> {
+                rect(4f, 4f, 16f, 7f, radius = 1.5f)
+                rect(4f, 13f, 16f, 7f, radius = 1.5f)
+                circle(7.5f, 7.5f, 1.1f, filled = true)
+                circle(7.5f, 16.5f, 1.1f, filled = true)
+                line(11f, 7.5f, 17f, 7.5f)
+                line(11f, 16.5f, 17f, 16.5f)
+            }
+            Glyph.SHARE -> {
+                path { m(12f, 15f); l(12f, 4f) }
+                path { m(7.5f, 7.5f); l(12f, 3.5f); l(16.5f, 7.5f) }
+                path { m(5f, 12f); l(5f, 20f); l(19f, 20f); l(19f, 12f) }
+            }
+            Glyph.DOWNLOAD -> {
+                path { m(12f, 4f); l(12f, 15f) }
+                path { m(7.5f, 11f); l(12f, 15.5f); l(16.5f, 11f) }
+                path { m(5f, 19.5f); l(19f, 19.5f) }
             }
             Glyph.CLOUD -> path {
                 m(7f, 18.5f)

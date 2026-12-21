@@ -28,6 +28,18 @@ services:
       # Authenticated server terminal (JWT only, per-user sandbox).
       TERMINAL_ENABLED: "${TERMINAL_ENABLED:-true}"
       TERMINAL_BASE_DIR: "${TERMINAL_BASE_DIR:-/tmp/easydev-terminal}"
+      # OAuth sign-in/connect (unset = honest 501 for that flow) + public
+      # origin used in OAuth callback URLs. Register callbacks:
+      #   $PUBLIC_BASE_URL/auth/oauth/{google,github}/callback
+      #   $PUBLIC_BASE_URL/me/providers/{google,github,openrouter}/oauth/callback
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      GITHUB_CLIENT_ID: "${GITHUB_CLIENT_ID:-}"
+      GITHUB_CLIENT_SECRET: "${GITHUB_CLIENT_SECRET:-}"
+      # Image generation (Pollinations, server-side).
+      POLLINATIONS_BASE_URL: "${POLLINATIONS_BASE_URL:-https://image.pollinations.ai}"
+      POLLINATIONS_TOKEN: "${POLLINATIONS_TOKEN:-}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

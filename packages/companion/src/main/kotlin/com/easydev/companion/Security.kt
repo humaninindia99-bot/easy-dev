@@ -75,6 +75,24 @@ fun verifyAccessToken(token: String, secret: String): DecodedJWT? = try {
     null
 }
 
+/** Short-lived website admin-panel token (type=admin, subject=admin). */
+fun issueAdminToken(secret: String, ttlSeconds: Long = 12 * 3600): String {
+    val now = System.currentTimeMillis()
+    return JWT.create()
+        .withIssuer(JWT_ISSUER).withAudience(JWT_AUDIENCE)
+        .withSubject("admin").withClaim("type", "admin")
+        .withJWTId(UUID.randomUUID().toString())
+        .withIssuedAt(Date(now)).withExpiresAt(Date(now + ttlSeconds * 1000))
+        .sign(Algorithm.HMAC256(secret))
+}
+
+fun verifyAdminToken(token: String, secret: String): Boolean = try {
+    JWT.require(Algorithm.HMAC256(secret))
+        .withIssuer(JWT_ISSUER).withAudience(JWT_AUDIENCE)
+        .withSubject("admin").withClaim("type", "admin")
+        .build().verify(token); true
+} catch (e: JWTVerificationException) { false }
+
 fun newRefreshToken(): String {
     val bytes = ByteArray(48).also { SecureRandom().nextBytes(it) }
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)

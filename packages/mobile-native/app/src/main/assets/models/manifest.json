@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "note": "Bundled offline assets, stored uncompressed in the APK (androidResources.noCompress). Mirrors domain/OfflineAssets.kt; extraction verifies size + sha256.",
+  "assets": [
+    {
+      "id": "whisper-ggml-tiny",
+      "path": "models/ggml-tiny.bin",
+      "displayName": "Whisper tiny (multilingual)",
+      "purpose": "On-device speech recognition model (whisper.cpp ggml), Persian + English",
+      "sizeBytes": 77691713,
+      "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+      "license": "MIT (OpenAI Whisper weights, whisper.cpp ggml conversion)",
+      "sourceUrl": "https://huggingface.co/ggerganov/whisper.cpp"
+    },
+    {
+      "id": "piper-fa-ir-amir-medium",
+      "path": "models/fa_IR-amir-medium.onnx",
+      "displayName": "Piper fa_IR-amir (Persian voice)",
+      "purpose": "Offline Persian text-to-speech voice (Piper/VITS ONNX, 22050 Hz)",
+      "sizeBytes": 63221984,
+      "sha256": "e8c2f4c8381bec787bec81cedf6d0b32ddeb5eaeb136cc1c554014614eefe443",
+      "license": "CC0 dataset (Piper voices, rhasspy/piper-voices)",
+      "sourceUrl": "https://huggingface.co/rhasspy/piper-voices"
+    },
+    {
+      "id": "piper-fa-ir-amir-config",
+      "path": "models/fa_IR-amir-medium.onnx.json",
+      "displayName": "Piper fa_IR-amir config",
+      "purpose": "Piper inference config (sample rate, phoneme map) for the Persian voice",
+      "sizeBytes": 6067,
+      "sha256": "fd8f253ea8b1233416d13fecc224ac72aede19e6eaf10a8ec9002dae46969130",
+      "license": "CC0 dataset (Piper voices, rhasspy/piper-voices)",
+      "sourceUrl": "https://huggingface.co/rhasspy/piper-voices"
+    },
+    {
+      "id": "jetbrains-mono",
+      "path": "res/font/jetbrains_mono_*.ttf",
+      "displayName": "JetBrains Mono (Regular/Medium/Bold/Italic)",
+      "purpose": "Code, terminal and mono readout typeface",
+      "sizeBytes": 1102428,
+      "license": "SIL OFL 1.1 (assets/licenses/JetBrainsMono-OFL.txt)",
+      "sourceUrl": "https://github.com/JetBrains/JetBrainsMono"
+    }
+  ]
+}
