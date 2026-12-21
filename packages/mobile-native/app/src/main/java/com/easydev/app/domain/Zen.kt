@@ -125,8 +125,11 @@ object Zen {
 
     /** Server models plus any missing builtin auto/local aliases. */
     fun withBuiltinModels(models: List<ZenModel>): List<ZenModel> {
-        val ids = models.map { it.id }.toSet()
-        return models + BUILTIN_MODELS.filter { it.id !in ids }
+        // Drop the stray gateway "latest" alias: it is not a pickable
+        // model and must not shadow the builtin auto/local entries.
+        val kept = models.filter { it.id != "latest" }
+        val ids = kept.map { it.id }.toSet()
+        return kept + BUILTIN_MODELS.filter { it.id !in ids }
     }
 
     fun classify(mime: String?, fileName: String?): AttachmentKind {
