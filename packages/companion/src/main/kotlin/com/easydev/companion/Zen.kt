@@ -585,7 +585,7 @@ internal suspend fun zenChat(call: ApplicationCall, deps: ZenDeps, user: UserRow
         val preparedMessages = (body["messages"] as? JsonArray)?.let { messages ->
             injectSystemPrompt(
                 normalizeImageParts(messages),
-                easyDevSystemPrompt(requestedModel, candidate, agent),
+                easyDevSystemPrompt(requestedModel, candidate, agent) + customCatalogPrompt(deps, user.id),
             )
         }
         val upstreamBody = buildJsonObject {
@@ -906,6 +906,25 @@ internal suspend fun io.ktor.utils.io.ByteReadChannel.readRemainingBytes(maxByte
         if (out.size() > maxBytes) return null
     }
     return out.toByteArray()
+}
+
+/** Enabled custom skills/MCP for this user, appended to the system prompt. */
+internal fun customCatalogPrompt(deps: ZenDeps, userId: Long): String {
+    val skills = runCatching { deps.db.customCatalog(userId, "skill") }.getOrDefault(emptyList())
+        .filter { it.enabled && it.mode in setOf("assistant", "both") }
+    val mcp = runCatching { deps.db.customCatalog(userId, "mcp") }.getOrDefault(emptyList())
+        .filter { it.enabled && it.mode in setOf("assistant", "both") }
+    if (skills.isEmpty() && mcp.isEmpty()) return ""
+    return buildString {
+        if (skills.isNotEmpty()) {
+            append("\n\nUser custom skills (follow these instructions when relevant):")
+            skills.take(20).forEach { append("\n- ${it.name}: ${it.description} ${it.detail}".take(1200)) }
+        }
+        if (mcp.isNotEmpty()) {
+            append("\n\nUser MCP servers configured (available in coding mode): ")
+            append(mcp.take(20).joinToString(", ") { it.name })
+        }
+    }
 }
 
 fun Route.zenRoutes(deps: ZenDeps) {

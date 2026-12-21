@@ -8,6 +8,7 @@ import com.easydev.app.domain.Zen
 import com.easydev.app.domain.ZenApiKey
 import com.easydev.app.domain.ZenModel
 import com.easydev.app.domain.ZenProvider
+import com.easydev.app.data.CatalogItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -105,15 +106,87 @@ class ZenApi(
         }
     }
 
+    // ---- custom skills / MCP (/me/skills, /me/mcp) ----
+    suspend fun customCatalog(kind: String): List<CatalogItem> {
+        val path = if (kind == "skill") "/me/skills" else "/me/mcp"
+        val json = call("GET", path)
+        val arr = json.optJSONArray("items") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            CatalogItem(
+                name = o.optString("name"),
+                description = o.optString("description"),
+                detail = o.optString("detail"),
+                kind = kind,
+                id = o.optLong("id").takeIf { it != 0L },
+                mode = o.optString("mode", "both"),
+                enabled = o.optBoolean("enabled", true),
+                custom = true,
+            )
+        }
+    }
+
+    suspend fun addCustomCatalog(
+        kind: String, name: String, description: String, detail: String, mode: String,
+    ): CatalogItem {
+        val path = if (kind == "skill") "/me/skills" else "/me/mcp"
+        val json = call(
+            "POST", path,
+            JSONObject().put("name", name).put("description", description)
+                .put("detail", detail).put("mode", mode),
+        )
+        return CatalogItem(
+            name = json.optString("name", name),
+            description = json.optString("description", description),
+            detail = json.optString("detail", detail),
+            kind = kind,
+            id = json.optLong("id").takeIf { it != 0L },
+            mode = json.optString("mode", mode),
+            enabled = json.optBoolean("enabled", true),
+            custom = true,
+        )
+    }
+
+    suspend fun setCustomCatalogEnabled(kind: String, id: Long, enabled: Boolean) {
+        val path = if (kind == "skill") "/me/skills" else "/me/mcp"
+        call("PATCH", "$path/$id", JSONObject().put("enabled", enabled))
+    }
+
+    suspend fun deleteCustomCatalog(kind: String, id: Long) {
+        val path = if (kind == "skill") "/me/skills" else "/me/mcp"
+        call("DELETE", "$path/$id")
+    }
+
+    /** GET /features — builtin MCP/skills catalog for both modes. */
+    suspend fun featuresCatalog(): Pair<List<CatalogItem>, List<CatalogItem>> {
+        val json = call("GET", "/features")
+        fun parse(key: String, kind: String): List<CatalogItem> {
+            val arr = json.optJSONArray(key) ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                CatalogItem(
+                    name = o.optString("name", o.optString("id")),
+                    description = o.optString("description"),
+                    detail = listOf(
+                        o.optString("command"), o.optString("mode"),
+                        o.optString("transport"),
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                    kind = kind,
+                )
+            }
+        }
+        return parse("mcpServers", "mcp") to parse("skills", "skill")
+    }
+
     /** POST /terminal/run {command} — companion shell, auth + 401 refresh via [call]. */
     suspend fun terminalRun(command: String): TerminalResult =
         Zen.parseTerminalResult(
             call("POST", "/terminal/run", JSONObject().put("command", command))
         )
 
-    private fun executeJson(request: Request): JSONObject {
+    private fun executeJson(request: Request, client: okhttp3.OkHttpClient = Api.client): JSONObject {
         val response = try {
-            Api.client.newCall(request).execute()
+            client.newCall(request).execute()
         } catch (e: Exception) {
             throw ApiException("Cannot reach Zen server at $baseUrl (${e.message ?: "network error"}).")
         }
@@ -265,7 +338,7 @@ class ZenApi(
                     )
                     .build()
                 val request = builder("/media/upload", token).post(body).build()
-                Zen.parseMediaUpload(executeJson(request), fileName, mime)
+                Zen.parseMediaUpload(executeJson(request, Api.uploadClient), fileName, mime)
             }
         val token = currentToken()
         return try {
@@ -336,7 +409,7 @@ class ZenApi(
                 }
                 .build()
             val request = builder("/v1/audio/transcriptions", token).post(body).build()
-            Zen.parseTranscription(executeJson(request))
+            Zen.parseTranscription(executeJson(request, Api.uploadClient))
         }
         val token = currentToken()
         val text = try {

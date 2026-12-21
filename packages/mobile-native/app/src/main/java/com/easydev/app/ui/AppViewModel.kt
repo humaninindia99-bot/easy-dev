@@ -13,6 +13,7 @@ import com.easydev.app.data.ChatMessage
 import com.easydev.app.data.ModelInfo
 import com.easydev.app.CrashHandler
 import com.easydev.app.data.MsgRole
+import com.easydev.app.data.MessageAttachment
 import com.easydev.app.data.OfflineCache
 import com.easydev.app.data.PermissionRequest
 import com.easydev.app.data.Screen
@@ -121,6 +122,8 @@ data class UiState(
     val newZenApiKeySecret: String? = null,
     val pendingAttachments: List<PendingAttachment> = emptyList(),
     val uploadingAttachment: Boolean = false,
+    val codingAttachments: List<PendingAttachment> = emptyList(),
+    val uploadingCodingAttachment: Boolean = false,
     // ---- Agents & tools catalogue ----
     val toolsTab: String = "agents", // agents | tools | mcp | skills | commands
     val catalogLoading: Boolean = false,
@@ -158,6 +161,7 @@ data class PendingAttachment(
     val uploaded: MediaUploadResult? = null,
     val dataUri: String? = null,
     val error: String? = null,
+    val uploading: Boolean = false,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -768,6 +772,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Assistant <-> Coding agent switch (persisted). */
     fun setAppMode(mode: AppMode) {
         updateSettings { it.copy(appMode = if (mode == AppMode.CODING) "coding" else "assistant") }
+        if (mode == AppMode.CODING) ensureStrongCodingModel()
         val state = _state.value
         when (mode) {
             AppMode.ASSISTANT -> {
@@ -1001,9 +1006,87 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadCatalog()
     }
 
+    /** Media lives inside both chats now — no separate studio screen. */
     fun openMedia() {
-        _state.update { it.copy(screen = Screen.MEDIA) }
-        refreshOfflineStatus()
+        val coding = _state.value.appMode == AppMode.CODING
+        _state.update {
+            it.copy(screen = if (coding) Screen.CHAT else Screen.ASSISTANT)
+        }
+    }
+
+    /**
+     * Coding mode default: strongest free coding agent
+     * (easydev-free-code, local qwen2.5-coder:7b fallback). Upgrades a
+     * blank/weak (3b) pick; never overrides a strong user choice.
+     */
+    fun ensureStrongCodingModel() {
+        val state = _state.value
+        val zenIds = Zen.withBuiltinModels(state.zenModels).map { it.id }
+        val strongZen = Zen.strongCodingModelId(zenIds) ?: "easydev-free-code"
+        if (Zen.isWeakCodingModel(state.settings.zenModel)) {
+            updateSettings { it.copy(zenModel = strongZen) }
+        }
+        val serverIds = state.models.map { it.fullId } + state.models.map { it.id }
+        val strongServer = Zen.strongCodingModelId(serverIds)
+        if (strongServer != null && Zen.isWeakCodingModel(state.settings.model)) {
+            val full = state.models.firstOrNull {
+                it.fullId == strongServer || it.id == strongServer
+            }?.fullId ?: strongServer
+            updateSettings { it.copy(model = full) }
+        }
+    }
+
+    fun addCustomCatalog(kind: String, name: String, description: String, detail: String, mode: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val zen = zenApi() ?: throw ApiException(
+                    Strings.t(_state.value.settings.language, "login_required_assistant")
+                )
+                val item = zen.addCustomCatalog(kind, name.trim(), description.trim(), detail.trim(), mode)
+                _state.update { state ->
+                    if (kind == "skill") state.copy(skillItems = listOf(item) + state.skillItems)
+                    else state.copy(mcpItems = listOf(item) + state.mcpItems)
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun toggleCustomCatalog(item: com.easydev.app.data.CatalogItem) {
+        val id = item.id ?: return
+        viewModelScope.launch {
+            try {
+                val zen = zenApi() ?: return@launch
+                zen.setCustomCatalogEnabled(item.kind, id, !item.enabled)
+                _state.update { state ->
+                    fun flip(list: List<com.easydev.app.data.CatalogItem>) =
+                        list.map { if (it.id == id && it.kind == item.kind) it.copy(enabled = !it.enabled) else it }
+                    state.copy(skillItems = flip(state.skillItems), mcpItems = flip(state.mcpItems))
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun deleteCustomCatalog(item: com.easydev.app.data.CatalogItem) {
+        val id = item.id ?: return
+        viewModelScope.launch {
+            try {
+                val zen = zenApi() ?: return@launch
+                zen.deleteCustomCatalog(item.kind, id)
+                _state.update { state ->
+                    state.copy(
+                        skillItems = state.skillItems.filterNot { it.id == id && it.kind == item.kind },
+                        mcpItems = state.mcpItems.filterNot { it.id == id && it.kind == item.kind },
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
     }
 
     /**
@@ -1013,35 +1096,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * explains itself instead of erroring.
      */
     fun loadCatalog() {
-        val client = api
-        if (client == null) {
-            _state.update {
-                it.copy(
-                    catalogLoading = false,
-                    catalogNote = Strings.t(it.settings.language, "catalog_no_server"),
-                )
-            }
-            return
-        }
         viewModelScope.launch {
             _state.update { it.copy(catalogLoading = true, catalogNote = null) }
+            // Companion catalog (custom skills/MCP + builtin) works in
+            // BOTH modes, even without a coding server connected.
+            var customSkills = emptyList<com.easydev.app.data.CatalogItem>()
+            var customMcp = emptyList<com.easydev.app.data.CatalogItem>()
+            var builtinMcp = emptyList<com.easydev.app.data.CatalogItem>()
+            var builtinSkills = emptyList<com.easydev.app.data.CatalogItem>()
+            runCatching {
+                val zen = zenApi()
+                if (zen != null) {
+                    customSkills = runCatching { zen.customCatalog("skill") }.getOrDefault(emptyList())
+                    customMcp = runCatching { zen.customCatalog("mcp") }.getOrDefault(emptyList())
+                    val features = runCatching { zen.featuresCatalog() }.getOrNull()
+                    if (features != null) {
+                        builtinMcp = features.first
+                        builtinSkills = features.second
+                    }
+                }
+            }
+            val client = api
+            if (client == null) {
+                _state.update {
+                    it.copy(
+                        catalogLoading = false,
+                        skillItems = customSkills + builtinSkills,
+                        mcpItems = customMcp + builtinMcp,
+                        catalogNote = if (customSkills.isEmpty() && builtinSkills.isEmpty()) {
+                            Strings.t(it.settings.language, "catalog_no_server")
+                        } else null,
+                    )
+                }
+                return@launch
+            }
             runCatching { client.agents() }.getOrNull()?.takeIf { it.isNotEmpty() }
                 ?.let { agents -> _state.update { it.copy(agents = agents) } }
             val commands = runCatching { client.commands() }.getOrDefault(emptyList())
             val (tools, toolsLive) = runCatching { client.tools() }
-                .getOrDefault(emptyList<CatalogItem>() to false)
-            val (mcp, mcpLive) = runCatching { client.mcpServers() }
-                .getOrDefault(emptyList<CatalogItem>() to false)
-            val (skills, skillsLive) = runCatching { client.skills() }
-                .getOrDefault(emptyList<CatalogItem>() to false)
+                .getOrDefault(emptyList<com.easydev.app.data.CatalogItem>() to false)
+            val (serverMcp, mcpLive) = runCatching { client.mcpServers() }
+                .getOrDefault(emptyList<com.easydev.app.data.CatalogItem>() to false)
+            val (serverSkills, skillsLive) = runCatching { client.skills() }
+                .getOrDefault(emptyList<com.easydev.app.data.CatalogItem>() to false)
+            fun merge(
+                custom: List<com.easydev.app.data.CatalogItem>,
+                server: List<com.easydev.app.data.CatalogItem>,
+                builtin: List<com.easydev.app.data.CatalogItem>,
+            ): List<com.easydev.app.data.CatalogItem> {
+                val seen = mutableSetOf<String>()
+                return (custom + server + builtin).filter {
+                    seen.add(it.kind + ":" + it.name.lowercase())
+                }
+            }
             _state.update {
                 it.copy(
                     catalogLoading = false,
                     commandItems = commands,
                     toolItems = tools,
-                    mcpItems = mcp,
-                    skillItems = skills,
-                    catalogNote = if (!toolsLive || !mcpLive || !skillsLive) {
+                    mcpItems = merge(customMcp, serverMcp, builtinMcp),
+                    skillItems = merge(customSkills, serverSkills, builtinSkills),
+                    catalogNote = if (!toolsLive && !mcpLive && !skillsLive &&
+                        customSkills.isEmpty() && customMcp.isEmpty()
+                    ) {
                         Strings.t(it.settings.language, "catalog_not_exposed")
                     } else null,
                 )
@@ -1049,28 +1166,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** POST /media/generate-image via Zen; result renders in Media studio. */
+    /** POST /media/generate-image; result lands inline in the current chat. */
     fun generateImage(prompt: String) {
         if (prompt.isBlank() || _state.value.mediaBusy) return
+        val coding = _state.value.appMode == AppMode.CODING
+        val userMsg = ChatMessage(
+            id = "img_user_" + UUID.randomUUID().toString(),
+            role = MsgRole.USER, content = prompt.trim(),
+            created = System.currentTimeMillis(),
+        )
+        val streamId = "img_stream_" + UUID.randomUUID().toString()
+        val streamMsg = ChatMessage(
+            id = streamId, role = MsgRole.ASSISTANT, content = "",
+            created = System.currentTimeMillis(), streaming = true,
+        )
+        _state.update {
+            if (coding) it.copy(mediaBusy = true, error = null, messages = it.messages + userMsg + streamMsg)
+            else it.copy(mediaBusy = true, error = null, zenMessages = it.zenMessages + userMsg + streamMsg)
+        }
         viewModelScope.launch {
-            _state.update { it.copy(mediaBusy = true, error = null) }
             try {
                 val zen = zenApi() ?: throw ApiException(
                     Strings.t(_state.value.settings.language, "login_required_assistant")
                 )
                 val image = zen.generateImage(prompt.trim())
-                _state.update {
-                    it.copy(
+                val attachment = MessageAttachment(
+                    kind = "image", name = "generated.png", mime = "image/png",
+                    imageBase64 = image.base64, imageUrl = image.url, generated = true,
+                )
+                _state.update { state ->
+                    fun done(list: List<ChatMessage>) = list.map { m ->
+                        if (m.id == streamId) m.copy(
+                            content = image.revisedPrompt ?: "",
+                            streaming = false,
+                            attachments = listOf(attachment),
+                            routeModel = image.model,
+                        ) else m
+                    }
+                    state.copy(
                         mediaBusy = false,
                         mediaImageBase64 = image.base64,
                         mediaImageUrl = image.url,
-                        mediaResultTitle = Strings.t(it.settings.language, "media_generate"),
-                        mediaResultText = image.revisedPrompt
-                            ?: image.model?.let { model -> "model: $model" },
+                        messages = if (coding) done(state.messages) else state.messages,
+                        zenMessages = if (coding) state.zenMessages else done(state.zenMessages),
                     )
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(mediaBusy = false, error = e.message) }
+                _state.update { state ->
+                    fun fail(list: List<ChatMessage>) = list.map { m ->
+                        if (m.id == streamId) m.copy(
+                            streaming = false, error = true,
+                            content = e.message ?: "Error",
+                        ) else m
+                    }
+                    state.copy(
+                        mediaBusy = false, error = e.message,
+                        messages = if (coding) fail(state.messages) else state.messages,
+                        zenMessages = if (coding) state.zenMessages else fail(state.zenMessages),
+                    )
+                }
             }
         }
     }
@@ -1190,7 +1344,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 pendingAttachments = it.pendingAttachments + pending,
-                screen = Screen.ASSISTANT,
             )
         }
     }
@@ -1248,7 +1401,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- attachments (multimodal) ----
 
-    fun addAttachment(uri: Uri) {
+    fun addAttachment(uri: Uri, coding: Boolean = false) {
         val resolver = getApplication<Application>().contentResolver
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         var name = "file"
@@ -1271,11 +1424,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             uri = uri,
             sizeBytes = size,
         )
-        _state.update { it.copy(pendingAttachments = it.pendingAttachments + pending) }
-        uploadAttachment(pending)
+        _state.update {
+            if (coding) it.copy(codingAttachments = it.codingAttachments + pending)
+            else it.copy(pendingAttachments = it.pendingAttachments + pending)
+        }
+        uploadAttachment(pending, coding)
     }
 
-    fun addRecordedAudio(file: File) {
+    fun addRecordedAudio(file: File, coding: Boolean = false) {
         val pending = PendingAttachment(
             id = UUID.randomUUID().toString(),
             name = file.name,
@@ -1284,13 +1440,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             file = file,
             sizeBytes = file.length(),
         )
-        _state.update { it.copy(pendingAttachments = it.pendingAttachments + pending) }
-        uploadAttachment(pending)
+        _state.update {
+            if (coding) it.copy(codingAttachments = it.codingAttachments + pending)
+            else it.copy(pendingAttachments = it.pendingAttachments + pending)
+        }
+        uploadAttachment(pending, coding)
     }
 
-    private fun uploadAttachment(pending: PendingAttachment) {
+    fun retryAttachment(id: String, coding: Boolean = false) {
+        val pending = (if (coding) _state.value.codingAttachments
+            else _state.value.pendingAttachments).firstOrNull { it.id == id } ?: return
+        uploadAttachment(pending.copy(error = null), coding)
+    }
+
+    private fun updatePending(coding: Boolean, id: String, change: (PendingAttachment) -> PendingAttachment) {
+        _state.update { s ->
+            if (coding) s.copy(codingAttachments = s.codingAttachments.map {
+                if (it.id == id) change(it) else it
+            }) else s.copy(pendingAttachments = s.pendingAttachments.map {
+                if (it.id == id) change(it) else it
+            })
+        }
+    }
+
+    private fun uploadAttachment(pending: PendingAttachment, coding: Boolean = false) {
         viewModelScope.launch {
-            _state.update { it.copy(uploadingAttachment = true) }
+            updatePending(coding, pending.id) { it.copy(uploading = true, error = null) }
+            _state.update {
+                if (coding) it.copy(uploadingCodingAttachment = true)
+                else it.copy(uploadingAttachment = true)
+            }
             try {
                 val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     when {
@@ -1317,30 +1496,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "data:${pending.mime};base64," +
                         Base64.encodeToString(bytes, Base64.NO_WRAP)
                 } else null
-                _state.update { s ->
-                    s.copy(pendingAttachments = s.pendingAttachments.map { p ->
-                        if (p.id == pending.id) p.copy(uploaded = uploaded, dataUri = dataUri)
-                        else p
-                    })
+                updatePending(coding, pending.id) {
+                    it.copy(uploaded = uploaded, dataUri = dataUri, uploading = false, error = null)
                 }
+            } catch (e: CancellationException) {
+                updatePending(coding, pending.id) { it.copy(uploading = false) }
+                throw e
             } catch (e: Exception) {
+                updatePending(coding, pending.id) {
+                    it.copy(error = e.message, uploading = false)
+                }
+                _state.update { it.copy(error = e.message) }
+            } finally {
                 _state.update { s ->
-                    s.copy(
-                        error = e.message,
-                        pendingAttachments = s.pendingAttachments.map { p ->
-                            if (p.id == pending.id) p.copy(error = e.message) else p
-                        },
+                    if (coding) s.copy(
+                        uploadingCodingAttachment = s.codingAttachments.any { it.uploading },
+                    ) else s.copy(
+                        uploadingAttachment = s.pendingAttachments.any { it.uploading },
                     )
                 }
-            } finally {
-                _state.update { it.copy(uploadingAttachment = false) }
             }
         }
     }
 
-    fun removeAttachment(id: String) {
+    fun removeAttachment(id: String, coding: Boolean = false) {
         _state.update { s ->
-            s.copy(pendingAttachments = s.pendingAttachments.filter { it.id != id })
+            if (coding) s.copy(codingAttachments = s.codingAttachments.filter { it.id != id })
+            else s.copy(pendingAttachments = s.pendingAttachments.filter { it.id != id })
         }
     }
 
@@ -1433,17 +1615,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val dataUris = attachments.mapNotNull { p ->
                 p.dataUri?.let { p.name to it }
             }.toMap()
-            val displayText = buildString {
-                append(prompt)
-                attachments.forEach { att ->
-                    if (isNotEmpty()) append("\n")
-                    append("${Zen.kindIcon(att.kind)} ${att.name}")
-                }
-            }
             val userMsg = ChatMessage(
                 id = "zen_user_" + UUID.randomUUID().toString(),
-                role = MsgRole.USER, content = displayText,
+                role = MsgRole.USER, content = prompt,
                 created = System.currentTimeMillis(),
+                attachments = attachments.map { att ->
+                    MessageAttachment(
+                        kind = when (att.kind) {
+                            AttachmentKind.IMAGE -> "image"
+                            AttachmentKind.VIDEO -> "video"
+                            AttachmentKind.AUDIO -> "audio"
+                            else -> "file"
+                        },
+                        name = att.name, mime = att.mime,
+                        uri = att.uri?.toString(),
+                        imageBase64 = att.dataUri
+                            ?.substringAfter("base64,", "")?.takeIf { it.isNotBlank() },
+                    )
+                },
             )
             val streamId = "zen_stream_" + UUID.randomUUID().toString()
             val streamMsg = ChatMessage(
@@ -1562,6 +1751,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         else Strings.t(it.settings.language, "connected"),
                     )
                 }
+                if (_state.value.appMode == AppMode.CODING) ensureStrongCodingModel()
                 startEvents(client)
                 startPermissionPolling(client)
                 refreshSessions(openFirst = true)
@@ -2007,8 +2197,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- chat --------------------------------------------------------------
 
     fun send(text: String, imageUri: Uri? = null) {
-        val prompt = text.trim()
-        if (prompt.isEmpty() && imageUri == null) return
+        var prompt = text.trim()
+        val codingAtts = _state.value.codingAttachments
+        if (prompt.isEmpty() && imageUri == null && codingAtts.isEmpty()) return
+        if (_state.value.uploadingCodingAttachment) {
+            _state.update {
+                it.copy(notice = Strings.t(it.settings.language, "uploading"))
+            }
+            return
+        }
+        // Non-image attachments (video/voice/file) were analyzed on
+        // upload; fold their extracted text into the coding prompt.
+        val extracted = codingAtts.mapNotNull { att ->
+            att.uploaded?.extractedText?.takeIf { it.isNotBlank() }
+                ?.let { "[${att.name}]\n$it" }
+        }
+        if (extracted.isNotEmpty()) {
+            prompt = (prompt + "\n\n" + extracted.joinToString("\n\n")).trim()
+        }
+        val firstImage = codingAtts.firstOrNull { it.kind == AttachmentKind.IMAGE }
+        val effectiveImageUri = imageUri ?: firstImage?.uri
+        val messageAttachments = codingAtts.map { att ->
+            MessageAttachment(
+                kind = when (att.kind) {
+                    AttachmentKind.IMAGE -> "image"
+                    AttachmentKind.VIDEO -> "video"
+                    AttachmentKind.AUDIO -> "audio"
+                    else -> "file"
+                },
+                name = att.name, mime = att.mime, uri = att.uri?.toString(),
+                imageBase64 = att.dataUri
+                    ?.substringAfter("base64,", "")?.takeIf { it.isNotBlank() },
+            )
+        } + listOfNotNull(imageUri?.let {
+            MessageAttachment(kind = "image", uri = it.toString())
+        })
+        if (codingAtts.isNotEmpty()) {
+            _state.update { it.copy(codingAttachments = emptyList()) }
+        }
         if (prompt.startsWith("!") && prompt.length > 1) {
             runTerminal(prompt.drop(1).trim(), fromChat = true)
             return
@@ -2023,14 +2249,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             var imageBase64: String? = null
             var imageMime = "image/jpeg"
-            if (imageUri != null) {
-                val encoded = encodeImage(imageUri)
+            if (effectiveImageUri != null) {
+                val encoded = encodeImage(effectiveImageUri)
                 imageBase64 = encoded?.first
                 imageMime = encoded?.second ?: imageMime
             }
             lastImageBase64 = imageBase64
             lastImageMime = imageMime
-            doSend(client, prompt, imageBase64, imageMime)
+            doSend(client, prompt, imageBase64, imageMime, messageAttachments)
         }
     }
 
@@ -2041,7 +2267,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         sendJob = viewModelScope.launch { doSend(client, prompt, lastImageBase64, lastImageMime) }
     }
 
-    private suspend fun doSend(client: Api, prompt: String, imageBase64: String?, imageMime: String) {
+    private suspend fun doSend(
+        client: Api, prompt: String, imageBase64: String?, imageMime: String,
+        messageAttachments: List<MessageAttachment> = emptyList(),
+    ) {
         _state.update { it.copy(sending = true, error = null) }
         try {
             var sessionId = _state.value.currentSessionId
@@ -2055,13 +2284,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 store.setLastSession(sessionId)
                 refreshSessions(openFirst = false)
             }
-            val displayText = if (imageBase64 != null) {
-                (prompt + "\n[" + Strings.t(_state.value.settings.language, "image_attached") + "]").trim()
-            } else prompt
             val userMsg = ChatMessage(
                 id = "local_" + UUID.randomUUID().toString(),
-                role = MsgRole.USER, content = displayText,
+                role = MsgRole.USER, content = prompt,
                 created = System.currentTimeMillis(),
+                attachments = messageAttachments,
             )
             val streamId = "stream_" + UUID.randomUUID().toString()
             streamMessageId = streamId

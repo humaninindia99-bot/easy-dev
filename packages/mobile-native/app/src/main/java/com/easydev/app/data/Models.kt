@@ -23,6 +23,17 @@ data class SessionInfo(
 
 enum class MsgRole { USER, ASSISTANT, SYSTEM, TOOL }
 
+/** Inline media shown inside a chat message (thumbnail / generated image). */
+data class MessageAttachment(
+    val kind: String, // image | video | audio | file
+    val name: String = "",
+    val mime: String = "",
+    val uri: String? = null,
+    val imageBase64: String? = null,
+    val imageUrl: String? = null,
+    val generated: Boolean = false,
+)
+
 data class ChatMessage(
     val id: String,
     val role: MsgRole,
@@ -41,6 +52,7 @@ data class ChatMessage(
     val routeTokens: Long? = null, // completion tokens, when reported
     val routeBadge: String? = null, // FREE | LOCAL | CONNECTED | null
     val routeHops: List<String> = emptyList(),
+    val attachments: List<MessageAttachment> = emptyList(),
 )
 
 data class AgentInfo(val name: String, val description: String = "", val mode: String = "primary")
@@ -80,7 +92,7 @@ data class AppSettings(
 
 enum class Screen {
     AUTH, CONNECT, CONNECT_AI, ASSISTANT, CHAT, SESSIONS, FILES, TERMINAL,
-    GIT, SETTINGS, TOOLS, MEDIA,
+    GIT, SETTINGS, TOOLS,
 }
 
 /** One row of the agents/tools/MCP/skills/commands catalogue. */
@@ -91,4 +103,9 @@ data class CatalogItem(
     val detail: String = "",
     /** agent | tool | mcp | skill | command */
     val kind: String = "tool",
+    val id: Long? = null,
+    /** assistant | coding | both (custom skills/MCP) */
+    val mode: String = "both",
+    val enabled: Boolean = true,
+    val custom: Boolean = false,
 )

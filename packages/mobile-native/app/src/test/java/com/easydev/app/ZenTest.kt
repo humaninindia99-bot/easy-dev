@@ -7,6 +7,7 @@ import com.easydev.app.domain.ProviderStatus
 import com.easydev.app.domain.Zen
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -166,8 +167,8 @@ class ZenTest {
         )
         val models = Zen.withBuiltinModels(onlyLatest)
         val groups = Zen.groupModels(models).toMap()
-        assertEquals(listOf("auto"), groups[ModelGroup.FREE]?.map { it.id })
-        assertEquals(listOf("easydev-local"), groups[ModelGroup.LOCAL]?.map { it.id })
+        assertEquals(listOf("auto", "easydev-free-code"), groups[ModelGroup.FREE]?.map { it.id })
+        assertEquals(listOf("easydev-local", "easydev-local-code"), groups[ModelGroup.LOCAL]?.map { it.id })
         // Default is never the stray "latest", even if it was persisted.
         assertEquals("auto", Zen.defaultModel(onlyLatest, "latest")?.id)
         assertEquals("auto", Zen.defaultModel(emptyList(), "")?.id)
@@ -183,12 +184,27 @@ class ZenTest {
             ),
             emptySet(),
         )
-        assertEquals(2, Zen.withBuiltinModels(server).size)
+        assertEquals(4, Zen.withBuiltinModels(server).size)
         assertEquals(
             ModelGroup.LOCAL,
             server.first { it.id == "easydev-local" }.group,
         )
         assertTrue(server.first { it.id == "easydev-local" }.free)
+    }
+
+    @Test
+    fun `strong free coding model preferred over 3b`() {
+        assertEquals(
+            "easydev-free-code",
+            Zen.strongCodingModelId(listOf("local/qwen2.5-coder:3b", "easydev-free-code")),
+        )
+        assertEquals(
+            "local/qwen2.5-coder:7b",
+            Zen.strongCodingModelId(listOf("local/qwen2.5-coder:3b", "local/qwen2.5-coder:7b")),
+        )
+        assertTrue(Zen.isWeakCodingModel("local/qwen2.5-coder:3b"))
+        assertTrue(Zen.isWeakCodingModel(""))
+        assertFalse(Zen.isWeakCodingModel("easydev-free-code"))
     }
 
     @Test

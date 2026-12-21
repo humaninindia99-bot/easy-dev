@@ -399,6 +399,67 @@ fun Route.featuresRoutes(deps: ZenDeps) {
         )
     }
 
+    // ---- custom skills / MCP (per user; assistant + coding) ----
+    fun customJson(row: CustomCatalogRow): JsonObject = buildJsonObject {
+        put("id", row.id); put("kind", row.kind); put("mode", row.mode)
+        put("name", row.name); put("description", row.description)
+        put("detail", row.detail); put("enabled", row.enabled); put("custom", true)
+        put("createdAt", row.createdAt); put("updatedAt", row.updatedAt)
+    }
+    for ((path, kind) in listOf("skills" to "skill", "mcp" to "mcp")) {
+        get("/me/$path") {
+            val user = call.requireUser() ?: return@get
+            call.respondText(
+                buildJsonObject {
+                    putJsonArray("items") { db.customCatalog(user.id, kind).forEach { add(customJson(it)) } }
+                }.toString(), ContentType.Application.Json,
+            )
+        }
+        post("/me/$path") {
+            val user = call.requireUser() ?: return@post
+            val raw = runCatching { call.receiveText() }.getOrNull().orEmpty()
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondError(HttpStatusCode.BadRequest, "bad_request", "expected JSON object body")
+            val name = body["name"]?.jsonPrimitive?.contentOrNull?.trim()?.take(120).orEmpty()
+            if (name.isBlank()) {
+                return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "name is required")
+            }
+            val mode = body["mode"]?.jsonPrimitive?.contentOrNull?.lowercase()
+                ?.takeIf { it in setOf("assistant", "coding", "both") } ?: "both"
+            val description = body["description"]?.jsonPrimitive?.contentOrNull?.trim()?.take(500).orEmpty()
+            val detail = (body["detail"] ?: body["instructions"] ?: body["command"] ?: body["url"])
+                ?.jsonPrimitive?.contentOrNull?.trim()?.take(4000).orEmpty()
+            if (db.customCatalog(user.id, kind).size >= 100) {
+                return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "too many custom items (max 100)")
+            }
+            val row = db.addCustomCatalog(user.id, kind, mode, name, description, detail)
+            call.respondText(customJson(row).toString(), ContentType.Application.Json, HttpStatusCode.Created)
+        }
+        patch("/me/$path/{id}") {
+            val user = call.requireUser() ?: return@patch
+            val id = call.parameters["id"]?.toLongOrNull()
+                ?: return@patch call.respondError(HttpStatusCode.BadRequest, "bad_request", "invalid id")
+            val raw = runCatching { call.receiveText() }.getOrNull().orEmpty()
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@patch call.respondError(HttpStatusCode.BadRequest, "bad_request", "expected JSON object body")
+            val enabled = body["enabled"]?.jsonPrimitive?.booleanOrNull
+                ?: return@patch call.respondError(HttpStatusCode.BadRequest, "validation_error", "enabled is required")
+            if (!db.setCustomCatalogEnabled(user.id, kind, id, enabled)) {
+                return@patch call.respondError(HttpStatusCode.NotFound, "not_found", "item not found")
+            }
+            call.respondText("""{"ok":true,"enabled":$enabled}""", ContentType.Application.Json)
+        }
+        delete("/me/$path/{id}") {
+            val user = call.requireUser() ?: return@delete
+            val id = call.parameters["id"]?.toLongOrNull()
+                ?: return@delete call.respondError(HttpStatusCode.BadRequest, "bad_request", "invalid id")
+            if (!db.deleteCustomCatalog(user.id, kind, id)) {
+                return@delete call.respondError(HttpStatusCode.NotFound, "not_found", "item not found")
+            }
+            call.respondText("""{"ok":true}""", ContentType.Application.Json)
+        }
+    }
+
     // ---- chat sessions ----
     post("/chat/sessions") {
         val user = call.requireUser() ?: return@post

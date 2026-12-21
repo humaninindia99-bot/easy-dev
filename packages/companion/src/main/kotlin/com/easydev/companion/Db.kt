@@ -37,6 +37,11 @@ data class ChatSessionRow(
     val createdAt: Long, val updatedAt: Long, val shared: Boolean = false,
     val forkedFrom: String? = null, val messageCount: Int = 0,
 )
+data class CustomCatalogRow(
+    val id: Long, val userId: Long, val kind: String, val mode: String,
+    val name: String, val description: String, val detail: String,
+    val enabled: Boolean, val createdAt: Long, val updatedAt: Long,
+)
 data class ChatMessageRow(
     val id: Long, val sessionId: String, val role: String, val content: String, val createdAt: Long,
 )
@@ -278,6 +283,17 @@ class Db(
             st.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
             st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_sessions_share ON chat_sessions(share_hash) WHERE share_hash IS NOT NULL")
             st.execute("CREATE INDEX IF NOT EXISTS idx_oauth_login_exchange ON oauth_login_flows(exchange_hash)")
+            st.execute(
+                """CREATE TABLE IF NOT EXISTS user_catalog_items(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'both',
+                    name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                    detail TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"""
+            )
+            st.execute("CREATE INDEX IF NOT EXISTS idx_user_catalog ON user_catalog_items(user_id, kind, id)")
         }
     }
 
@@ -1170,6 +1186,61 @@ class Db(
             ps.setLong(4, System.currentTimeMillis()); ps.executeUpdate()
         }
         Unit
+    }
+
+    // ---- custom skills / MCP servers (per user, both app modes) ----
+    fun customCatalog(userId: Long, kind: String): List<CustomCatalogRow> = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT id,user_id,kind,mode,name,description,detail,enabled,created_at,updated_at FROM user_catalog_items WHERE user_id=? AND kind=? ORDER BY id"
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setString(2, kind)
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(CustomCatalogRow(
+                        rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+                        rs.getString(5), rs.getString(6), rs.getString(7),
+                        rs.getInt(8) != 0, rs.getLong(9), rs.getLong(10),
+                    ))
+                }
+            }
+        }
+    }
+
+    fun addCustomCatalog(
+        userId: Long, kind: String, mode: String, name: String,
+        description: String, detail: String,
+    ): CustomCatalogRow = withConn { conn ->
+        val now = System.currentTimeMillis()
+        val id = conn.prepareStatement(
+            "INSERT INTO user_catalog_items(user_id,kind,mode,name,description,detail,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?)",
+            Statement.RETURN_GENERATED_KEYS,
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setString(2, kind); ps.setString(3, mode)
+            ps.setString(4, name); ps.setString(5, description); ps.setString(6, detail)
+            ps.setLong(7, now); ps.setLong(8, now); ps.executeUpdate()
+            ps.generatedKeys.use { rs -> if (rs.next()) rs.getLong(1) else 0L }
+        }
+        CustomCatalogRow(id, userId, kind, mode, name, description, detail, true, now, now)
+    }
+
+    fun setCustomCatalogEnabled(userId: Long, kind: String, id: Long, enabled: Boolean): Boolean =
+        withConn { conn ->
+            conn.prepareStatement(
+                "UPDATE user_catalog_items SET enabled=?, updated_at=? WHERE user_id=? AND kind=? AND id=?"
+            ).use { ps ->
+                ps.setInt(1, if (enabled) 1 else 0); ps.setLong(2, System.currentTimeMillis())
+                ps.setLong(3, userId); ps.setString(4, kind); ps.setLong(5, id)
+                ps.executeUpdate() > 0
+            }
+        }
+
+    fun deleteCustomCatalog(userId: Long, kind: String, id: Long): Boolean = withConn { conn ->
+        conn.prepareStatement(
+            "DELETE FROM user_catalog_items WHERE user_id=? AND kind=? AND id=?"
+        ).use { ps ->
+            ps.setLong(1, userId); ps.setString(2, kind); ps.setLong(3, id)
+            ps.executeUpdate() > 0
+        }
     }
 
     // ---- unauthenticated OAuth login flows (Google/GitHub sign-in) ----

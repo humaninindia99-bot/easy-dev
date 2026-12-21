@@ -88,6 +88,19 @@ class Api(private val profile: ServerProfile) {
             .pingInterval(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
+
+        /**
+         * Media upload + server-side analysis (vision/ffmpeg/whisper can
+         * take minutes): bounded at 4 minutes so the UI never wedges on
+         * "uploading…" forever, but long enough for real analysis.
+         */
+        val uploadClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(240, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .callTimeout(240, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
     }
 
     private fun requestBuilder(path: String): Request.Builder {

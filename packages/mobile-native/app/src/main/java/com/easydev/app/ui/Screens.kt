@@ -917,14 +917,27 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
                 )
             }
         }
+        Text(
+            Strings.t(lang, "skills_mcp_hint"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
-                onClick = { vm.openMedia() },
+                onClick = { vm.openTools("skills") },
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
             ) {
-                GlyphIcon(Glyph.SPARKLE, size = 17.dp)
+                GlyphIcon(Glyph.PUZZLE, size = 17.dp)
                 Spacer(Modifier.width(8.dp))
-                Text(Strings.t(lang, "open_media"), fontSize = 13.sp, maxLines = 1)
+                Text(Strings.t(lang, "tab_skills"), fontSize = 13.sp, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { vm.openTools("mcp") },
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            ) {
+                GlyphIcon(Glyph.SERVER, size = 17.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(Strings.t(lang, "tab_mcp"), fontSize = 13.sp, maxLines = 1)
             }
             OutlinedButton(
                 onClick = { vm.openTools("agents") },
@@ -1136,8 +1149,62 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        PurchaseSection(lang)
+
         DeveloperInfoSection(lang)
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+/** Separate purchase section: premium AI accounts via exrooz.com. */
+@Composable
+private fun PurchaseSection(lang: String) {
+    val context = LocalContext.current
+    SectionTitle(Strings.t(lang, "purchase"))
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth()
+            .border(
+                1.dp, MaterialTheme.colorScheme.outlineVariant,
+                MaterialTheme.shapes.large,
+            ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                Strings.t(lang, "buy_ai_hint"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://exrooz.com")),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+            ) {
+                GlyphIcon(Glyph.BOLT, size = 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    Strings.t(lang, "buy_ai_account"),
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                )
+            }
+            LtrIsolate {
+                Text(
+                    "exrooz.com", fontFamily = JetBrainsMono, fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 

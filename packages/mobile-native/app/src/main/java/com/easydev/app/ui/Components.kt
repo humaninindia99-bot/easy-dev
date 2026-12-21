@@ -616,13 +616,21 @@ fun MessageBubble(message: ChatMessage, lang: String, fallbackRouteModel: String
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth(0.86f),
             ) {
-                SelectionContainer {
-                    Text(
-                        message.content,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyMedium, lineHeight = 23.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AttachmentThumbs(message.attachments, lang)
+                    if (message.content.isNotBlank()) {
+                        SelectionContainer {
+                            Text(
+                                message.content,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyMedium, lineHeight = 23.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -643,7 +651,8 @@ fun MessageBubble(message: ChatMessage, lang: String, fallbackRouteModel: String
                     )
                 }
             } else {
-                MarkdownText(message.content, lang)
+                AttachmentThumbs(message.attachments, lang, generatedFullWidth = true)
+                if (message.content.isNotBlank()) MarkdownText(message.content, lang)
                 if (message.streaming) {
                     Text("▌", color = MaterialTheme.colorScheme.primary)
                 }

@@ -91,6 +91,8 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     var showAgentPicker by remember { mutableStateOf(false) }
     var showTodosDialog by remember { mutableStateOf(false) }
     var sessionMenuOpen by remember { mutableStateOf(false) }
+    var showGenerate by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val exportLauncher = rememberLauncherForActivityResult(
@@ -137,14 +139,26 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                 if (state.todos.isEmpty()) showTodosDialog = true
             }
             SlashAction.TOOLS -> vm.openTools("tools")
-            SlashAction.MEDIA -> vm.openMedia()
+            SlashAction.MEDIA -> showGenerate = true
             SlashAction.NEW -> vm.newSession()
         }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri -> if (uri != null) imageUri = uri }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> uris.forEach { vm.addAttachment(it, coding = true) } }
+    val recorder = remember { VoiceRecorder(context) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { recorder.cancel() }
+    }
+    fun toggleRecording() {
+        if (recording) {
+            recording = false
+            recorder.stop()?.let { vm.addRecordedAudio(it, coding = true) }
+        } else if (recorder.start()) {
+            recording = true
+        }
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -173,7 +187,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     }
     val micPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) startVoice() }
+    ) { granted -> if (granted) toggleRecording() }
 
     // @mention suggestions: last "@word" at the end of the input.
     val mentionQuery = remember(input) {
@@ -325,7 +339,15 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                     )
                     DropdownMenuItem(
                         text = { Text(Strings.t(lang, "open_media")) },
-                        onClick = { sessionMenuOpen = false; vm.openMedia() },
+                        onClick = { sessionMenuOpen = false; showGenerate = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "tab_skills")) },
+                        onClick = { sessionMenuOpen = false; vm.openTools("skills") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(Strings.t(lang, "tab_mcp")) },
+                        onClick = { sessionMenuOpen = false; vm.openTools("mcp") },
                     )
                 }
             }
@@ -477,6 +499,27 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
             }
         }
 
+        PendingAttachmentRow(
+            attachments = state.codingAttachments,
+            uploading = state.uploadingCodingAttachment,
+            lang = lang,
+            onRemove = { vm.removeAttachment(it, coding = true) },
+            onRetry = { vm.retryAttachment(it, coding = true) },
+        )
+        if (recording) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            ) {
+                HealthDot(LocalStatusColors.current.err, size = 9)
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    Strings.t(lang, "recording"),
+                    color = LocalStatusColors.current.err, fontSize = 12.5.sp,
+                )
+            }
+        }
+
         // Agent / model pills (Claude-like quiet row above the composer)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
@@ -559,13 +602,13 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                 verticalAlignment = Alignment.Bottom,
             ) {
                 IconButton(
-                    onClick = { imagePicker.launch("image/*") },
+                    onClick = { filePicker.launch(com.easydev.app.domain.Zen.PICKER_MIME_TYPES) },
                     modifier = Modifier.size(44.dp),
                 ) {
                     GlyphIcon(
                         Glyph.IMAGE, size = 20.dp,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        description = Strings.t(lang, "attach_image"),
+                        description = Strings.t(lang, "attach_file"),
                     )
                 }
                 IconButton(
@@ -573,9 +616,22 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                     modifier = Modifier.size(44.dp),
                 ) {
                     GlyphIcon(
-                        Glyph.MIC, size = 20.dp,
+                        if (recording) Glyph.STOP else Glyph.MIC, size = 20.dp,
+                        tint = if (recording) LocalStatusColors.current.err
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        description = Strings.t(
+                            lang, if (recording) "stop_recording" else "record_voice",
+                        ),
+                    )
+                }
+                IconButton(
+                    onClick = { showGenerate = true },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    GlyphIcon(
+                        Glyph.SPARKLE, size = 20.dp,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        description = Strings.t(lang, "voice"),
+                        description = Strings.t(lang, "open_media"),
                     )
                 }
                 OutlinedTextField(
@@ -615,7 +671,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                     Button(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val slash = if (imageUri == null) {
+                            val slash = if (imageUri == null && state.codingAttachments.isEmpty()) {
                                 SlashCommands.parseSubmitted(input)
                             } else null
                             if (slash != null) {
@@ -626,7 +682,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                                 imageUri = null
                             }
                         },
-                        enabled = input.isNotBlank() || imageUri != null,
+                        enabled = input.isNotBlank() || imageUri != null || state.codingAttachments.isNotEmpty(),
                         shape = RoundedCornerShape(999.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         modifier = Modifier.size(44.dp),
@@ -666,6 +722,16 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     }
     if (showModelPicker) {
         CodingModelPickerDialog(state, vm, lang) { showModelPicker = false }
+    }
+    if (showGenerate) {
+        GenerateImageDialog(
+            lang = lang, busy = state.mediaBusy,
+            onDismiss = { showGenerate = false },
+            onGenerate = { prompt ->
+                showGenerate = false
+                vm.generateImage(prompt)
+            },
+        )
     }
     if (showAgentPicker) {
         AgentPickerDialog(state, vm, lang) { showAgentPicker = false }

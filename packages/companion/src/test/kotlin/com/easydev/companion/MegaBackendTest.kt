@@ -6,6 +6,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -159,6 +160,36 @@ class MegaBackendTest {
 
         val providers = client.get("/auth/oauth/providers")
         assertTrue(providers.bodyAsText().contains("\"openrouter\""), providers.bodyAsText())
+    }
+
+    @Test fun customSkillsAndMcpCrudBothModes() = testApplication {
+        application { module(testConfig()) }
+        val access = register(client, "catalog@test.co")
+        fun auth(headers: io.ktor.client.request.HttpRequestBuilder) {
+            headers.header(HttpHeaders.Authorization, "Bearer $access")
+        }
+        val created = client.post("/me/skills") {
+            auth(this); contentType(ContentType.Application.Json)
+            setBody("""{"name":"fa-code","description":"Persian code","detail":"Answer code in Persian","mode":"both"}""")
+        }
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        val skillId = Regex(""""id"\s*:\s*(\d+)""").find(created.bodyAsText())!!.groupValues[1]
+        val mcp = client.post("/me/mcp") {
+            auth(this); contentType(ContentType.Application.Json)
+            setBody("""{"name":"files","detail":"npx -y @modelcontextprotocol/server-filesystem /tmp","mode":"coding"}""")
+        }
+        assertEquals(HttpStatusCode.Created, mcp.status, mcp.bodyAsText())
+        val skills = client.get("/me/skills") { auth(this) }
+        assertTrue(skills.bodyAsText().contains("fa-code"))
+        val patched = client.patch("/me/skills/$skillId") {
+            auth(this); contentType(ContentType.Application.Json)
+            setBody("""{"enabled":false}""")
+        }
+        assertEquals(HttpStatusCode.OK, patched.status)
+        assertTrue(client.get("/me/skills") { auth(this) }.bodyAsText().contains(""""enabled":false"""))
+        assertEquals(HttpStatusCode.OK, client.delete("/me/skills/$skillId") { auth(this) }.status)
+        assertFalse(client.get("/me/skills") { auth(this) }.bodyAsText().contains("fa-code"))
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/me/mcp").status)
     }
 
     @Test fun connectPremiumValidateStatusRevokeAndRouting() = testApplication {

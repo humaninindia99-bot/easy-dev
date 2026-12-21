@@ -117,6 +117,16 @@ object Zen {
             capabilities = setOf("chat", "code"),
         ),
         ZenModel(
+            id = "easydev-free-code", name = "Code (free · strong)", providerId = "easydev",
+            providerName = "Easy Dev Zen", group = ModelGroup.FREE, free = true,
+            capabilities = setOf("chat", "code", "tools"),
+        ),
+        ZenModel(
+            id = "easydev-local-code", name = "Local Code (qwen2.5-coder:7b)", providerId = "local",
+            providerName = "Local", group = ModelGroup.LOCAL, free = true,
+            capabilities = setOf("chat", "code"),
+        ),
+        ZenModel(
             id = "easydev-local", name = "EasyDev Local", providerId = "local",
             providerName = "Local", group = ModelGroup.LOCAL, free = true,
             capabilities = setOf("chat", "code"),
@@ -335,6 +345,30 @@ object Zen {
                     },
             )
         }.distinctBy { it.id }
+    }
+
+    /**
+     * Strongest free coding model id from [ids]: cloud free-code alias
+     * first, then local qwen2.5-coder:7b, then any 7b+ coder, never 3b
+     * when a stronger option exists.
+     */
+    fun strongCodingModelId(ids: List<String>): String? {
+        val lower = ids.associateBy { it.lowercase() }
+        for (wanted in listOf(
+            "easydev-free-code", "easydev-local-code",
+            "local/qwen2.5-coder:7b", "qwen2.5-coder:7b",
+        )) lower[wanted]?.let { return it }
+        return ids.firstOrNull {
+            val l = it.lowercase()
+            "coder" in l && ("7b" in l || "14b" in l || "32b" in l)
+        } ?: ids.firstOrNull { "coder" in it.lowercase() }
+    }
+
+    /** True when [id] is a weak coding pick that should be upgraded. */
+    fun isWeakCodingModel(id: String): Boolean {
+        val l = id.lowercase()
+        return l.isBlank() || l == "latest" || "coder:3b" in l || "coder-3b" in l ||
+            l == "auto" || l == "easydev-local"
     }
 
     /** Grouped + ordered for the picker: Connected, then Free, then Local. */

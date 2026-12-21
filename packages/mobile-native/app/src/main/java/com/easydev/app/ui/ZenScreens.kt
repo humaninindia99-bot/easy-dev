@@ -827,6 +827,7 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
     var showModels by remember { mutableStateOf(false) }
     var showSlashHelp by remember { mutableStateOf(false) }
     var showTodosDialog by remember { mutableStateOf(false) }
+    var showGenerate by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -876,7 +877,7 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
             SlashAction.SKILLS -> vm.openTools("skills")
             SlashAction.TODOS -> showTodosDialog = true
             SlashAction.TOOLS -> vm.openTools("tools")
-            SlashAction.MEDIA -> vm.openMedia()
+            SlashAction.MEDIA -> showGenerate = true
             SlashAction.NEW -> vm.newAssistantChat()
         }
     }
@@ -959,13 +960,33 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
             }
             Spacer(Modifier.weight(1f))
             IconButton(
-                onClick = { vm.openMedia() },
+                onClick = { showGenerate = true },
                 modifier = Modifier.size(44.dp),
             ) {
                 GlyphIcon(
                     Glyph.SPARKLE, size = 19.dp,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     description = Strings.t(lang, "open_media"),
+                )
+            }
+            IconButton(
+                onClick = { vm.openTools("skills") },
+                modifier = Modifier.size(44.dp),
+            ) {
+                GlyphIcon(
+                    Glyph.PUZZLE, size = 19.dp,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    description = Strings.t(lang, "tab_skills"),
+                )
+            }
+            IconButton(
+                onClick = { vm.openTools("mcp") },
+                modifier = Modifier.size(44.dp),
+            ) {
+                GlyphIcon(
+                    Glyph.SERVER, size = 19.dp,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    description = Strings.t(lang, "tab_mcp"),
                 )
             }
             IconButton(
@@ -1095,50 +1116,13 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
             }
         }
 
-        // Pending attachments
-        if (state.pendingAttachments.isNotEmpty() || state.uploadingAttachment) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                state.pendingAttachments.forEach { att ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    ) {
-                        HealthDot(
-                            color = when {
-                                att.error != null -> LocalStatusColors.current.err
-                                att.uploaded != null -> LocalStatusColors.current.ok
-                                else -> LocalStatusColors.current.warn
-                            },
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            "${Zen.kindIcon(att.kind)} ${att.name}" +
-                                if (att.uploaded != null) {
-                                    " · ${Strings.t(lang, "attachment_ready")}"
-                                } else "",
-                            style = statStyle(11.5f),
-                            color = if (att.error != null) LocalStatusColors.current.err
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f), maxLines = 1,
-                        )
-                        TextButton(
-                            onClick = { vm.removeAttachment(att.id) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(Strings.t(lang, "remove"), fontSize = 11.sp)
-                        }
-                    }
-                }
-                if (state.uploadingAttachment) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(Strings.t(lang, "uploading"),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
+        PendingAttachmentRow(
+            attachments = state.pendingAttachments,
+            uploading = state.uploadingAttachment,
+            lang = lang,
+            onRemove = { vm.removeAttachment(it) },
+            onRetry = { vm.retryAttachment(it) },
+        )
         if (recording) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1260,6 +1244,16 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
 
     if (showModels) {
         ModelPickerDialog(state, vm) { showModels = false }
+    }
+    if (showGenerate) {
+        GenerateImageDialog(
+            lang = lang, busy = state.mediaBusy,
+            onDismiss = { showGenerate = false },
+            onGenerate = { prompt ->
+                showGenerate = false
+                vm.generateImage(prompt)
+            },
+        )
     }
     if (showSlashHelp) {
         SlashHelpDialog(

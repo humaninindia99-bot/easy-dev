@@ -353,7 +353,6 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                         (!state.connected && !state.offline && !assistant) ->
                         ConnectScreen(state, vm)
                     state.screen == Screen.TOOLS -> ToolsScreen(state, vm)
-                    state.screen == Screen.MEDIA -> MediaScreen(state, vm)
                     state.screen == Screen.CHAT -> ChatScreen(state, vm)
                     state.screen == Screen.SESSIONS -> SessionsScreen(state, vm)
                     state.screen == Screen.FILES -> FilesScreen(state, vm)

@@ -27,6 +27,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -151,10 +159,10 @@ fun ToolsScreen(state: UiState, vm: AppViewModel) {
                 "tools" -> CatalogList(state.toolItems, lang, state.catalogLoading) {
                     vm.loadCatalog()
                 }
-                "mcp" -> CatalogList(state.mcpItems, lang, state.catalogLoading) {
+                "mcp" -> CatalogList(state.mcpItems, lang, state.catalogLoading, vm, "mcp") {
                     vm.loadCatalog()
                 }
-                "skills" -> CatalogList(state.skillItems, lang, state.catalogLoading) {
+                "skills" -> CatalogList(state.skillItems, lang, state.catalogLoading, vm, "skill") {
                     vm.loadCatalog()
                 }
                 else -> CatalogList(state.commandItems, lang, state.catalogLoading) {
@@ -265,9 +273,11 @@ private fun CatalogList(
     items: List<CatalogItem>,
     lang: String,
     loading: Boolean,
+    vm: AppViewModel? = null,
+    kind: String? = null,
     onRetry: () -> Unit,
 ) {
-    if (items.isEmpty()) {
+    if (items.isEmpty() && kind == null) {
         if (loading) {
             LoadingState(Strings.t(lang, "loading"))
         } else {
@@ -280,7 +290,20 @@ private fun CatalogList(
         return
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(items, key = { it.kind + ":" + it.name }) { item ->
+        if (vm != null && kind != null) {
+            item(key = "add-$kind") { AddCatalogForm(kind, lang, vm) }
+        }
+        if (items.isEmpty() && !loading) {
+            item(key = "empty-$kind") {
+                Text(
+                    Strings.t(lang, "catalog_empty"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+        }
+        items(items, key = { it.kind + ":" + (it.id?.toString() ?: it.name) }) { item ->
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.medium,
@@ -332,13 +355,161 @@ private fun CatalogList(
                                 item.detail,
                                 style = statStyle(11f),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
+                                maxLines = 3,
                             )
+                        }
+                    }
+                    if (item.custom && vm != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StatusChip(Strings.t(lang, "custom_item"))
+                            StatusChip(
+                                Strings.t(
+                                    lang,
+                                    when (item.mode) {
+                                        "assistant" -> "mode_assistant_only"
+                                        "coding" -> "mode_coding_only"
+                                        else -> "mode_both"
+                                    },
+                                ),
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                Strings.t(lang, "enabled"),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Switch(
+                                checked = item.enabled,
+                                onCheckedChange = { vm.toggleCustomCatalog(item) },
+                            )
+                            TextButton(onClick = { vm.deleteCustomCatalog(item) }) {
+                                Text(
+                                    Strings.t(lang, "delete"),
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 12.sp,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
         item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+    }
+}
+
+@Composable
+private fun AddCatalogForm(kind: String, lang: String, vm: AppViewModel) {
+    var name by remember(kind) { mutableStateOf("") }
+    var description by remember(kind) { mutableStateOf("") }
+    var detail by remember(kind) { mutableStateOf("") }
+    var mode by remember(kind) { mutableStateOf("both") }
+    var expanded by remember(kind) { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+            .border(
+                1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                MaterialTheme.shapes.medium,
+            ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .heightIn(min = 44.dp),
+            ) {
+                GlyphIcon(
+                    if (kind == "skill") Glyph.PUZZLE else Glyph.SERVER,
+                    size = 18.dp, tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    Strings.t(lang, if (kind == "skill") "add_skill" else "add_mcp"),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(if (expanded) "−" else "+", fontSize = 20.sp)
+            }
+            Text(
+                Strings.t(lang, "skills_mcp_hint"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (expanded) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = {
+                        Text(Strings.t(lang, if (kind == "skill") "skill_name" else "mcp_name"))
+                    },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                )
+                OutlinedTextField(
+                    value = description, onValueChange = { description = it },
+                    label = { Text(Strings.t(lang, "description")) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                )
+                OutlinedTextField(
+                    value = detail, onValueChange = { detail = it },
+                    label = {
+                        Text(
+                            Strings.t(
+                                lang,
+                                if (kind == "skill") "skill_instructions" else "mcp_command",
+                            ),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                    maxLines = 4,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "both" to "mode_both",
+                        "assistant" to "mode_assistant_only",
+                        "coding" to "mode_coding_only",
+                    ).forEach { (value, key) ->
+                        val selected = mode == value
+                        Surface(
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.heightIn(min = 40.dp)
+                                .clickable(role = Role.RadioButton) { mode = value },
+                        ) {
+                            Text(
+                                Strings.t(lang, key), fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        vm.addCustomCatalog(kind, name, description, detail, mode)
+                        name = ""; description = ""; detail = ""
+                    },
+                    enabled = name.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                ) {
+                    Text(
+                        Strings.t(lang, if (kind == "skill") "add_skill" else "add_mcp"),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
     }
 }
