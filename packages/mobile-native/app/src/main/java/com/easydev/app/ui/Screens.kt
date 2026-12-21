@@ -809,9 +809,9 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Ascii,
-                    imeAction = ImeAction.Run,
+                    imeAction = ImeAction.Send,
                 ),
-                keyboardActions = KeyboardActions(onRun = { submit() }),
+                keyboardActions = KeyboardActions(onSend = { submit() }),
             )
             Button(
                 onClick = { submit() },
