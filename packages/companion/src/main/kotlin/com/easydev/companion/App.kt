@@ -130,14 +130,18 @@ private fun validateServerUrl(raw: String): String? {
     return url
 }
 
-private fun UserRow.toDto() = UserDto(id, email, name, createdAt)
+internal fun UserRow.toDto(config: AppConfig? = null) = UserDto(
+    id, email, name, createdAt,
+    role = if (config != null && email.lowercase() in config.adminEmails) "admin" else "user",
+    banned = banned,
+)
 private fun ServerRow.toDto() = ServerDto(id, name, url, tokenEncrypted != null, "/proxy/$id", createdAt, updatedAt)
 
-private fun ApplicationCall.requestId(): String? = attributes.getOrNull(RequestIdKey)
-private fun ApplicationCall.userId(): Long? =
+internal fun ApplicationCall.requestId(): String? = attributes.getOrNull(RequestIdKey)
+internal fun ApplicationCall.userId(): Long? =
     principal<JWTPrincipal>()?.payload?.subject?.toLongOrNull() ?: attributes.getOrNull(UserIdKey)
 
-private fun clientIp(call: ApplicationCall, config: AppConfig): String =
+internal fun clientIp(call: ApplicationCall, config: AppConfig): String =
     if (config.trustProxy)
         call.request.header("X-Forwarded-For")?.split(",")?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
             ?: call.request.local.remoteHost
@@ -147,13 +151,13 @@ private fun isLoopback(host: String): Boolean =
     host == "127.0.0.1" || host == "::1" || host == "localhost" || host.startsWith("127.")
 
 /** Structured error response; no-op if the response is already committed. */
-private suspend fun ApplicationCall.respondError(status: HttpStatusCode, code: String, message: String) {
+internal suspend fun ApplicationCall.respondError(status: HttpStatusCode, code: String, message: String) {
     if (!response.isCommitted)
         respond(status, ErrorResponse(error = message, code = code, message = message, requestId = requestId()))
 }
 
 /** Best-effort audit write: never fail the request because auditing failed. */
-private suspend fun audit(db: Db, userId: Long?, event: String, call: ApplicationCall, config: AppConfig, detail: String? = null) {
+internal suspend fun audit(db: Db, userId: Long?, event: String, call: ApplicationCall, config: AppConfig, detail: String? = null) {
     runCatching {
         withContext(Dispatchers.IO) {
             db.audit(userId, event, clientIp(call, config), call.request.userAgent(), detail)
@@ -161,7 +165,7 @@ private suspend fun audit(db: Db, userId: Long?, event: String, call: Applicatio
     }.onFailure { log.warn("audit write failed for event={} user={}: {}", event, userId, it.message) }
 }
 
-private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+internal suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
 fun Application.module(config: AppConfig) {
     val db = Db(config.dbPath, poolSize = config.dbPoolSize, busyTimeoutMs = config.dbBusyTimeoutMs)
@@ -170,7 +174,16 @@ fun Application.module(config: AppConfig) {
     runCatching { db.pruneAudit(config.auditRetentionDays) }
         .onFailure { log.warn("audit prune failed: {}", it.message) }
 
-    val client = HttpClient(CIO) {
+    val client = if (config.testHttpEngine != null) {
+        HttpClient(config.testHttpEngine) {
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = config.proxyConnectTimeoutMs
+                requestTimeoutMillis = config.proxyRequestTimeoutMs
+                socketTimeoutMillis = config.proxySocketTimeoutMs
+            }
+        }
+    } else HttpClient(CIO) {
         followRedirects = false
         install(HttpTimeout) {
             connectTimeoutMillis = config.proxyConnectTimeoutMs
@@ -183,8 +196,25 @@ fun Application.module(config: AppConfig) {
             endpoint.connectAttempts = 1 // retries are handled explicitly, with backoff
         }
     }
+    val zenPool = ProviderPool(config.env)
+    val zenDeps = ZenDeps(config, db, client, rateLimiter, zenPool)
+    log.info(
+        "zen gateway enabled={} providers={} aliases={}",
+        config.zenEnabled,
+        zenPool.configuredProviders().map { it.def.id },
+        zenPool.availableAliases(),
+    )
+    // Media retention cleanup: once at startup, then hourly.
+    val mediaCleanup = Thread {
+        while (!Thread.currentThread().isInterrupted) {
+            runCatching { cleanupOldMedia(config, db) }
+                .onFailure { log.warn("media cleanup failed: {}", it.message) }
+            try { Thread.sleep(3600_000) } catch (e: InterruptedException) { break }
+        }
+    }.apply { isDaemon = true; name = "media-cleanup"; start() }
     environment.monitor.subscribe(ApplicationStopped) {
         log.info("application stopping: closing http client and db pool")
+        mediaCleanup.interrupt()
         client.close(); db.close()
     }
 
@@ -198,8 +228,10 @@ fun Application.module(config: AppConfig) {
         header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com; " +
+                "style-src 'self' 'unsafe-inline' https://accounts.google.com; " +
+                "img-src 'self' data: https://*.googleusercontent.com; " +
+                "connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; frame-ancestors 'none'",
         )
     }
     install(CORS) {
@@ -256,15 +288,23 @@ fun Application.module(config: AppConfig) {
         call.attributes.put(RequestIdKey, requestId)
         call.response.header("X-Request-Id", requestId)
         if (path.startsWith("/auth/") || path.startsWith("/me") || path.startsWith("/servers") ||
-            path.startsWith("/proxy/") || path == "/metrics"
+            path.startsWith("/proxy/") || path.startsWith("/v1/") || path.startsWith("/media/") ||
+            path.startsWith("/admin/") || path == "/metrics"
         ) call.response.header(HttpHeaders.CacheControl, "no-store")
 
         var statusForMetrics: Int? = null
         try {
             // Body-size cap (declared length; chunked bodies are checked again on read).
             val isProxy = path.startsWith("/proxy/")
+            val isMedia = path.startsWith("/media/") || path == "/v1/audio/transcriptions"
+            val isGateway = path.startsWith("/v1/")
             val declaredLength = call.request.contentLength()
-            val bodyLimit = if (isProxy) config.proxyMaxBodyBytes else config.maxBodyBytes
+            val bodyLimit = when {
+                isProxy -> config.proxyMaxBodyBytes
+                isMedia -> config.mediaMaxBytes + 1_048_576
+                isGateway -> maxOf(config.maxBodyBytes, 16L * 1_048_576) // vision data URIs
+                else -> config.maxBodyBytes
+            }
             if (declaredLength != null && declaredLength > bodyLimit) {
                 statusForMetrics = 413
                 call.respondError(HttpStatusCode.PayloadTooLarge, "payload_too_large", "request body too large (max $bodyLimit bytes)")
@@ -296,7 +336,7 @@ fun Application.module(config: AppConfig) {
 
             // Overall timeout for companion API calls. Proxy/SSE streams are
             // governed by upstream connect/socket timeouts instead.
-            if (isProxy || config.requestTimeoutMs <= 0) {
+            if (isProxy || isGateway || isMedia || config.requestTimeoutMs <= 0) {
                 proceed()
             } else {
                 try {
@@ -401,7 +441,7 @@ fun Application.module(config: AppConfig) {
     }
 
     fun issueTokens(user: UserRow, refreshToken: String): AuthResponse = AuthResponse(
-        user = user.toDto(),
+        user = user.toDto(config),
         accessToken = issueAccessToken(user.id, user.email, config.jwtSecret, config.accessTokenTtlSeconds),
         refreshToken = refreshToken,
         expiresIn = config.accessTokenTtlSeconds,
@@ -477,7 +517,22 @@ fun Application.module(config: AppConfig) {
                 "DELETE /me/sessions/{id}":"revoke one session (Bearer)",
                 "GET /servers":"list my servers","POST /servers":"{name,url,token?} token stored AES-GCM encrypted, never returned",
                 "GET|PUT|DELETE /servers/{id}":"read/update (token null=keep, ''=clear)/delete",
-                "ANY /proxy/{serverId}/...":"forward to that easydev server with its stored token (SSE streaming, GET retries)"},
+                "ANY /proxy/{serverId}/...":"forward to that easydev server with its stored token (SSE streaming, GET retries)",
+                "GET /config/public":"{googleClientId, zenEnabled, testMode, zenAliases, quotas}",
+                "POST /auth/google":"{idToken} Google sign-in (501 if GOOGLE_CLIENT_ID unset)",
+                "POST /auth/logout-everywhere":"revoke all sessions (Bearer)",
+                "DELETE /me":"delete my account and data (Bearer)",
+                "GET /v1/models":"Zen aliases + real models with badges/capabilities (JWT or edz_ API key)",
+                "POST /v1/chat/completions":"OpenAI-compatible chat, stream SSE, tools passthrough, provider fallback",
+                "POST /v1/audio/transcriptions":"multipart transcription (Groq Whisper)",
+                "POST|GET|DELETE /me/api-keys":"personal Zen API keys (shown once, hashed at rest)",
+                "GET /me/usage":"today usage + quotas + recent records",
+                "GET|POST|PUT|DELETE /me/providers":"Connect AI: own provider keys, AES-GCM encrypted, masked",
+                "POST /me/providers/{id}/test":"re-validate a connected provider",
+                "POST /me/providers/ollama/detect":"probe for a local Ollama",
+                "POST /me/providers/openrouter/oauth/start":"OpenRouter OAuth PKCE start -> {authUrl}",
+                "POST /media/upload":"multipart upload -> extracted context JSON (vision/transcript/pdf/text)",
+                "GET /admin/overview|/admin/users, POST /admin/users/{id}/ban":"admin role (ADMIN_EMAILS)"},
                 "errors":"{error,code,message,requestId} + X-Request-Id header"}""",
                 ContentType.Application.Json,
             )
@@ -516,6 +571,10 @@ fun Application.module(config: AppConfig) {
                 metrics.authFailuresTotal.incrementAndGet()
                 audit(db, user?.id, "login_failed", call, config, detail = req.email.trim().lowercase().take(100))
                 return@post call.respondError(HttpStatusCode.Unauthorized, "invalid_credentials", "invalid email or password")
+            }
+            if (user.banned) {
+                audit(db, user.id, "login_banned", call, config)
+                return@post call.respondError(HttpStatusCode.Forbidden, "banned", "account is banned")
             }
             audit(db, user.id, "login", call, config)
             call.respond(newSessionTokens(call, user))
@@ -582,7 +641,7 @@ fun Application.module(config: AppConfig) {
             get("/me") {
                 val user = call.userId()?.let { uid -> io { db.userById(uid) } }
                     ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
-                call.respond(user.toDto())
+                call.respond(user.toDto(config))
             }
             get("/me/audit") {
                 val uid = call.userId()
@@ -683,6 +742,22 @@ fun Application.module(config: AppConfig) {
                 handle { proxy(call, db, config, client, metrics) }
             }
         }
+
+        // Easy Dev Zen gateway + Connect AI + media + Google auth.
+        zenRoutes(zenDeps)
+        connectAiRoutes(zenDeps)
+        mediaRoutes(zenDeps)
+        googleAuthRoutes(
+            zenDeps,
+            issueSession = { c, u -> newSessionTokens(c, u) },
+            seedDefaultServer = { u ->
+                config.defaultEasydevUrl?.let { url ->
+                    runCatching {
+                        io { db.createServer(u.id, "Easy Dev (hosted)", url, config.defaultEasydevToken?.let { encryptToken(it, config.encryptionKey) }) }
+                    }.onFailure { log.warn("seeding default server failed for user={}: {}", u.id, it.message) }
+                }
+            },
+        )
     }
 }
 

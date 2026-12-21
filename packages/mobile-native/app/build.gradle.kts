@@ -4,6 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Google sign-in (Credential Manager). Set in gradle.properties or
+// -PGOOGLE_WEB_CLIENT_ID=... / env GOOGLE_WEB_CLIENT_ID. Empty = the
+// "Continue with Google" button explains it is not configured yet.
+val googleWebClientId: String = (findProperty("GOOGLE_WEB_CLIENT_ID") as String?)
+    ?: System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
+
 android {
     namespace = "com.easydev.app"
     compileSdk = 34
@@ -15,6 +21,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -37,6 +44,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
@@ -64,6 +72,11 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // Google sign-in via Credential Manager (compileSdk 34 / minSdk 26 OK).
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
 

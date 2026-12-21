@@ -59,6 +59,14 @@ data class AppSettings(
     val autoApprove: Boolean = false,
     val agent: String = "build",
     val model: String = "",
+    /** Zen: "assistant" (gateway chat) | "coding" (Easy Dev agent). */
+    val appMode: String = "assistant",
+    /** Selected Zen gateway model id ("" = auto free model). */
+    val zenModel: String = "",
+    /** Read assistant answers aloud (Android TTS, fa/en). */
+    val ttsEnabled: Boolean = false,
+    /** Connect AI onboarding already shown (skippable). */
+    val connectAiSeen: Boolean = false,
 )
 
-enum class Screen { AUTH, CONNECT, CHAT, SESSIONS, FILES, TERMINAL, GIT, SETTINGS }
+enum class Screen { AUTH, CONNECT, CONNECT_AI, ASSISTANT, CHAT, SESSIONS, FILES, TERMINAL, GIT, SETTINGS }

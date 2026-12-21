@@ -722,6 +722,28 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
         Text(Strings.t(lang, "settings"), style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold)
 
+        // Zen: mode switch + Connect AI + TTS + usage
+        ModeSwitch(state, vm)
+        if (state.accountEmail != null) {
+            OutlinedButton(onClick = { vm.showConnectAi() }, modifier = Modifier.fillMaxWidth()) {
+                Text("🔌 ${Strings.t(lang, "connect_ai")}")
+            }
+            state.zenUsage?.let { usage ->
+                Text(
+                    "${Strings.t(lang, "usage")}: $usage",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        SettingSwitch(
+            label = "🔊 ${Strings.t(lang, "tts")}",
+            checked = settings.ttsEnabled,
+        ) { value ->
+            vm.updateSettings { it.copy(ttsEnabled = value) }
+            if (!value) vm.stopSpeaking()
+        }
+
         state.activeProfile?.let { profile ->
             Card(
                 colors = CardDefaults.cardColors(

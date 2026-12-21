@@ -40,4 +40,16 @@ echo "$SRV" | grep -q '"hasToken":true' || { echo "FAIL: hasToken"; exit 1; }
 
 echo "== GET /servers"
 curl -fsS "$BASE/servers" -H "Authorization: Bearer $ACCESS" -H 'Accept: application/json'; echo
+echo "== Zen: /config/public, api key, /v1/models, usage, media"
+curl -fsS "$BASE/config/public" -H 'Accept: application/json'; echo
+KEYRESP=$(curl -fsS -X POST "$BASE/me/api-keys" -H "Authorization: Bearer $ACCESS" \
+  -H 'Content-Type: application/json' -d '{"name":"smoke"}'); echo "$KEYRESP" | head -c 160; echo
+APIKEY=$(echo "$KEYRESP" | json_field key); [ -n "$APIKEY" ] || { echo "FAIL: no zen api key"; exit 1; }
+MODELS=$(curl -fsS "$BASE/v1/models" -H "Authorization: Bearer $APIKEY"); echo "$MODELS" | head -c 300; echo
+echo "$MODELS" | grep -q '"object":"list"' || { echo "FAIL: /v1/models"; exit 1; }
+curl -fsS "$BASE/me/usage" -H "Authorization: Bearer $ACCESS"; echo
+printf 'smoke media text' > /tmp/smoke-media.txt
+MEDIA=$(curl -fsS -X POST "$BASE/media/upload" -H "Authorization: Bearer $ACCESS" -F "file=@/tmp/smoke-media.txt")
+echo "$MEDIA" | head -c 300; echo
+echo "$MEDIA" | grep -q '"kind":"text"' || { echo "FAIL: media upload"; exit 1; }
 echo "SMOKE OK"

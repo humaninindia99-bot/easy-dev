@@ -66,6 +66,31 @@ data class AppConfig(
     // --- shutdown ---
     val shutdownGraceMs: Long = 5_000,
     val shutdownTimeoutMs: Long = 15_000,
+    // --- Zen gateway / Connect AI / media / admin ---
+    /** Raw environment, read by the Zen provider pool (keys never logged). */
+    val env: Map<String, String> = emptyMap(),
+    /** Kill switch for the Zen gateway (`ZEN_ENABLED=false` disables the /v1 endpoints). */
+    val zenEnabled: Boolean = true,
+    /** Per-user Zen quota: requests per minute. */
+    val zenQuotaRequestsPerMinute: Int = 20,
+    /** Per-user Zen quota: total tokens per UTC day. */
+    val zenQuotaTokensPerDay: Long = 200_000,
+    /** Google OAuth web client id; null disables Google sign-in (501). */
+    val googleClientId: String? = null,
+    /** Emails (lowercase) with the admin role. */
+    val adminEmails: Set<String> = emptySet(),
+    /** Public base URL of this companion (OAuth callbacks); null = derive from request. */
+    val publicBaseUrl: String? = null,
+    /** Show the test-mode banner on the website. */
+    val testMode: Boolean = false,
+    /** Max media upload size in bytes. */
+    val mediaMaxBytes: Long = 25L * 1_048_576,
+    /** Media files older than this are deleted by the cleanup job. */
+    val mediaRetentionHours: Long = 72,
+    /** Directory for uploaded media; null = `<db dir>/media`. */
+    val mediaDir: String? = null,
+    /** Test-only: inject a mock HTTP engine instead of CIO. Never set in prod. */
+    val testHttpEngine: io.ktor.client.engine.HttpClientEngine? = null,
 )
 
 /**
@@ -124,5 +149,18 @@ fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
         userRateLimitPerMinute = intEnv("USER_RATE_LIMIT_PER_MINUTE", 1_200),
         metricsToken = env["METRICS_TOKEN"]?.takeIf { it.isNotBlank() },
         refreshReuseLeewayMs = longEnv("REFRESH_REUSE_LEEWAY_MS", 0),
+        env = env,
+        zenEnabled = env["ZEN_ENABLED"]?.lowercase() !in setOf("false", "0", "no", "off"),
+        zenQuotaRequestsPerMinute = intEnv("ZEN_QUOTA_REQUESTS_PER_MINUTE", 20),
+        zenQuotaTokensPerDay = longEnv("ZEN_QUOTA_TOKENS_PER_DAY", 200_000),
+        googleClientId = env["GOOGLE_CLIENT_ID"]?.takeIf { it.isNotBlank() },
+        adminEmails = env["ADMIN_EMAILS"]?.split(",")?.map { it.trim().lowercase() }
+            ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet(),
+        publicBaseUrl = env["PUBLIC_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/'),
+        testMode = env["TEST_MODE"]?.lowercase() in setOf("true", "1", "yes") ||
+            env["ZEN_TEST_MODE"]?.lowercase() in setOf("true", "1", "yes"),
+        mediaMaxBytes = longEnv("MEDIA_MAX_BYTES", 25L * 1_048_576).coerceAtLeast(1024),
+        mediaRetentionHours = longEnv("MEDIA_RETENTION_HOURS", 72),
+        mediaDir = env["MEDIA_DIR"]?.takeIf { it.isNotBlank() },
     )
 }

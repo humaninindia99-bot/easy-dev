@@ -37,6 +37,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- easydev://oauth/openrouter : return from OpenRouter OAuth -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="easydev" android:host="oauth" />
+            </intent-filter>
             <!-- easydev://connect?url=http://host:4096&token=... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easydev.app.domain.Companion
+import kotlinx.coroutines.launch
 
 /**
  * First screen: register / log in to the companion server.
@@ -58,6 +60,9 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
     var serverName by remember { mutableStateOf("") }
     var serverUrl by remember { mutableStateOf("") }
     var serverToken by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var googleBusy by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -226,6 +231,45 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
         }
 
         Spacer(Modifier.height(8.dp))
+        // Continue with Google (Credential Manager). Graceful when the build
+        // has no GOOGLE_WEB_CLIENT_ID yet.
+        OutlinedButton(
+            onClick = {
+                if (!GoogleSignIn.configured) {
+                    vm.showGoogleNotConfigured()
+                } else if (!googleBusy) {
+                    googleBusy = true
+                    scope.launch {
+                        when (val result = GoogleSignIn.requestIdToken(context)) {
+                            is GoogleSignIn.Result.Success ->
+                                vm.googleLogin(companionUrl, result.idToken)
+                            is GoogleSignIn.Result.Failure ->
+                                if (!result.cancelled) {
+                                    vm.showGoogleError(result.message)
+                                }
+                        }
+                        googleBusy = false
+                    }
+                }
+            },
+            enabled = !state.busy && !googleBusy,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            if (googleBusy) {
+                CircularProgressIndicator(Modifier.height(18.dp).width(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text("G  ${Strings.t(lang, "google_signin")}", fontWeight = FontWeight.Bold)
+        }
+        if (!GoogleSignIn.configured) {
+            Text(
+                Strings.t(lang, "google_disabled"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 19.sp,
+            )
+        }
         OutlinedButton(onClick = { vm.showDirectMode() }, modifier = Modifier.fillMaxWidth()) {
             Text(Strings.t(lang, "direct_mode"))
         }

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Easy Dev Companion</title>
+<title>Easy Dev — Zen</title>
 <style>
 :root{--bg:#07130c;--panel:#0c1f13;--panel2:#10291a;--border:#1e4630;--text:#e6f4ea;--muted:#9db8a6;--accent:#3fb950;--accent2:#2ea043;--red:#f85149}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,Tahoma,sans-serif;line-height:1.7}
@@ -21,10 +21,16 @@ pre{padding:12px;overflow:auto;white-space:pre-wrap}
 .server{border:1px solid var(--border);border-radius:12px;padding:14px;margin:10px 0;background:var(--panel2)}
 .server .meta{color:var(--muted);font-size:13px;word-break:break-all}
 .hidden{display:none}nav button{margin-inline-start:6px}
+.banner{background:#3a2b04;border-bottom:1px solid #8a6d1a;color:#ffd866;text-align:center;padding:8px;font-size:14px}
+.chatlog{border:1px solid var(--border);border-radius:12px;background:#04100a;padding:12px;min-height:140px;max-height:420px;overflow:auto;white-space:pre-wrap}
+.chatlog .u{color:var(--accent)}textarea{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font:inherit;width:100%}
+.badge{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:0 9px;font-size:12px;color:var(--muted);margin-inline-end:4px}
+.bar{height:10px;background:#04100a;border:1px solid var(--border);border-radius:999px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--accent2)}
 </style></head><body>
 <header><div class="logo">easy<span>dev</span> companion</div>
 <nav><button class="ghost" id="langBtn">English</button>
 <button class="ghost hidden" id="logoutBtn" data-i18n="logout"></button></nav></header>
+<div class="banner hidden" id="testBanner"></div>
 <main>
 <section class="hero"><h1 data-i18n="heroTitle"></h1><p data-i18n="heroText"></p>
 <p style="margin-top:18px"><a href="/download/apk"><button class="primary" style="width:auto;padding:12px 26px" data-i18n="downloadApk"></button></a></p></section>
@@ -43,6 +49,9 @@ pre{padding:12px;overflow:auto;white-space:pre-wrap}
  <label data-i18n="password"></label><input id="authPass" type="password" dir="ltr" autocomplete="current-password">
  <div class="err" id="authErr"></div>
  <button class="primary" id="authBtn" data-i18n="login"></button>
+ <div style="text-align:center;color:var(--muted);margin:14px 0 6px" data-i18n="orGoogle"></div>
+ <div id="googleBtn" style="display:flex;justify-content:center"></div>
+ <p id="googleNote" style="color:var(--muted);font-size:13px;text-align:center"></p>
 </section>
 
 <section class="card hidden" id="dashCard">
@@ -55,6 +64,44 @@ pre{padding:12px;overflow:auto;white-space:pre-wrap}
  <div class="err" id="srvErr"></div>
  <button class="primary" id="addSrvBtn" data-i18n="addServer"></button>
  <p style="color:var(--muted);font-size:13px" data-i18n="tokenNote"></p>
+
+ <h3 data-i18n="connectAi"></h3>
+ <p style="color:var(--muted);font-size:13px" data-i18n="connectAiNote"></p>
+ <div id="providerList"></div>
+ <div class="row"><select id="provSelect"></select><input id="provKey" type="password" dir="ltr" autocomplete="off" placeholder="API key"></div>
+ <label data-i18n="baseUrlOpt"></label><input id="provBase" dir="ltr" placeholder="https://…/v1">
+ <div class="err" id="provErr"></div>
+ <div class="row"><button class="primary" id="addProvBtn" data-i18n="connect"></button>
+ <button id="orOauthBtn" data-i18n="connectOpenRouter"></button>
+ <button id="ollamaBtn" data-i18n="detectOllama"></button></div>
+ <div class="meta" id="provOut" style="color:var(--muted);font-size:13px"></div>
+
+ <h3 data-i18n="zenKeys"></h3>
+ <p style="color:var(--muted);font-size:13px" data-i18n="zenKeysNote"></p>
+ <div id="apiKeyList"></div>
+ <div class="row"><input id="apiKeyName" placeholder="default"><button class="primary" id="addApiKeyBtn" data-i18n="createKey"></button></div>
+ <pre id="newApiKey" class="hidden"></pre>
+
+ <h3 data-i18n="usage"></h3>
+ <div id="usageBox" style="color:var(--muted);font-size:14px"></div>
+ <div class="bar"><i id="usageBar" style="width:0%"></i></div>
+
+ <h3 data-i18n="webChat"></h3>
+ <div class="row"><select id="chatModel"></select></div>
+ <div class="chatlog" id="chatLog"></div>
+ <textarea id="chatInput" rows="3"></textarea>
+ <div class="row"><input type="file" id="chatFile"><button class="primary" id="chatSend" data-i18n="send"></button></div>
+ <div class="err" id="chatErr"></div>
+
+ <div id="adminBox" class="hidden">
+  <h3 data-i18n="admin"></h3>
+  <div id="adminOverview" style="color:var(--muted);font-size:14px"></div>
+  <div id="adminUsers"></div>
+ </div>
+
+ <h3 data-i18n="account"></h3>
+ <div class="row"><button id="logoutEverywhereBtn" data-i18n="logoutEverywhere"></button>
+ <button id="deleteAccountBtn" style="color:var(--red)" data-i18n="deleteAccount"></button></div>
 </section>
 
 <section class="card"><h2 data-i18n="apiDocs"></h2>
@@ -70,7 +117,21 @@ PUT  /servers/{id}               token: null=keep, ""=clear, value=replace
 DELETE /servers/{id}
 ANY  /proxy/{serverId}/...       forwards to that easydev server
                                  with its stored token (SSE streamed)</pre>
-<p data-i18n="proxyNote"></p></section>
+<p data-i18n="proxyNote"></p>
+<pre>GET  /v1/models                  Zen aliases (badges/capabilities)
+POST /v1/chat/completions        OpenAI-compatible, stream + tools
+POST /v1/audio/transcriptions    multipart (Groq Whisper)
+POST /media/upload               file -> extracted context
+GET  /me/usage                   quotas + usage
+GET|POST /me/providers           Connect AI (own keys, encrypted)
+POST /auth/google                { idToken }</pre></section>
+<section class="card"><h2 data-i18n="privacy"></h2><p data-i18n="privacyText"></p>
+<h2 data-i18n="zenDocs"></h2><p data-i18n="zenDocsText"></p>
+<pre dir="ltr">curl $ORIGIN/v1/chat/completions \
+  -H "Authorization: Bearer edz_…" \
+  -H "content-type: application/json" \
+  -d '{"model":"easydev-free-code","stream":true,
+       "messages":[{"role":"user","content":"hi"}]}'</pre></section>
 </main>
 <script>
 "use strict";
@@ -83,7 +144,15 @@ login:"ورود",register:"ثبت‌نام",name:"نام",email:"ایمیل",pas
 dashboard:"داشبورد",myServers:"سرورهای من",addServer:"افزودن سرور",serverName:"نام سرور",serverUrl:"آدرس سرور easydev",
 serverToken:"توکن / رمز سرور (اختیاری)",tokenNote:"توکن رمزنگاری‌شده ذخیره می‌شه و فقط برای پروکسی استفاده می‌شه.",
 apiDocs:"مستندات API",proxyNote:"در اپ موبایل، به‌جای آدرس مستقیم سرور، آدرس پروکسی سرورت رو وارد کن (مثلاً ‎/proxy/1‎ روی همین دامنه) و توکن دسترسی companion رو بذار.",
-hasToken:"توکن ذخیره شده",noToken:"بدون توکن",test:"تست اتصال",del:"حذف",copyProxy:"کپی آدرس پروکسی",copied:"کپی شد ✓",testing:"در حال تست…",testOk:"متصل شد ✓ نسخه ",testFail:"اتصال نشد: "},
+hasToken:"توکن ذخیره شده",noToken:"بدون توکن",test:"تست اتصال",del:"حذف",copyProxy:"کپی آدرس پروکسی",copied:"کپی شد ✓",testing:"در حال تست…",testOk:"متصل شد ✓ نسخه ",testFail:"اتصال نشد: ",orGoogle:"یا با گوگل",googleDisabled:"ورود با گوگل روی این سرور تنظیم نشده (GOOGLE_CLIENT_ID).",testMode:"حالت تست: این نسخه برای تست است؛ داده‌ها ممکن است پاک شوند و مدل‌ها رایگان/محدودند.",
+connectAi:"اتصال هوش مصنوعی (Connect AI)",connectAiNote:"کلید خودت رو وصل کن؛ رمزنگاری‌شده ذخیره می‌شه، ماسک‌شده نشون داده می‌شه و در Zen قبل از پول رایگان استفاده می‌شه.",
+baseUrlOpt:"آدرس پایه (اختیاری)",connect:"اتصال",connectOpenRouter:"اتصال OpenRouter با OAuth",detectOllama:"پیدا کردن Ollama",
+zenKeys:"کلیدهای API زن (Zen)",zenKeysNote:"برای استفاده از /v1 با هر کلاینت OpenAI-compatible. کلید فقط یک بار نشون داده می‌شه.",
+createKey:"ساخت کلید",usage:"مصرف و سهمیه امروز",webChat:"چت وب (Zen)",send:"ارسال",
+admin:"مدیریت (ادمین)",account:"حساب",logoutEverywhere:"خروج از همه دستگاه‌ها",deleteAccount:"حذف حساب",
+privacy:"حریم خصوصی",privacyText:"رمزها با bcrypt، کلیدهای ارائه‌دهنده و توکن سرورها با AES-GCM رمزنگاری می‌شن و هیچ‌وقت به مرورگر برگردونده نمی‌شن. کلیدهای Zen فقط به‌صورت هش ذخیره می‌شن. فایل‌های آپلودی بعد از مدت نگهداری خودکار پاک می‌شن. حذف حساب همه داده‌ها رو پاک می‌کنه.",
+zenDocs:"مستندات Zen",zenDocsText:"مدل‌ها: easydev-free-fast / code / vision / reasoning و auto. سهمیه هر کاربر: درخواست در دقیقه و توکن در روز. ابزارها (tool calling) پاس داده می‌شن و در صورت خطای یک ارائه‌دهنده، خودکار سوییچ می‌شه روی بعدی.",
+connected:"متصل",revoke:"لغو",ban:"بن",unban:"رفع بن",uploading:"در حال آپلود و استخراج…",thinking:"…"},
 en:{logout:"Log out",heroTitle:"Control Easy Dev from anywhere",heroText:"Create an account, save your easydev servers, and connect from the mobile app or browser — without exposing your server port to the internet.",
 downloadApk:"Download Android app (APK)",feat1t:"🔐 Secure accounts & tokens",feat1:"Passwords are bcrypt-hashed and server tokens AES-GCM encrypted; tokens are never sent back to the browser.",
 feat2t:"🛰 Secure proxy",feat2:"The app reaches your easydev server through the companion, so port 4096 never has to face the internet.",
@@ -92,13 +161,21 @@ login:"Log in",register:"Register",name:"Name",email:"Email",password:"Password 
 dashboard:"Dashboard",myServers:"My servers",addServer:"Add server",serverName:"Server name",serverUrl:"easydev server URL",
 serverToken:"Server token / password (optional)",tokenNote:"The token is stored encrypted and only used for proxying.",
 apiDocs:"API docs",proxyNote:"In the mobile app, enter your server's proxy address (e.g. /proxy/1 on this domain) with your companion access token instead of the direct server address.",
-hasToken:"token saved",noToken:"no token",test:"Test connection",del:"Delete",copyProxy:"Copy proxy URL",copied:"Copied ✓",testing:"Testing…",testOk:"Connected ✓ version ",testFail:"Connection failed: "}};
+hasToken:"token saved",noToken:"no token",test:"Test connection",del:"Delete",copyProxy:"Copy proxy URL",copied:"Copied ✓",testing:"Testing…",testOk:"Connected ✓ version ",testFail:"Connection failed: ",orGoogle:"or with Google",googleDisabled:"Google sign-in is not configured on this server (GOOGLE_CLIENT_ID).",testMode:"Test mode: this deployment is for testing; data may be wiped and models are free/limited.",
+connectAi:"Connect AI",connectAiNote:"Connect your own provider key; stored AES-GCM encrypted, shown masked, and used in Zen before the free pool.",
+baseUrlOpt:"Base URL (optional)",connect:"Connect",connectOpenRouter:"Connect OpenRouter (OAuth)",detectOllama:"Detect Ollama",
+zenKeys:"Zen API keys",zenKeysNote:"Use /v1 from any OpenAI-compatible client. The key is shown only once.",
+createKey:"Create key",usage:"Usage & quota today",webChat:"Web chat (Zen)",send:"Send",
+admin:"Admin",account:"Account",logoutEverywhere:"Log out everywhere",deleteAccount:"Delete account",
+privacy:"Privacy",privacyText:"Passwords are bcrypt-hashed; provider keys and server tokens are AES-GCM encrypted and never returned to the browser. Zen API keys are stored hashed only. Uploaded media is auto-deleted after the retention window. Deleting your account removes all your data.",
+zenDocs:"Zen docs",zenDocsText:"Models: easydev-free-fast / code / vision / reasoning and auto. Per-user quotas: requests/minute and tokens/day. Tool calling is passed through and provider failures fall back automatically.",
+connected:"connected",revoke:"Revoke",ban:"Ban",unban:"Unban",uploading:"Uploading & extracting…",thinking:"…"}};
 let lang=localStorage.getItem("edc.lang")||"fa", mode="login";
 const $=id=>document.getElementById(id), t=k=>I18N[lang][k]||k;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function applyLang(){document.documentElement.lang=lang;document.documentElement.dir=lang==="fa"?"rtl":"ltr";
  document.querySelectorAll("[data-i18n]").forEach(e=>e.textContent=t(e.dataset.i18n));
- $("langBtn").textContent=lang==="fa"?"English":"فارسی";setMode(mode);renderServers(window._servers||[]);}
+ $("langBtn").textContent=lang==="fa"?"English":"فارسی";setMode(mode);renderServers(window._servers||[]);renderProviders(window._providers||[]);renderApiKeys(window._apiKeys||[]);if(window._pub&&window._pub.testMode)$("testBanner").textContent=t("testMode");}
 $("langBtn").onclick=()=>{lang=lang==="fa"?"en":"fa";localStorage.setItem("edc.lang",lang);applyLang();};
 function setMode(m){mode=m;$("nameRow").classList.toggle("hidden",m!=="register");
  $("authBtn").textContent=t(m);$("tabLogin").className=m==="login"?"primary":"";$("tabRegister").className=m==="register"?"primary":"";}
@@ -135,7 +212,8 @@ $("logoutBtn").onclick=async()=>{try{await api("/auth/logout",{method:"POST",
 async function showDashboard(){const me=await api("/me");
  $("meLine").textContent=me.email;$("authCard").classList.add("hidden");
  $("dashCard").classList.remove("hidden");$("logoutBtn").classList.remove("hidden");
- const {servers}=await api("/servers");window._servers=servers;renderServers(servers);}
+ const {servers}=await api("/servers");window._servers=servers;renderServers(servers);
+ await loadZen(me);}
 function renderServers(servers){const box=$("serverList");if(!box)return;box.innerHTML="";
  servers.forEach(s=>{const d=document.createElement("div");d.className="server";
   d.innerHTML=`<b>${esc(s.name)}</b> <span class="meta">${s.hasToken?"🔐 "+t("hasToken"):t("noToken")}</span>
@@ -157,6 +235,125 @@ $("addSrvBtn").onclick=async()=>{$("srvErr").textContent="";
    url:$("srvUrl").value.trim(),token:$("srvToken").value||undefined})});
   $("srvName").value=$("srvUrl").value=$("srvToken").value="";await showDashboard();
  }catch(e){$("srvErr").textContent=e.message;}};
+
+
+async function loadPublic(){
+ try{const r=await fetch("/config/public");const pub=await r.json();window._pub=pub;
+  if(pub.testMode){$("testBanner").classList.remove("hidden");$("testBanner").textContent=t("testMode");}
+  const sel=$("chatModel");sel.innerHTML="";
+  (pub.zenAliases&&pub.zenAliases.length?pub.zenAliases:["auto"]).forEach(a=>{
+   const o=document.createElement("option");o.value=a;o.textContent=a;sel.appendChild(o);});
+  if(pub.googleClientId){
+   const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.async=true;
+   sc.onload=()=>{google.accounts.id.initialize({client_id:pub.googleClientId,callback:async resp=>{
+     try{const d=await api("/auth/google",{method:"POST",body:JSON.stringify({idToken:resp.credential})},false);
+      saveTokens(d);await showDashboard();}catch(e){$("authErr").textContent=e.message;}}});
+    google.accounts.id.renderButton($("googleBtn"),{theme:"filled_black",size:"large"});};
+   document.head.appendChild(sc);
+  }else{$("googleNote").textContent=t("googleDisabled");}
+ }catch(e){}
+}
+async function loadZen(me){
+ try{const {catalog}=await api("/me/providers/catalog");window._catalog=catalog;
+  const sel=$("provSelect");sel.innerHTML="";
+  catalog.forEach(c=>{const o=document.createElement("option");o.value=c.id;
+   o.textContent=c.name+(c.needsKey?"":" (no key)");sel.appendChild(o);});
+ }catch(e){}
+ try{const {providers}=await api("/me/providers");window._providers=providers;renderProviders(providers);}catch(e){}
+ try{const {keys}=await api("/me/api-keys");window._apiKeys=keys;renderApiKeys(keys);}catch(e){}
+ try{const u=await api("/me/usage");
+  $("usageBox").textContent=`${u.requestsToday} req · ${u.totalTokensToday} / ${u.quotaTokensPerDay} tokens · ${u.quotaRequestsPerMinute}/min`;
+  $("usageBar").style.width=Math.min(100,100*u.totalTokensToday/Math.max(1,u.quotaTokensPerDay))+"%";
+ }catch(e){}
+ try{const m=await api("/v1/models");const sel=$("chatModel");const cur=sel.value;sel.innerHTML="";
+  m.data.filter(x=>x.owned_by==="easydev-zen").forEach(x=>{const o=document.createElement("option");
+   o.value=x.id;o.textContent=x.id+" "+(x.badges||[]).map(b=>"["+b+"]").join(" ");sel.appendChild(o);});
+  if(cur)sel.value=cur;
+ }catch(e){}
+ if(me&&me.role==="admin"){$("adminBox").classList.remove("hidden");loadAdmin();}
+}
+function renderProviders(list){const box=$("providerList");if(!box)return;box.innerHTML="";
+ list.forEach(pr=>{const d=document.createElement("div");d.className="server";
+  d.innerHTML=`<b>${esc(pr.provider)}</b> <span class="badge">${esc(pr.status)}</span>
+   <span class="meta" dir="ltr">${esc(pr.masked||"")} ${esc(pr.baseUrl||"")}</span>
+   <div class="meta">${esc(pr.statusDetail||"")}</div>
+   <div class="row" style="margin-top:8px"><button data-act="test">${t("test")}</button>
+   <button data-act="del" style="color:var(--red)">${t("del")}</button></div>`;
+  d.querySelector('[data-act="del"]').onclick=async()=>{await api("/me/providers/"+pr.id,{method:"DELETE"});showDashboard();};
+  d.querySelector('[data-act="test"]').onclick=async()=>{await api("/me/providers/"+pr.id+"/test",{method:"POST",body:"{}"});showDashboard();};
+  box.appendChild(d);});}
+function renderApiKeys(list){const box=$("apiKeyList");if(!box)return;box.innerHTML="";
+ list.forEach(k=>{const d=document.createElement("div");d.className="server";
+  d.innerHTML=`<b>${esc(k.name)}</b> <span class="meta" dir="ltr">${esc(k.prefix)}…</span>
+   ${k.revoked?'<span class="badge">revoked</span>':""}
+   <div class="row" style="margin-top:8px"><button data-act="revoke" style="color:var(--red)">${t("revoke")}</button></div>`;
+  d.querySelector('[data-act="revoke"]').onclick=async()=>{await api("/me/api-keys/"+k.id,{method:"DELETE"});showDashboard();};
+  box.appendChild(d);});}
+$("addProvBtn").onclick=async()=>{$("provErr").textContent="";
+ try{await api("/me/providers",{method:"POST",body:JSON.stringify({provider:$("provSelect").value,
+  apiKey:$("provKey").value||undefined,baseUrl:$("provBase").value||undefined})});
+  $("provKey").value="";await showDashboard();}catch(e){$("provErr").textContent=e.message;}};
+$("orOauthBtn").onclick=async()=>{try{const d=await api("/me/providers/openrouter/oauth/start",{method:"POST",body:"{}"});
+ window.open(d.authUrl,"_blank");}catch(e){$("provErr").textContent=e.message;}};
+$("ollamaBtn").onclick=async()=>{$("provOut").textContent=t("testing");
+ try{const d=await api("/me/providers/ollama/detect",{method:"POST",body:JSON.stringify({baseUrl:$("provBase").value||undefined})});
+  $("provOut").textContent=d.found?("Ollama ✓ "+d.baseUrl+" · "+(d.models||[]).join(", ")):d.detail;
+  if(d.found){$("provSelect").value="ollama";$("provBase").value=d.baseUrl;}
+ }catch(e){$("provOut").textContent=e.message;}};
+$("addApiKeyBtn").onclick=async()=>{try{const d=await api("/me/api-keys",{method:"POST",
+ body:JSON.stringify({name:$("apiKeyName").value||"default"})});
+ const pre=$("newApiKey");pre.classList.remove("hidden");pre.textContent=d.key;await showDashboard();
+ $("newApiKey").classList.remove("hidden");$("newApiKey").textContent=d.key;
+ }catch(e){alert(e.message);}};
+$("logoutEverywhereBtn").onclick=async()=>{await api("/auth/logout-everywhere",{method:"POST",body:"{}"}).catch(()=>{});
+ clearTokens();location.reload();};
+$("deleteAccountBtn").onclick=async()=>{if(!confirm(t("deleteAccount")+"?"))return;
+ await api("/me",{method:"DELETE"});clearTokens();location.reload();};
+async function loadAdmin(){
+ try{const o=await api("/admin/overview");
+  $("adminOverview").innerHTML=`users: ${o.users} · today: ${o.usageToday.requests} req / ${o.usageToday.totalTokens} tokens · zen: ${o.zenEnabled}`+
+   "<br>"+o.providers.map(pr=>`${esc(pr.id)}: ${pr.configured?pr.healthyKeys+"/"+pr.keys+" keys ✓":"not configured"}`).join(" · ");
+  const {users}=await api("/admin/users");const box=$("adminUsers");box.innerHTML="";
+  users.forEach(u=>{const d=document.createElement("div");d.className="server";
+   d.innerHTML=`<b dir="ltr">${esc(u.email)}</b> <span class="badge">${esc(u.role)}</span>${u.banned?'<span class="badge">banned</span>':""}
+    <div class="row" style="margin-top:8px"><button data-act="ban">${u.banned?t("unban"):t("ban")}</button></div>`;
+   d.querySelector('[data-act="ban"]').onclick=async()=>{
+    await api("/admin/users/"+u.id+"/ban",{method:"POST",body:JSON.stringify({banned:!u.banned})});loadAdmin();};
+   box.appendChild(d);});
+ }catch(e){}}
+let chatHistory=[];
+$("chatSend").onclick=async()=>{
+ const input=$("chatInput").value.trim();const file=$("chatFile").files[0];
+ if(!input&&!file)return;$("chatErr").textContent="";
+ let content=input;
+ const log=$("chatLog");
+ try{
+  if(file){log.innerHTML+=`<div class="u">📎 ${esc(file.name)} — ${esc(t("uploading"))}</div>`;
+   const fd=new FormData();fd.append("file",file);
+   const r=await fetch("/media/upload",{method:"POST",
+    headers:{authorization:"Bearer "+localStorage.getItem("edc.access")},body:fd});
+   const d=await r.json();if(!r.ok)throw new Error(d.error||("HTTP "+r.status));
+   content=(content?content+"\n\n":"")+d.context;$("chatFile").value="";}
+  log.innerHTML+=`<div class="u">🧑 ${esc(input||file.name)}</div>`;
+  chatHistory.push({role:"user",content});
+  const out=document.createElement("div");out.textContent="🤖 ";log.appendChild(out);
+  const r=await fetch("/v1/chat/completions",{method:"POST",
+   headers:{"content-type":"application/json",authorization:"Bearer "+localStorage.getItem("edc.access")},
+   body:JSON.stringify({model:$("chatModel").value||"auto",stream:true,messages:chatHistory})});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||("HTTP "+r.status));}
+  const reader=r.body.getReader();const dec=new TextDecoder();let buf="",answer="";
+  while(true){const {done,value}=await reader.read();if(done)break;
+   buf+=dec.decode(value,{stream:true});
+   const lines=buf.split("\n");buf=lines.pop();
+   for(const line of lines){const data=line.trim().replace(/^data:\s*/,"");
+    if(!data||data==="[DONE]")continue;
+    try{const j=JSON.parse(data);const delta=j.choices&&j.choices[0]&&j.choices[0].delta;
+     if(delta&&delta.content){answer+=delta.content;out.textContent="🤖 "+answer;log.scrollTop=log.scrollHeight;}}catch(e){}}}
+  chatHistory.push({role:"assistant",content:answer});
+  $("chatInput").value="";
+ }catch(e){$("chatErr").textContent=e.message;}
+};
+loadPublic();
 
 applyLang();
 if(localStorage.getItem("edc.refresh"))showDashboard().catch(()=>clearTokens());

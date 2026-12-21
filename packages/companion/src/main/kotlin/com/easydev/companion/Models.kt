@@ -42,7 +42,10 @@ data class HealthResponse(
 @Serializable data class LoginRequest(val email: String, val password: String)
 @Serializable data class RefreshRequest(val refreshToken: String)
 @Serializable data class LogoutRequest(val refreshToken: String? = null)
-@Serializable data class UserDto(val id: Long, val email: String, val name: String?, val createdAt: Long)
+@Serializable data class UserDto(
+    val id: Long, val email: String, val name: String?, val createdAt: Long,
+    val role: String = "user", val banned: Boolean = false,
+)
 @Serializable data class AuthResponse(
     val user: UserDto, val accessToken: String, val refreshToken: String,
     val tokenType: String = "Bearer", val expiresIn: Long,
@@ -115,3 +118,43 @@ data class DbPoolSnapshot(
     val totalConnections: Int,
     val threadsAwaitingConnection: Int,
 )
+
+// ---- Zen / Connect AI / media / admin DTOs ----
+@Serializable data class GoogleAuthRequest(val idToken: String)
+@Serializable data class CreateApiKeyRequest(val name: String = "default")
+@Serializable data class ApiKeyDto(
+    val id: Long, val name: String, val prefix: String, val createdAt: Long,
+    val lastUsedAt: Long? = null, val revoked: Boolean = false,
+    /** Full key, present only in the create response (shown once). */
+    val key: String? = null,
+)
+@Serializable data class ApiKeyListResponse(val keys: List<ApiKeyDto>)
+@Serializable data class UsageRecordDto(
+    val id: Long, val kind: String, val alias: String?, val provider: String?, val model: String?,
+    val promptTokens: Long, val completionTokens: Long, val totalTokens: Long,
+    val status: String, val createdAt: Long,
+)
+@Serializable data class UsageResponse(
+    val requestsToday: Long, val promptTokensToday: Long, val completionTokensToday: Long,
+    val totalTokensToday: Long, val quotaRequestsPerMinute: Int, val quotaTokensPerDay: Long,
+    val recent: List<UsageRecordDto>,
+)
+@Serializable data class ProviderKeyRequest(
+    val provider: String, val apiKey: String? = null, val baseUrl: String? = null, val label: String? = null,
+)
+@Serializable data class ProviderKeyUpdateRequest(
+    val apiKey: String? = null, val baseUrl: String? = null, val label: String? = null,
+)
+@Serializable data class ProviderKeyDto(
+    val id: Long, val provider: String, val label: String, val baseUrl: String?,
+    val masked: String, val status: String, val statusDetail: String? = null,
+    val lastCheckedAt: Long? = null, val createdAt: Long, val updatedAt: Long,
+)
+@Serializable data class ProviderKeyListResponse(val providers: List<ProviderKeyDto>)
+@Serializable data class ProviderCatalogEntry(
+    val id: String, val name: String, val baseUrl: String, val needsKey: Boolean = true,
+    val docsUrl: String? = null, val oauth: Boolean = false,
+)
+@Serializable data class ProviderCatalogResponse(val catalog: List<ProviderCatalogEntry>)
+@Serializable data class OllamaDetectRequest(val baseUrl: String? = null)
+@Serializable data class BanRequest(val banned: Boolean = true)

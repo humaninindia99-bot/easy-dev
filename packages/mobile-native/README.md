@@ -52,6 +52,41 @@ Multiple server profiles are stored in DataStore. QR import accepts JSON
 (`{"url":…,"token":…,"name":…}`), `easydev://connect?url=…&token=…`, or a
 plain URL.
 
+## Easy Dev Zen — Assistant mode
+
+Two modes, switchable at the top of the app (persisted):
+
+- **✨ Assistant** — Zen gateway chat. After login/register (email or
+  *Continue with Google*) free models work with zero setup: streaming
+  `POST /v1/chat/completions`, grouped model picker (**Connected / Free /
+  Local**, capability badges like 👁 vision / 🛠 tools / 🧠 reasoning),
+  multimodal attach (photo/video/audio/PDF/doc/zip + in-app voice recording,
+  uploaded to `POST /media/upload`; extracted text/transcript becomes chat
+  context and images are sent as `image_url` parts), and optional Android
+  TTS read-aloud for answers (FA/EN).
+- **💻 Coding agent** — the existing Easy Dev agent UI (sessions, files,
+  terminal, git, permissions), unchanged.
+
+Onboarding: login/register → **Connect AI** (skippable) → Assistant chat.
+Connect AI shows provider cards (Connected / Not connected / Error):
+paste-an-API-key with backend validation (`POST /me/providers`), OpenRouter
+OAuth in the browser (`/me/providers/openrouter/oauth/start`, returns via
+`easydev://oauth/openrouter`), local Ollama address + reachability note,
+usage (`GET /me/usage`) and Zen API keys (`/me/api-keys`). The screen notes
+that consumer subscriptions (ChatGPT Plus / Claude Pro / Gemini Advanced)
+are separate from API access and cannot be connected.
+
+### Google sign-in setup (TODO for release)
+
+Credential Manager needs a **Web** OAuth client ID. Create it in Google
+Cloud Console (OAuth consent screen + Web client + Android client with
+package `com.easydev.app` and the signing SHA-1), then set it in
+`gradle.properties` (`GOOGLE_WEB_CLIENT_ID=...apps.googleusercontent.com`),
+via `-PGOOGLE_WEB_CLIENT_ID=...`, or the `GOOGLE_WEB_CLIENT_ID` env var.
+It lands in `BuildConfig.GOOGLE_WEB_CLIENT_ID`; the ID token is exchanged at
+`POST /auth/google {idToken}`. Empty = the Google button explains it is not
+configured yet and email login keeps working.
+
 ## Features
 
 - Chat with SSE streaming (`/event`: `message.token`, `tool.called/result`,

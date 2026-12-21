@@ -21,12 +21,21 @@ import com.easydev.app.data.TodoItem
 import com.easydev.app.domain.Backoff
 import com.easydev.app.domain.Companion
 import com.easydev.app.domain.CompanionServer
+import com.easydev.app.domain.AppMode
+import com.easydev.app.domain.AttachmentKind
+import com.easydev.app.domain.MediaUploadResult
+import com.easydev.app.domain.ProviderStatus
 import com.easydev.app.domain.QrImport
 import com.easydev.app.domain.Urls
+import com.easydev.app.domain.Zen
+import com.easydev.app.domain.ZenApiKey
+import com.easydev.app.domain.ZenModel
+import com.easydev.app.domain.ZenProvider
 import com.easydev.app.network.Api
 import com.easydev.app.network.ApiException
 import com.easydev.app.network.CompanionApi
 import com.easydev.app.network.SseEvent
+import com.easydev.app.network.ZenApi
 import com.easydev.app.network.TodoParser
 import com.easydev.app.work.MonitorWorker
 import com.easydev.app.work.Notifications
@@ -44,6 +53,7 @@ import okhttp3.sse.EventSource
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 data class UiState(
@@ -93,10 +103,40 @@ data class UiState(
     val reconnectAttempt: Int = 0,
     /** Stack trace recorded by the global crash handler on a previous run. */
     val lastCrash: String? = null,
+    // ---- Zen (Assistant mode) ----
+    val zenProviders: List<ZenProvider> = Zen.KNOWN_PROVIDERS,
+    val zenModels: List<ZenModel> = emptyList(),
+    val zenMessages: List<ChatMessage> = emptyList(),
+    val zenSending: Boolean = false,
+    val zenBusy: Boolean = false,
+    val zenValidatingProvider: String? = null,
+    val zenUsage: String? = null,
+    val zenApiKeys: List<ZenApiKey> = emptyList(),
+    /** Secret of a just-created Zen API key (shown once). */
+    val newZenApiKeySecret: String? = null,
+    val pendingAttachments: List<PendingAttachment> = emptyList(),
+    val uploadingAttachment: Boolean = false,
 ) {
+    val appMode: AppMode
+        get() = if (settings.appMode == "coding") AppMode.CODING else AppMode.ASSISTANT
+    val zenModel: ZenModel? get() = Zen.defaultModel(zenModels, settings.zenModel)
     val currentSession: SessionInfo? get() = sessions.firstOrNull { it.id == currentSessionId }
     fun titleOf(session: SessionInfo): String = aliases[session.id] ?: session.title
 }
+
+/** A file picked/recorded for the next assistant message. */
+data class PendingAttachment(
+    val id: String,
+    val name: String,
+    val kind: AttachmentKind,
+    val mime: String,
+    val uri: Uri? = null,
+    val file: File? = null,
+    val sizeBytes: Long = 0,
+    val uploaded: MediaUploadResult? = null,
+    val dataUri: String? = null,
+    val error: String? = null,
+)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -153,7 +193,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     accountEmail = companionSession?.email,
                     accountName = companionSession?.name,
                     companionServerId = companionSession?.serverId,
-                    screen = if (mode == "direct" && active != null) Screen.CHAT else Screen.AUTH,
+                    screen = when {
+                        mode == "direct" && active != null -> Screen.CHAT
+                        companionSession != null && settings.appMode != "coding" ->
+                            if (settings.connectAiSeen) Screen.ASSISTANT else Screen.CONNECT_AI
+                        companionSession != null -> Screen.CHAT
+                        else -> Screen.AUTH
+                    },
                 )
             }
             _state.update {
@@ -305,7 +351,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api = null
         _state.update {
             it.copy(connected = false, offline = false, reconnecting = false,
-                screen = if (it.mode == "companion") Screen.AUTH else Screen.CONNECT,
+                screen = when {
+                    it.accountEmail != null && it.appMode == AppMode.ASSISTANT ->
+                        Screen.ASSISTANT
+                    it.accountEmail != null -> Screen.SETTINGS
+                    it.mode == "companion" -> Screen.AUTH
+                    else -> Screen.CONNECT
+                },
                 sessions = emptyList(),
                 messages = emptyList(), currentSessionId = null, permissions = emptyList())
         }
@@ -357,23 +409,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     companion.login(email, password)
                 }
-                val session = Store.CompanionSession(
-                    url = base,
-                    email = tokens.user.email.ifBlank { email.trim() },
-                    name = tokens.user.name,
-                    accessToken = tokens.accessToken,
-                    refreshToken = tokens.refreshToken,
-                    serverId = null,
-                )
-                store.saveCompanionSession(session)
-                _state.update {
-                    it.copy(mode = "companion", accountEmail = session.email,
-                        accountName = session.name, companionUrl = base)
-                }
-                scheduleRefresh(tokens.expiresInSeconds)
-                loadCompanionServers(session)
+                onAuthenticated(base, tokens, email.trim())
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, error = e.message, screen = Screen.AUTH) }
+            }
+        }
+    }
+
+
+    fun showGoogleNotConfigured() {
+        _state.update {
+            it.copy(notice = Strings.t(it.settings.language, "google_disabled"))
+        }
+    }
+
+    fun showGoogleError(message: String) {
+        _state.update {
+            it.copy(error = "${Strings.t(it.settings.language, "google_failed")}: $message")
+        }
+    }
+
+    /** Continue with Google: exchange the Credential Manager ID token. */
+    fun googleLogin(companionUrl: String, idToken: String) {
+        val base = Urls.normalize(companionUrl) ?: Companion.DEFAULT_URL
+        _state.update { it.copy(busy = true, error = null, companionUrl = base) }
+        viewModelScope.launch {
+            try {
+                val tokens = CompanionApi(base).loginWithGoogle(idToken)
+                onAuthenticated(base, tokens, tokens.user.email)
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = e.message, screen = Screen.AUTH) }
+            }
+        }
+    }
+
+    /**
+     * Shared post-login path (email + Google): persist the session, then
+     * onboarding — Connect AI (skippable) the first time, straight to the
+     * Assistant chat after that. Coding servers load in the background so
+     * Assistant mode works with zero setup even with no coding server.
+     */
+    private suspend fun onAuthenticated(
+        base: String,
+        tokens: com.easydev.app.domain.AuthTokens,
+        fallbackEmail: String,
+    ) {
+        val previous = store.companionSession.first()
+        val session = Store.CompanionSession(
+            url = base,
+            email = tokens.user.email.ifBlank { fallbackEmail },
+            name = tokens.user.name,
+            accessToken = tokens.accessToken,
+            refreshToken = tokens.refreshToken,
+            serverId = previous?.takeIf { it.email == tokens.user.email }?.serverId,
+        )
+        store.saveCompanionSession(session)
+        store.setConnectionMode("companion")
+        _state.update {
+            it.copy(
+                mode = "companion", accountEmail = session.email,
+                accountName = session.name, companionUrl = base, busy = false,
+                screen = when {
+                    !it.settings.connectAiSeen -> Screen.CONNECT_AI
+                    it.appMode == AppMode.CODING -> Screen.CHAT
+                    else -> Screen.ASSISTANT
+                },
+            )
+        }
+        scheduleRefresh(tokens.expiresInSeconds)
+        loadZen()
+        viewModelScope.launch {
+            runCatching {
+                loadCompanionServers(session, navigate = _state.value.appMode == AppMode.CODING)
             }
         }
     }
@@ -381,7 +488,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun restoreCompanion(session: Store.CompanionSession) {
         _state.update { it.copy(busy = true, error = null) }
         try {
-            loadCompanionServers(session)
+            // Validate the token against /servers; Assistant opens either way
+            // once we know the session is alive (coding server is optional).
+            loadCompanionServers(session, navigate = _state.value.appMode == AppMode.CODING)
+            _state.update {
+                it.copy(
+                    busy = false,
+                    screen = when {
+                        it.appMode == AppMode.CODING && it.connected -> Screen.CHAT
+                        !it.settings.connectAiSeen -> Screen.CONNECT_AI
+                        it.appMode == AppMode.CODING -> Screen.CHAT
+                        else -> Screen.ASSISTANT
+                    },
+                )
+            }
+            loadZen()
         } catch (e: Exception) {
             // Access token may have expired: try one refresh, then ask to log in.
             val refreshed = runCatching {
@@ -394,37 +515,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 store.saveCompanionSession(next)
                 scheduleRefresh(refreshed.expiresInSeconds)
-                runCatching { loadCompanionServers(next) }
-                    .onFailure {
-                        _state.update { s -> s.copy(busy = false, screen = Screen.AUTH, error = it.message) }
+                runCatching {
+                    loadCompanionServers(next, navigate = _state.value.appMode == AppMode.CODING)
+                }.onSuccess {
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            screen = if (it.settings.connectAiSeen) {
+                                if (it.appMode == AppMode.CODING) Screen.CHAT else Screen.ASSISTANT
+                            } else Screen.CONNECT_AI,
+                        )
                     }
+                    loadZen()
+                }.onFailure {
+                    _state.update { s -> s.copy(busy = false, screen = Screen.AUTH, error = it.message) }
+                }
             } else {
                 _state.update { it.copy(busy = false, screen = Screen.AUTH) }
             }
         }
     }
 
-    /** Fetches /servers, auto-selects the first (or remembered) and connects via proxy. */
-    private suspend fun loadCompanionServers(session: Store.CompanionSession) {
+    /**
+     * Fetches /servers, auto-selects the first (or remembered) and connects
+     * via proxy. With navigate=false (Assistant mode) a missing/unreachable
+     * coding server never blocks or hijacks the Assistant chat.
+     */
+    private suspend fun loadCompanionServers(
+        session: Store.CompanionSession,
+        navigate: Boolean = true,
+    ) {
         val companion = CompanionApi(session.url)
         val servers = companion.servers(session.accessToken)
         _state.update { it.copy(companionServers = servers, busy = false) }
         val chosen = servers.firstOrNull { it.id == session.serverId } ?: servers.firstOrNull()
         if (chosen == null) {
-            _state.update { it.copy(screen = Screen.AUTH, error = Strings.t(it.settings.language, "no_servers")) }
+            if (navigate) {
+                _state.update {
+                    it.copy(screen = Screen.AUTH, error = Strings.t(it.settings.language, "no_servers"))
+                }
+            }
             return
         }
-        connectCompanionServer(session, chosen)
+        connectCompanionServer(session, chosen, navigate)
     }
 
     fun selectCompanionServer(server: CompanionServer) {
+        updateSettings { it.copy(appMode = "coding") }
         viewModelScope.launch {
             val session = store.companionSession.first() ?: return@launch
-            connectCompanionServer(session, server)
+            connectCompanionServer(session, server, navigate = true)
         }
     }
 
-    private suspend fun connectCompanionServer(session: Store.CompanionSession, server: CompanionServer) {
+    private suspend fun connectCompanionServer(
+        session: Store.CompanionSession,
+        server: CompanionServer,
+        navigate: Boolean = true,
+    ) {
         val updated = session.copy(serverId = server.id)
         store.saveCompanionSession(updated)
         _state.update { it.copy(companionServerId = server.id, mode = "companion") }
@@ -434,7 +582,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             url = Companion.proxyBase(session.url, server.id),
             token = session.accessToken,
         )
-        connect(profile)
+        connect(profile, navigate = navigate)
     }
 
     fun addCompanionServer(name: String, url: String, token: String) {
@@ -447,7 +595,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ?: throw ApiException(Strings.t(_state.value.settings.language, "invalid_url"))
                 val created = CompanionApi(session.url)
                     .createServer(session.accessToken, name.ifBlank { normalized }, normalized, token)
-                loadCompanionServers(session.copy(serverId = created.id))
+                updateSettings { it.copy(appMode = "coding") }
+                loadCompanionServers(session.copy(serverId = created.id), navigate = true)
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, error = e.message) }
             }
@@ -463,7 +612,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             offlineCache.clearAll()
             _state.update {
                 it.copy(accountEmail = null, accountName = null,
-                    companionServers = emptyList(), companionServerId = null)
+                    companionServers = emptyList(), companionServerId = null,
+                    zenMessages = emptyList(), zenModels = emptyList(),
+                    zenProviders = Zen.KNOWN_PROVIDERS, zenUsage = null,
+                    zenApiKeys = emptyList(), pendingAttachments = emptyList())
             }
             disconnect()
         }
@@ -509,17 +661,483 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             store.saveProviderKey(provider, key.trim(), _state.value.providerKeys)
             val lang = _state.value.settings.language
-            val sent = runCatching { api?.setProviderKey(provider, key.trim()) ?: false }
+            var sent = runCatching { api?.setProviderKey(provider, key.trim()) ?: false }
                 .getOrDefault(false)
+            // Zen: validate + store the key on the user's gateway account.
+            val zenSent = runCatching {
+                val zen = zenApi() ?: return@runCatching false
+                val providers = zen.connectProvider(provider, key.trim())
+                _state.update { it.copy(zenProviders = providers) }
+                reloadZenModels(zen, providers)
+                true
+            }.getOrDefault(false)
+            sent = sent || zenSent
             _state.update {
                 it.copy(notice = Strings.t(lang, if (sent) "key_saved_server" else "key_saved_local"))
             }
         }
     }
 
+    // ---- Zen: modes / Connect AI / Assistant chat --------------------------
+
+    private var zenSendJob: Job? = null
+    private var ttsSpeaker: TtsSpeaker? = null
+
+    /** Assistant <-> Coding agent switch (persisted). */
+    fun setAppMode(mode: AppMode) {
+        updateSettings { it.copy(appMode = if (mode == AppMode.CODING) "coding" else "assistant") }
+        val state = _state.value
+        when (mode) {
+            AppMode.ASSISTANT -> {
+                if (state.accountEmail == null) {
+                    _state.update { it.copy(screen = Screen.AUTH) }
+                } else {
+                    _state.update { it.copy(screen = Screen.ASSISTANT) }
+                    loadZen()
+                }
+            }
+            AppMode.CODING -> {
+                when {
+                    state.connected || state.offline ->
+                        _state.update { it.copy(screen = Screen.CHAT) }
+                    state.accountEmail != null -> {
+                        _state.update { it.copy(screen = Screen.CHAT) }
+                        viewModelScope.launch {
+                            val session = store.companionSession.first() ?: return@launch
+                            runCatching { loadCompanionServers(session, navigate = true) }
+                                .onFailure { e ->
+                                    _state.update { it.copy(error = e.message, busy = false) }
+                                }
+                        }
+                    }
+                    state.activeProfile != null -> connect(state.activeProfile)
+                    else -> _state.update { it.copy(screen = Screen.CONNECT) }
+                }
+            }
+        }
+    }
+
+    fun showConnectAi() {
+        _state.update { it.copy(screen = Screen.CONNECT_AI) }
+        loadZen()
+    }
+
+    /** Skip / finish Connect AI onboarding -> Assistant chat. */
+    fun finishConnectAi() {
+        updateSettings { it.copy(connectAiSeen = true, appMode = "assistant") }
+        _state.update { it.copy(screen = Screen.ASSISTANT) }
+        loadZen()
+    }
+
+    /** Returned from the OpenRouter OAuth browser flow. */
+    fun onOAuthReturn() {
+        _state.update {
+            it.copy(
+                screen = Screen.CONNECT_AI,
+                notice = Strings.t(it.settings.language, "provider_connected"),
+            )
+        }
+        loadZen()
+    }
+
+    private suspend fun zenApi(): ZenApi? {
+        val session = store.companionSession.first() ?: return null
+        return ZenApi(session.url, session.accessToken)
+    }
+
+    /** Providers + models + usage + API keys; each part fails independently. */
+    fun loadZen() {
+        viewModelScope.launch {
+            val zen = zenApi() ?: return@launch
+            _state.update { it.copy(zenBusy = true) }
+            val providers = runCatching { zen.providers() }.getOrNull()
+            if (providers != null) _state.update { it.copy(zenProviders = providers) }
+            reloadZenModels(zen, providers ?: _state.value.zenProviders)
+            runCatching { zen.usage() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { usage ->
+                _state.update { it.copy(zenUsage = usage) }
+            }
+            runCatching { zen.apiKeys() }.getOrNull()?.let { keys ->
+                _state.update { it.copy(zenApiKeys = keys) }
+            }
+            _state.update { it.copy(zenBusy = false) }
+        }
+    }
+
+    private suspend fun reloadZenModels(zen: ZenApi, providers: List<ZenProvider>) {
+        val connectedIds = providers
+            .filter { it.status == ProviderStatus.CONNECTED }
+            .map { it.id }.toSet()
+        runCatching { zen.models(connectedIds) }.getOrNull()?.let { models ->
+            _state.update { it.copy(zenModels = models) }
+        }
+    }
+
+    /** Paste-a-key connect with backend validation. */
+    fun connectZenProvider(providerId: String, apiKey: String) {
+        if (apiKey.isBlank()) return
+        viewModelScope.launch {
+            _state.update { it.copy(zenValidatingProvider = providerId, error = null) }
+            try {
+                val zen = zenApi() ?: throw ApiException("Not logged in")
+                val providers = zen.connectProvider(providerId, apiKey)
+                val result = providers.firstOrNull { it.id == providerId }
+                _state.update {
+                    it.copy(
+                        zenProviders = providers,
+                        notice = if (result?.status == ProviderStatus.CONNECTED) {
+                            Strings.t(it.settings.language, "provider_connected")
+                        } else null,
+                        error = if (result?.status == ProviderStatus.ERROR) {
+                            result.detail ?: Strings.t(it.settings.language, "error_status")
+                        } else null,
+                    )
+                }
+                reloadZenModels(zen, providers)
+            } catch (e: Exception) {
+                _state.update { s ->
+                    s.copy(
+                        error = e.message,
+                        zenProviders = s.zenProviders.map { p ->
+                            if (p.id == providerId) {
+                                p.copy(status = ProviderStatus.ERROR, detail = e.message)
+                            } else p
+                        },
+                    )
+                }
+            } finally {
+                _state.update { it.copy(zenValidatingProvider = null) }
+            }
+        }
+    }
+
+    fun connectOllama(baseUrl: String) {
+        if (baseUrl.isBlank()) return
+        viewModelScope.launch {
+            _state.update { it.copy(zenValidatingProvider = "ollama", error = null) }
+            try {
+                val zen = zenApi() ?: throw ApiException("Not logged in")
+                val providers = zen.connectOllama(baseUrl)
+                _state.update {
+                    it.copy(
+                        zenProviders = providers,
+                        notice = Strings.t(it.settings.language, "provider_connected"),
+                    )
+                }
+                reloadZenModels(zen, providers)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            } finally {
+                _state.update { it.copy(zenValidatingProvider = null) }
+            }
+        }
+    }
+
+    fun disconnectZenProvider(provider: ZenProvider) {
+        viewModelScope.launch {
+            try {
+                val zen = zenApi() ?: return@launch
+                val providers = zen.disconnectProvider(provider)
+                _state.update { it.copy(zenProviders = providers) }
+                reloadZenModels(zen, providers)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    /** OpenRouter OAuth: backend PKCE start returns the browser auth URL. */
+    fun openRouterStartUrl(onReady: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val zen = zenApi() ?: throw ApiException("Not logged in")
+                onReady(zen.openRouterAuthUrl())
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+                onReady(null)
+            }
+        }
+    }
+
+    fun selectZenModel(modelId: String) {
+        updateSettings { it.copy(zenModel = modelId) }
+    }
+
+    fun createZenApiKey(name: String) {
+        viewModelScope.launch {
+            try {
+                val zen = zenApi() ?: throw ApiException("Not logged in")
+                val created = zen.createApiKey(name.ifBlank { "Easy Dev" })
+                _state.update { it.copy(newZenApiKeySecret = created?.secret) }
+                runCatching { zen.apiKeys() }.getOrNull()?.let { keys ->
+                    _state.update { it.copy(zenApiKeys = keys) }
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun deleteZenApiKey(id: String) {
+        viewModelScope.launch {
+            try {
+                val zen = zenApi() ?: return@launch
+                zen.deleteApiKey(id)
+                _state.update { s -> s.copy(zenApiKeys = s.zenApiKeys.filter { it.id != id }) }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    fun clearNewZenApiKeySecret() = _state.update { it.copy(newZenApiKeySecret = null) }
+
+    // ---- attachments (multimodal) ----
+
+    fun addAttachment(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        var name = "file"
+        var size = 0L
+        runCatching {
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                if (cursor.moveToFirst()) {
+                    if (nameIdx >= 0) name = cursor.getString(nameIdx) ?: name
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+                }
+            }
+        }
+        val pending = PendingAttachment(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            kind = Zen.classify(mime, name),
+            mime = mime,
+            uri = uri,
+            sizeBytes = size,
+        )
+        _state.update { it.copy(pendingAttachments = it.pendingAttachments + pending) }
+        uploadAttachment(pending)
+    }
+
+    fun addRecordedAudio(file: File) {
+        val pending = PendingAttachment(
+            id = UUID.randomUUID().toString(),
+            name = file.name,
+            kind = AttachmentKind.AUDIO,
+            mime = "audio/mp4",
+            file = file,
+            sizeBytes = file.length(),
+        )
+        _state.update { it.copy(pendingAttachments = it.pendingAttachments + pending) }
+        uploadAttachment(pending)
+    }
+
+    private fun uploadAttachment(pending: PendingAttachment) {
+        viewModelScope.launch {
+            _state.update { it.copy(uploadingAttachment = true) }
+            try {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    when {
+                        pending.file != null -> pending.file.readBytes()
+                        pending.uri != null -> getApplication<Application>().contentResolver
+                            .openInputStream(pending.uri)?.use { it.readBytes() }
+                        else -> null
+                    }
+                } ?: throw ApiException("Cannot read ${pending.name}")
+                if (bytes.size > MAX_ATTACHMENT_BYTES) {
+                    throw ApiException(
+                        "${pending.name} is too large (${bytes.size / 1024 / 1024} MB, max 25 MB)"
+                    )
+                }
+                val zen = zenApi() ?: throw ApiException(
+                    Strings.t(_state.value.settings.language, "login_required_assistant")
+                )
+                val uploaded = zen.uploadMedia(pending.name, pending.mime, bytes)
+                // Vision fallback: if the backend returns no URL for an image,
+                // send it inline as a data URI with the chat request.
+                val dataUri = if (pending.kind == AttachmentKind.IMAGE &&
+                    uploaded.url.isNullOrBlank() && bytes.size <= 4 * 1024 * 1024
+                ) {
+                    "data:${pending.mime};base64," +
+                        Base64.encodeToString(bytes, Base64.NO_WRAP)
+                } else null
+                _state.update { s ->
+                    s.copy(pendingAttachments = s.pendingAttachments.map { p ->
+                        if (p.id == pending.id) p.copy(uploaded = uploaded, dataUri = dataUri)
+                        else p
+                    })
+                }
+            } catch (e: Exception) {
+                _state.update { s ->
+                    s.copy(
+                        error = e.message,
+                        pendingAttachments = s.pendingAttachments.map { p ->
+                            if (p.id == pending.id) p.copy(error = e.message) else p
+                        },
+                    )
+                }
+            } finally {
+                _state.update { it.copy(uploadingAttachment = false) }
+            }
+        }
+    }
+
+    fun removeAttachment(id: String) {
+        _state.update { s ->
+            s.copy(pendingAttachments = s.pendingAttachments.filter { it.id != id })
+        }
+    }
+
+    // ---- Assistant chat ----
+
+    fun newAssistantChat() {
+        zenSendJob?.cancel()
+        _state.update {
+            it.copy(zenMessages = emptyList(), zenSending = false, pendingAttachments = emptyList())
+        }
+    }
+
+    fun abortAssistant() {
+        zenSendJob?.cancel()
+        _state.update { s ->
+            s.copy(
+                zenSending = false,
+                zenMessages = s.zenMessages.map { m ->
+                    if (m.streaming) m.copy(streaming = false, content = m.content + "\n[stopped]")
+                    else m
+                },
+            )
+        }
+    }
+
+    fun sendAssistant(text: String) {
+        val prompt = text.trim()
+        val attachments = _state.value.pendingAttachments
+        if (prompt.isEmpty() && attachments.isEmpty()) return
+        if (_state.value.uploadingAttachment) {
+            _state.update {
+                it.copy(notice = Strings.t(it.settings.language, "uploading"))
+            }
+            return
+        }
+        zenSendJob?.cancel()
+        zenSendJob = viewModelScope.launch {
+            val lang = _state.value.settings.language
+            val zen = zenApi()
+            if (zen == null) {
+                _state.update {
+                    it.copy(error = Strings.t(lang, "login_required_assistant"), screen = Screen.AUTH)
+                }
+                return@launch
+            }
+            if (_state.value.zenModels.isEmpty()) {
+                val providers = runCatching { zen.providers() }.getOrDefault(_state.value.zenProviders)
+                _state.update { it.copy(zenProviders = providers) }
+                reloadZenModels(zen, providers)
+            }
+            val model = _state.value.zenModel
+            if (model == null) {
+                _state.update { it.copy(error = Strings.t(lang, "no_models")) }
+                return@launch
+            }
+            val history = _state.value.zenMessages
+                .filter { !it.streaming && !it.error }
+                .map { m ->
+                    (if (m.role == MsgRole.USER) "user" else "assistant") to m.content
+                }
+            val uploaded = attachments.mapNotNull { it.uploaded }
+            val dataUris = attachments.mapNotNull { p ->
+                p.dataUri?.let { p.name to it }
+            }.toMap()
+            val displayText = buildString {
+                append(prompt)
+                attachments.forEach { att ->
+                    if (isNotEmpty()) append("\n")
+                    append("${Zen.kindIcon(att.kind)} ${att.name}")
+                }
+            }
+            val userMsg = ChatMessage(
+                id = "zen_user_" + UUID.randomUUID().toString(),
+                role = MsgRole.USER, content = displayText,
+                created = System.currentTimeMillis(),
+            )
+            val streamId = "zen_stream_" + UUID.randomUUID().toString()
+            val streamMsg = ChatMessage(
+                id = streamId, role = MsgRole.ASSISTANT, content = "",
+                created = System.currentTimeMillis(), streaming = true,
+            )
+            _state.update {
+                it.copy(
+                    zenSending = true, error = null,
+                    zenMessages = it.zenMessages + userMsg + streamMsg,
+                    pendingAttachments = emptyList(),
+                )
+            }
+            try {
+                val request = Zen.buildChatRequest(
+                    model = model.id,
+                    history = history,
+                    prompt = prompt,
+                    attachments = uploaded,
+                    imageDataUris = dataUris,
+                )
+                val answer = zen.chatStream(request) { delta ->
+                    _state.update { s ->
+                        s.copy(zenMessages = s.zenMessages.map { m ->
+                            if (m.id == streamId) m.copy(content = m.content + delta) else m
+                        })
+                    }
+                }
+                _state.update { s ->
+                    s.copy(zenMessages = s.zenMessages.map { m ->
+                        if (m.id == streamId) {
+                            m.copy(content = m.content.ifBlank { answer }, streaming = false)
+                        } else m
+                    })
+                }
+                if (_state.value.settings.ttsEnabled && answer.isNotBlank()) {
+                    speak(answer)
+                }
+                runCatching { zen.usage() }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { usage -> _state.update { it.copy(zenUsage = usage) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { s ->
+                    s.copy(
+                        error = e.message,
+                        zenMessages = s.zenMessages.map { m ->
+                            if (m.id == streamId) {
+                                m.copy(
+                                    streaming = false, error = true,
+                                    content = m.content.ifBlank { "⚠ ${e.message}" },
+                                )
+                            } else m
+                        },
+                    )
+                }
+            } finally {
+                _state.update { it.copy(zenSending = false) }
+            }
+        }
+    }
+
+    // ---- TTS ----
+
+    fun speak(text: String) {
+        val speaker = ttsSpeaker ?: TtsSpeaker(getApplication()).also { ttsSpeaker = it }
+        speaker.speak(text, _state.value.settings.language)
+    }
+
+    fun stopSpeaking() {
+        ttsSpeaker?.stop()
+    }
+
     // ---- connection --------------------------------------------------------
 
-    fun connect(profile: ServerProfile, silent: Boolean = false) {
+    fun connect(profile: ServerProfile, silent: Boolean = false, navigate: Boolean = true) {
         val client = Api(profile)
         api = client
         _state.update { it.copy(busy = true, error = null, activeProfile = profile) }
@@ -534,8 +1152,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         connected = true, offline = false, reconnecting = false,
                         busy = false, serverVersion = health.version,
                         agents = agents, models = models, defaultModel = defaultModel,
-                        screen = Screen.CHAT,
-                        notice = if (silent) null else Strings.t(it.settings.language, "connected"),
+                        screen = if (navigate) Screen.CHAT else it.screen,
+                        notice = if (silent || !navigate) null
+                        else Strings.t(it.settings.language, "connected"),
                     )
                 }
                 startEvents(client)
@@ -555,18 +1174,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             connected = false, offline = true, busy = false,
                             sessions = cached, currentSessionId = target.id,
-                            messages = messages, screen = Screen.CHAT,
+                            messages = messages,
+                            screen = if (navigate) Screen.CHAT else it.screen,
+                            error = if (navigate) e.message ?: "Connection failed" else null,
+                        )
+                    }
+                } else if (navigate) {
+                    _state.update {
+                        it.copy(
+                            connected = false, offline = false, busy = false,
+                            screen = when {
+                                it.accountEmail != null && it.appMode == AppMode.ASSISTANT ->
+                                    Screen.ASSISTANT
+                                it.mode == "companion" -> Screen.AUTH
+                                else -> Screen.CONNECT
+                            },
                             error = e.message ?: "Connection failed",
                         )
                     }
                 } else {
-                    _state.update {
-                        it.copy(
-                            connected = false, offline = false, busy = false,
-                            screen = if (it.mode == "companion") Screen.AUTH else Screen.CONNECT,
-                            error = e.message ?: "Connection failed",
-                        )
-                    }
+                    // Background coding connect (Assistant mode): stay quiet.
+                    _state.update { it.copy(connected = false, busy = false) }
                 }
             }
         }
@@ -1268,6 +1896,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         stopEvents()
+        ttsSpeaker?.shutdown()
         super.onCleared()
+    }
+
+    private companion object {
+        const val MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
     }
 }

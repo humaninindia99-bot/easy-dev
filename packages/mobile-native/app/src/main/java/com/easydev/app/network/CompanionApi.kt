@@ -102,6 +102,10 @@ class CompanionApi(companionUrl: String) {
             call("POST", "/auth/login", JSONObject().put("email", email.trim()).put("password", password))
         )
 
+    /** POST /auth/google {idToken} -> same token payload as login. */
+    suspend fun loginWithGoogle(idToken: String): AuthTokens =
+        parseTokens(call("POST", "/auth/google", JSONObject().put("idToken", idToken)))
+
     suspend fun refresh(refreshToken: String): AuthTokens =
         parseTokens(call("POST", "/auth/refresh", JSONObject().put("refreshToken", refreshToken)))
 

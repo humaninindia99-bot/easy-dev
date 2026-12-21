@@ -1,0 +1,869 @@
+package com.easydev.companion
+
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.content.PartData
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.call
+import io.ktor.server.auth.authenticate
+import io.ktor.server.request.header
+import io.ktor.server.request.receive
+import io.ktor.server.request.receiveText
+import io.ktor.server.request.receiveMultipart
+import io.ktor.server.response.header
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.core.readBytes
+import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import org.slf4j.LoggerFactory
+import java.security.SecureRandom
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
+
+private val zenLog = LoggerFactory.getLogger("easydev-zen")
+
+/**
+ * Easy Dev Zen: an OpenAI-compatible gateway over a pool of (mostly free-tier)
+ * providers. Keys come from the environment only, are rotated round-robin,
+ * cooled down on 429, and requests fall back across providers/models.
+ * Key values are never logged or returned.
+ */
+
+data class ProviderDef(
+    val id: String,
+    val name: String,
+    val defaultBaseUrl: String,
+    /** Env vars holding comma-separated keys, in priority order. */
+    val keyEnvVars: List<String>,
+    /** alias -> real model id on this provider. */
+    val models: Map<String, String>,
+    val needsKey: Boolean = true,
+    val docsUrl: String? = null,
+)
+
+val ZEN_ALIASES = listOf("easydev-free-fast", "easydev-free-code", "easydev-free-vision", "easydev-free-reasoning", "auto")
+
+/** Short alias name ("fast") for a full alias ("easydev-free-fast"); "auto" stays "auto". */
+fun aliasShort(model: String): String? = when (model.trim().lowercase()) {
+    "easydev-free-fast", "fast" -> "fast"
+    "easydev-free-code", "code" -> "code"
+    "easydev-free-vision", "vision" -> "vision"
+    "easydev-free-reasoning", "reasoning" -> "reasoning"
+    "auto" -> "auto"
+    else -> null
+}
+
+val ALIAS_META: Map<String, Triple<String, List<String>, List<String>>> = mapOf(
+    // short -> (description, badges, capabilities)
+    "fast" to Triple("Fast free chat", listOf("free", "fast"), listOf("chat", "tools", "streaming")),
+    "code" to Triple("Coding model", listOf("free", "code"), listOf("chat", "tools", "streaming", "code")),
+    "vision" to Triple("Vision / image understanding", listOf("free", "vision"), listOf("chat", "vision", "streaming")),
+    "reasoning" to Triple("Reasoning model", listOf("free", "reasoning"), listOf("chat", "tools", "streaming", "reasoning")),
+    "auto" to Triple("Auto-pick (vision if images, code if tools, else fast)", listOf("free", "auto"), listOf("chat", "tools", "vision", "streaming")),
+)
+
+/** Fallback order of providers per alias. Packet/Coarena are late fallbacks. */
+val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
+    "fast" to listOf("groq", "cerebras", "gemini", "cloudflare", "mistral", "openrouter", "github", "packet", "coarena", "ollama"),
+    "code" to listOf("groq", "gemini", "openrouter", "cerebras", "mistral", "cloudflare", "github", "packet", "coarena", "ollama"),
+    "vision" to listOf("gemini", "groq", "openrouter", "cloudflare", "mistral", "github", "ollama"),
+    "reasoning" to listOf("openrouter", "gemini", "groq", "cloudflare", "cerebras", "github", "mistral", "packet", "coarena", "ollama"),
+)
+
+fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
+    fun base(id: String, default: String): String =
+        env["${id.uppercase()}_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: default
+    fun model(id: String, alias: String, default: String): String =
+        env["${id.uppercase()}_MODEL_${alias.uppercase()}"]?.takeIf { it.isNotBlank() } ?: default
+    fun def(
+        id: String, name: String, defaultBase: String, keyVars: List<String>,
+        fast: String?, code: String?, vision: String?, reasoning: String?,
+        needsKey: Boolean = true, docs: String? = null,
+    ): ProviderDef {
+        val models = buildMap {
+            fast?.let { put("fast", model(id, "fast", it)) }
+            code?.let { put("code", model(id, "code", it)) }
+            vision?.let { put("vision", model(id, "vision", it)) }
+            reasoning?.let { put("reasoning", model(id, "reasoning", it)) }
+        }
+        return ProviderDef(id, name, base(id, defaultBase), keyVars, models, needsKey, docs)
+    }
+    val cloudflareAccount = env["CLOUDFLARE_ACCOUNT_ID"]?.takeIf { it.isNotBlank() }
+    val ollamaBase = env["OLLAMA_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/')
+        ?.let { if (it.endsWith("/v1")) it else "$it/v1" } ?: "http://127.0.0.1:11434/v1"
+    return listOf(
+        def("groq", "Groq", "https://api.groq.com/openai/v1", listOf("GROQ_API_KEYS", "GROQ_API_KEY"),
+            "llama-3.1-8b-instant", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
+            "deepseek-r1-distill-llama-70b", docs = "https://console.groq.com/keys"),
+        def("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
+            listOf("GEMINI_API_KEYS", "GEMINI_API_KEY", "GOOGLE_AI_API_KEYS"),
+            "gemini-2.0-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.5-pro",
+            docs = "https://aistudio.google.com/apikey"),
+        def("openrouter", "OpenRouter", "https://openrouter.ai/api/v1",
+            listOf("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"),
+            "google/gemini-2.0-flash-exp:free", "deepseek/deepseek-chat-v3-0324:free",
+            "meta-llama/llama-3.2-11b-vision-instruct:free", "deepseek/deepseek-r1:free",
+            docs = "https://openrouter.ai/keys"),
+        def("cloudflare", "Cloudflare Workers AI",
+            if (cloudflareAccount != null) "https://api.cloudflare.com/client/v4/accounts/$cloudflareAccount/ai/v1"
+            else "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
+            listOf("CLOUDFLARE_API_TOKENS", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEYS"),
+            "@cf/meta/llama-3.1-8b-instruct", "@cf/qwen/qwen2.5-coder-32b-instruct",
+            "@cf/meta/llama-3.2-11b-vision-instruct", "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
+            docs = "https://dash.cloudflare.com/profile/api-tokens"),
+        def("mistral", "Mistral", "https://api.mistral.ai/v1", listOf("MISTRAL_API_KEYS", "MISTRAL_API_KEY"),
+            "mistral-small-latest", "codestral-latest", "pixtral-12b-2409", "mistral-medium-latest",
+            docs = "https://console.mistral.ai/api-keys"),
+        def("cerebras", "Cerebras", "https://api.cerebras.ai/v1", listOf("CEREBRAS_API_KEYS", "CEREBRAS_API_KEY"),
+            "llama3.1-8b", "llama-3.3-70b", null, "qwen-3-32b",
+            docs = "https://cloud.cerebras.ai"),
+        def("github", "GitHub Models", "https://models.github.ai/inference",
+            listOf("GITHUB_MODELS_TOKEN", "GITHUB_MODELS_TOKENS"),
+            "openai/gpt-4o-mini", "openai/gpt-4o", "openai/gpt-4o", "openai/o4-mini",
+            docs = "https://github.com/settings/tokens"),
+        // Packet / Coarena: only present when their key env var is set; the
+        // DeepSeek model is the code/fast fallback. Base URL is overridable
+        // (PACKET_BASE_URL / COARENA_BASE_URL) if the deployment differs.
+        def("packet", "Packet", "https://api.packet.ai/v1", listOf("PACKET_API_KEY", "PACKET_API_KEYS"),
+            "deepseek-ai-deepseek-v4-1-flash-1214", "deepseek-ai-deepseek-v4-1-flash-1214", null, "deepseek-ai-deepseek-v4-1-flash-1214"),
+        def("coarena", "Coarena", "https://coarena.ai/api/v1", listOf("COARENA_API_KEY", "COARENA_API_KEYS"),
+            "deepseek-v4-1-flash-1017", "deepseek-v4-1-flash-1017", null, "deepseek-v4-1-flash-1017"),
+        def("ollama", "Ollama (local)", ollamaBase, listOf("OLLAMA_API_KEY"),
+            "llama3.1", "qwen3-coder", "llama3.2-vision", "deepseek-r1",
+            needsKey = false, docs = "https://ollama.com"),
+    )
+}
+
+/** One pooled key with health state. The value itself is never exposed. */
+class KeyState(val value: String) {
+    @Volatile var cooldownUntilMs: Long = 0
+    @Volatile var successes: Long = 0
+    @Volatile var failures: Long = 0
+    @Volatile var rateLimited: Long = 0
+    @Volatile var lastError: String? = null
+    @Volatile var lastUsedMs: Long = 0
+    fun available(now: Long): Boolean = cooldownUntilMs <= now
+}
+
+class ProviderState(val def: ProviderDef, val keys: List<KeyState>, val configured: Boolean) {
+    private val cursor = AtomicInteger(0)
+    /** Round-robin over keys that are not cooling down; null if all are. */
+    fun pickKey(now: Long = System.currentTimeMillis()): KeyState? {
+        if (keys.isEmpty()) return null
+        repeat(keys.size) {
+            val key = keys[Math.floorMod(cursor.getAndIncrement(), keys.size)]
+            if (key.available(now)) return key
+        }
+        return null
+    }
+    fun healthyKeys(now: Long = System.currentTimeMillis()): Int = keys.count { it.available(now) }
+}
+
+data class Candidate(
+    val providerId: String,
+    val baseUrl: String,
+    val model: String,
+    /** Pooled key (env) or the user's own connected key. */
+    val key: String?,
+    val keyState: KeyState? = null,
+    val ownKey: Boolean = false,
+)
+
+class ProviderPool(env: Map<String, String>) {
+    val providers: List<ProviderState> = providerCatalog(env).map { def ->
+        val keys = def.keyEnvVars.flatMap { varName ->
+            env[varName]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        }.distinct().map { KeyState(it) }
+        val configured = when {
+            def.id == "ollama" -> env["OLLAMA_BASE_URL"]?.isNotBlank() == true
+            def.id == "cloudflare" -> keys.isNotEmpty() && env["CLOUDFLARE_ACCOUNT_ID"]?.isNotBlank() == true
+            else -> keys.isNotEmpty()
+        }
+        ProviderState(def, keys, configured)
+    }
+    private val byId = providers.associateBy { it.def.id }
+    fun provider(id: String): ProviderState? = byId[id]
+    fun configuredProviders(): List<ProviderState> = providers.filter { it.configured }
+
+    /** Aliases that have at least one configured provider (pool or user keys). */
+    fun availableAliases(userProviderIds: Set<String> = emptySet()): List<String> =
+        listOf("fast", "code", "vision", "reasoning").filter { short ->
+            candidatesFor(short, emptyMap()).isNotEmpty() ||
+                ALIAS_PROVIDER_ORDER[short].orEmpty().any { it in userProviderIds && byId[it]?.def?.models?.containsKey(short) == true }
+        }
+
+    /**
+     * Ordered fallback chain for an alias. [userKeys] maps provider id to
+     * (apiKey, baseUrlOverride) for the user's own connected providers; those
+     * candidates go first so a connected account is used before the free pool.
+     */
+    fun candidatesFor(shortAlias: String, userKeys: Map<String, Pair<String?, String?>>): List<Candidate> {
+        val order = ALIAS_PROVIDER_ORDER[shortAlias] ?: return emptyList()
+        val own = mutableListOf<Candidate>()
+        val pooled = mutableListOf<Candidate>()
+        for (providerId in order) {
+            val state = byId[providerId] ?: continue
+            val model = state.def.models[shortAlias] ?: continue
+            val userKey = userKeys[providerId]
+            if (userKey != null) {
+                own += Candidate(providerId, userKey.second ?: state.def.defaultBaseUrl, model, userKey.first, ownKey = true)
+            }
+            if (state.configured) {
+                val keyState = state.pickKey()
+                // Keyless providers (Ollama) still get a candidate; pooled
+                // providers with every key cooling down are skipped for now.
+                if (keyState != null || !state.def.needsKey) {
+                    pooled += Candidate(providerId, state.def.defaultBaseUrl, model, keyState?.value, keyState)
+                }
+            }
+        }
+        return own + pooled
+    }
+
+    /** Chain for a direct model id: `provider:model`, a known real model, or any model on the first configured provider that lists it. */
+    fun candidatesForModel(model: String, userKeys: Map<String, Pair<String?, String?>>): List<Candidate> {
+        val trimmed = model.trim()
+        if (":" in trimmed) {
+            val (providerId, realModel) = trimmed.split(":", limit = 2)
+            val state = byId[providerId.lowercase()]
+            if (state != null && realModel.isNotBlank()) {
+                val userKey = userKeys[state.def.id]
+                val list = mutableListOf<Candidate>()
+                if (userKey != null) list += Candidate(state.def.id, userKey.second ?: state.def.defaultBaseUrl, realModel, userKey.first, ownKey = true)
+                if (state.configured) {
+                    val ks = state.pickKey()
+                    if (ks != null || !state.def.needsKey)
+                        list += Candidate(state.def.id, state.def.defaultBaseUrl, realModel, ks?.value, ks)
+                }
+                return list
+            }
+        }
+        // Known real model on some provider -> that provider (+ same alias fallbacks).
+        for (state in configuredProviders()) {
+            val alias = state.def.models.entries.firstOrNull { it.value == trimmed }?.key ?: continue
+            val head = candidatesFor(alias, userKeys).filter { it.providerId == state.def.id }
+            val tail = candidatesFor(alias, userKeys).filter { it.providerId != state.def.id }
+            return head + tail
+        }
+        return emptyList()
+    }
+
+    fun healthJson(): JsonArray = buildJsonArray {
+        for (state in providers) {
+            add(buildJsonObject {
+                put("id", state.def.id)
+                put("name", state.def.name)
+                put("configured", state.configured)
+                put("keys", state.keys.size)
+                put("healthyKeys", state.healthyKeys())
+                put("successes", state.keys.sumOf { it.successes })
+                put("failures", state.keys.sumOf { it.failures })
+                put("rateLimited", state.keys.sumOf { it.rateLimited })
+                val cooling = state.keys.map { it.cooldownUntilMs }.filter { it > System.currentTimeMillis() }
+                if (cooling.isNotEmpty()) put("cooldownUntilMs", cooling.min())
+                state.keys.firstNotNullOfOrNull { it.lastError }?.let { put("lastError", it) }
+                putJsonObject("models") { state.def.models.forEach { (a, m) -> put(a, m) } }
+            })
+        }
+    }
+}
+
+fun startOfUtcDayMs(now: Long = System.currentTimeMillis()): Long =
+    LocalDate.now(ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        .let { if (it <= now) it else it - 24 * 3600 * 1000 }
+
+fun newApiKey(): String {
+    val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+    return "edz_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+}
+
+fun maskKey(key: String?): String = when {
+    key.isNullOrBlank() -> ""
+    key.length <= 8 -> "••••"
+    else -> key.take(4) + "…" + key.takeLast(4)
+}
+
+class ZenDeps(
+    val config: AppConfig,
+    val db: Db,
+    val client: HttpClient,
+    val rateLimiter: RateLimiter,
+    val pool: ProviderPool,
+)
+
+/** Resolves JWT access token OR personal API key (`edz_…`, Bearer or X-Api-Key). */
+internal suspend fun resolveZenUser(call: ApplicationCall, deps: ZenDeps): UserRow? {
+    val presented = call.request.header("X-Api-Key")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: call.request.header(HttpHeaders.Authorization)
+            ?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
+        ?: return null
+    val userId = if (presented.startsWith("edz_")) {
+        io { deps.db.apiKeyUser(hashToken(presented)) }
+    } else {
+        verifyAccessToken(presented, deps.config.jwtSecret)?.subject?.toLongOrNull()
+    } ?: return null
+    return io { deps.db.userById(userId) }
+}
+
+/** User's own connected provider keys, decrypted: provider -> (key, baseUrl). */
+internal suspend fun userProviderKeys(deps: ZenDeps, userId: Long): Map<String, Pair<String?, String?>> =
+    io { deps.db.listProviderKeys(userId) }
+        .filter { it.status == "connected" }
+        .associate { row ->
+            row.provider to (
+                row.keyEncrypted?.let { runCatching { decryptToken(it, deps.config.encryptionKey) }.getOrNull() }
+                    to row.baseUrl
+                )
+        }
+
+internal suspend fun checkZenQuota(call: ApplicationCall, deps: ZenDeps, user: UserRow): Boolean {
+    if (!deps.config.zenEnabled) {
+        call.respondError(HttpStatusCode.ServiceUnavailable, "zen_disabled", "Zen gateway is disabled (ZEN_ENABLED=false)")
+        return false
+    }
+    if (user.banned) {
+        call.respondError(HttpStatusCode.Forbidden, "banned", "account is banned")
+        return false
+    }
+    val decision = deps.rateLimiter.tryAcquire("zen:user:${user.id}", deps.config.zenQuotaRequestsPerMinute)
+    if (!decision.allowed) {
+        val retry = ((decision.retryAfterMs + 999) / 1000).coerceAtLeast(1)
+        call.response.header(HttpHeaders.RetryAfter, retry.toString())
+        call.respondError(HttpStatusCode.TooManyRequests, "quota_requests", "Zen quota: max ${deps.config.zenQuotaRequestsPerMinute} requests/minute, retry in ${retry}s")
+        return false
+    }
+    val (_, prompt, completion) = io { deps.db.usageSince(user.id, startOfUtcDayMs()) }
+    if (prompt + completion >= deps.config.zenQuotaTokensPerDay) {
+        call.respondError(HttpStatusCode.TooManyRequests, "quota_tokens", "Zen quota: daily token limit (${deps.config.zenQuotaTokensPerDay}) reached, resets at UTC midnight")
+        return false
+    }
+    return true
+}
+
+private fun estimateTokens(text: String): Long = (text.length / 4).toLong().coerceAtLeast(1)
+
+private fun parseUsage(json: JsonObject?): Pair<Long, Long>? {
+    val usage = json?.get("usage") as? JsonObject ?: return null
+    val prompt = (usage["prompt_tokens"] as? JsonPrimitive)?.longOrNull ?: 0
+    val completion = (usage["completion_tokens"] as? JsonPrimitive)?.longOrNull ?: 0
+    return prompt to completion
+}
+
+private fun markCandidateResult(candidate: Candidate, status: Int, retryAfterSec: Long?) {
+    val ks = candidate.keyState ?: return
+    ks.lastUsedMs = System.currentTimeMillis()
+    when {
+        status in 200..299 -> { ks.successes++; ks.lastError = null }
+        status == 429 -> {
+            ks.rateLimited++; ks.failures++; ks.lastError = "429 rate limited"
+            ks.cooldownUntilMs = System.currentTimeMillis() + (retryAfterSec ?: 60).coerceIn(5, 3600) * 1000
+        }
+        status == 401 || status == 403 -> {
+            ks.failures++; ks.lastError = "$status auth"
+            ks.cooldownUntilMs = System.currentTimeMillis() + 10 * 60 * 1000
+        }
+        status >= 500 -> {
+            ks.failures++; ks.lastError = "$status upstream"
+            if (ks.failures % 3L == 0L) ks.cooldownUntilMs = System.currentTimeMillis() + 30_000
+        }
+        else -> { ks.failures++; ks.lastError = "$status" }
+    }
+}
+
+/**
+ * Core chat call with fallback. Returns true if a response was committed.
+ * Non-streaming and streaming share the candidate loop; streaming only
+ * commits once an upstream returns 2xx, so 429/5xx can still fall back.
+ */
+internal suspend fun zenChat(call: ApplicationCall, deps: ZenDeps, user: UserRow, body: JsonObject) {
+    val requestedModel = (body["model"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: "auto"
+    val stream = (body["stream"] as? JsonPrimitive)?.booleanOrNull == true
+    val messagesText = body["messages"]?.toString() ?: ""
+    val hasImage = messagesText.contains("image_url") || messagesText.contains("input_image")
+    val hasTools = body["tools"] != null
+    val short = aliasShort(requestedModel)
+    val effectiveShort = when {
+        short == null -> null
+        short == "auto" -> when { hasImage -> "vision"; hasTools -> "code"; else -> "fast" }
+        else -> short
+    }
+    val userKeys = userProviderKeys(deps, user.id)
+    val candidates = if (effectiveShort != null) deps.pool.candidatesFor(effectiveShort, userKeys)
+        else deps.pool.candidatesForModel(requestedModel, userKeys)
+    if (candidates.isEmpty()) {
+        val available = deps.pool.availableAliases(userKeys.keys)
+            .map { if (it == "auto") "auto" else "easydev-free-$it" }
+        return call.respondError(
+            HttpStatusCode.ServiceUnavailable, "no_provider_configured",
+            "no configured provider can serve model '$requestedModel'. Available aliases: " +
+                (available + "auto").distinct().joinToString(", ").ifEmpty { "none (set provider keys in env or Connect AI)" },
+        )
+    }
+    var lastStatus = 502
+    var lastBody = ""
+    for (candidate in candidates) {
+        val upstreamBody = buildJsonObject {
+            body.forEach { (k, v) -> if (k != "model") put(k, v) }
+            put("model", candidate.model)
+            put("stream", stream)
+            if (stream && body["stream_options"] == null &&
+                candidate.providerId in setOf("groq", "openrouter", "gemini", "cerebras", "mistral", "github")
+            ) putJsonObject("stream_options") { put("include_usage", true) }
+        }
+        try {
+            val committed = deps.client.prepareRequest("${candidate.baseUrl}/chat/completions") {
+                method = HttpMethod.Post
+                timeout {
+                    connectTimeoutMillis = 10_000
+                    requestTimeoutMillis = if (stream) Long.MAX_VALUE else 180_000
+                    socketTimeoutMillis = 120_000
+                }
+                header(HttpHeaders.ContentType, "application/json")
+                header(HttpHeaders.Accept, if (stream) "text/event-stream" else "application/json")
+                candidate.key?.takeIf { it.isNotBlank() }?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                if (candidate.providerId == "openrouter") {
+                    header("HTTP-Referer", deps.config.publicBaseUrl ?: "https://easydev.local")
+                    header("X-Title", "Easy Dev Zen")
+                }
+                setBody(upstreamBody.toString())
+            }.execute { resp ->
+                val status = resp.status.value
+                val retryAfter = resp.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
+                if (status !in 200..299) {
+                    lastStatus = status
+                    lastBody = runCatching { resp.bodyAsText().take(2000) }.getOrDefault("")
+                    markCandidateResult(candidate, status, retryAfter)
+                    zenLog.info("zen candidate failed provider={} model={} status={} ownKey={}", candidate.providerId, candidate.model, status, candidate.ownKey)
+                    return@execute false
+                }
+                markCandidateResult(candidate, status, null)
+                call.response.header("X-Zen-Provider", candidate.providerId)
+                call.response.header("X-Zen-Model", candidate.model)
+                if (candidate.ownKey) call.response.header("X-Zen-Own-Key", "true")
+                if (stream) {
+                    streamZenResponse(call, deps, user, requestedModel, candidate, resp.bodyAsChannel(), messagesText)
+                } else {
+                    val text = resp.bodyAsText()
+                    val parsed = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+                    val usage = parseUsage(parsed)
+                    val prompt = usage?.first ?: estimateTokens(messagesText)
+                    val completion = usage?.second ?: estimateTokens(text)
+                    io { deps.db.recordUsage(user.id, "chat", requestedModel, candidate.providerId, candidate.model, prompt, completion) }
+                    // Present the alias the client asked for, keep everything else (incl. tool_calls).
+                    val out = if (parsed != null) buildJsonObject {
+                        parsed.forEach { (k, v) -> put(k, if (k == "model") JsonPrimitive(requestedModel) else v) }
+                        if ("model" !in parsed) put("model", requestedModel)
+                    }.toString() else text
+                    call.respondText(out, ContentType.Application.Json, HttpStatusCode.OK)
+                }
+                true
+            }
+            if (committed) return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lastStatus = 502
+            lastBody = e.javaClass.simpleName
+            markCandidateResult(candidate, 502, null)
+            zenLog.info("zen candidate error provider={} model={} error={}", candidate.providerId, candidate.model, e.javaClass.simpleName)
+        }
+    }
+    io { deps.db.recordUsage(user.id, "chat", requestedModel, null, null, 0, 0, status = "error") }
+    val status = when (lastStatus) {
+        429 -> HttpStatusCode.TooManyRequests
+        400 -> HttpStatusCode.BadRequest
+        else -> HttpStatusCode.BadGateway
+    }
+    call.respondError(status, "zen_upstream_error", "all Zen providers failed for '$requestedModel' (last upstream $lastStatus): ${lastBody.take(500)}")
+}
+
+private suspend fun streamZenResponse(
+    call: ApplicationCall, deps: ZenDeps, user: UserRow, requestedModel: String,
+    candidate: Candidate, upstream: io.ktor.utils.io.ByteReadChannel, promptText: String,
+) {
+    call.response.header("X-Accel-Buffering", "no")
+    call.response.header(HttpHeaders.CacheControl, "no-cache")
+    val done = CompletableDeferred<Unit>()
+    var streamedChars = 0L
+    var usage: Pair<Long, Long>? = null
+    var tail = ""
+    call.respond(object : OutgoingContent.WriteChannelContent() {
+        override val contentType: ContentType = ContentType.Text.EventStream
+        override val status: HttpStatusCode = HttpStatusCode.OK
+        override suspend fun writeTo(channel: ByteWriteChannel) {
+            try {
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = upstream.readAvailable(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    channel.writeFully(buffer, 0, read)
+                    channel.flush()
+                    streamedChars += read
+                    // Best-effort usage extraction from SSE data lines.
+                    val chunk = tail + String(buffer, 0, read, Charsets.UTF_8)
+                    tail = chunk.takeLast(512)
+                    if (chunk.contains("\"usage\"")) {
+                        for (line in chunk.lineSequence()) {
+                            val data = line.trim().removePrefix("data:").trim()
+                            if (data.startsWith("{")) {
+                                val parsed = runCatching { Json.parseToJsonElement(data).jsonObject }.getOrNull()
+                                parseUsage(parsed)?.let { usage = it }
+                            }
+                        }
+                    }
+                }
+                runCatching { channel.flush() }
+            } catch (e: CancellationException) {
+                upstream.cancel(e); throw e
+            } catch (e: Exception) {
+                upstream.cancel(e)
+                zenLog.debug("zen stream ended: {}", e.message)
+            } finally {
+                done.complete(Unit)
+            }
+        }
+    })
+    done.await()
+    val prompt = usage?.first ?: estimateTokens(promptText)
+    val completion = usage?.second ?: estimateTokens("x".repeat(streamedChars.coerceAtMost(1_000_000).toInt()))
+    runCatching {
+        io { deps.db.recordUsage(user.id, "chat", requestedModel, candidate.providerId, candidate.model, prompt, completion) }
+    }
+}
+
+/** Audio transcription via Groq Whisper (pool or own key), Mistral fallback. */
+internal suspend fun zenTranscribe(
+    call: ApplicationCall, deps: ZenDeps, user: UserRow,
+    fileBytes: ByteArray, filename: String, contentType: String?, fields: Map<String, String>,
+): Boolean {
+    val userKeys = userProviderKeys(deps, user.id)
+    data class Target(val provider: String, val baseUrl: String, val key: String?, val model: String, val ks: KeyState?)
+    val targets = mutableListOf<Target>()
+    userKeys["groq"]?.let { targets += Target("groq", it.second ?: "https://api.groq.com/openai/v1", it.first, fields["model"]?.takeIf { m -> m.contains("whisper") } ?: "whisper-large-v3-turbo", null) }
+    deps.pool.provider("groq")?.takeIf { it.configured }?.let { state ->
+        state.pickKey()?.let { ks -> targets += Target("groq", state.def.defaultBaseUrl, ks.value, "whisper-large-v3-turbo", ks) }
+    }
+    deps.pool.provider("mistral")?.takeIf { it.configured }?.let { state ->
+        state.pickKey()?.let { ks -> targets += Target("mistral", state.def.defaultBaseUrl, ks.value, "voxtral-mini-latest", ks) }
+    }
+    if (targets.isEmpty()) {
+        call.respondError(
+            HttpStatusCode.NotImplemented, "transcription_unavailable",
+            "audio transcription needs a Groq key (GROQ_API_KEYS env or Connect AI) or Mistral key; none configured",
+        )
+        return false
+    }
+    var lastStatus = 502; var lastBody = ""
+    for (target in targets) {
+        try {
+            val ok = deps.client.prepareRequest("${target.baseUrl}/audio/transcriptions") {
+                method = HttpMethod.Post
+                timeout { connectTimeoutMillis = 10_000; requestTimeoutMillis = 300_000; socketTimeoutMillis = 120_000 }
+                target.key?.takeIf { it.isNotBlank() }?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                setBody(MultiPartFormDataContent(formData {
+                    append("file", fileBytes, Headers.build {
+                        append(HttpHeaders.ContentType, contentType ?: "application/octet-stream")
+                        append(HttpHeaders.ContentDisposition, "filename=\"$filename\"")
+                    })
+                    append("model", target.model)
+                    fields["language"]?.let { append("language", it) }
+                    fields["response_format"]?.let { append("response_format", it) }
+                    fields["prompt"]?.let { append("prompt", it) }
+                }))
+            }.execute { resp ->
+                val text = resp.bodyAsText()
+                if (resp.status.value !in 200..299) {
+                    lastStatus = resp.status.value; lastBody = text.take(1000)
+                    target.ks?.let { markCandidateResult(Candidate(target.provider, target.baseUrl, target.model, target.key, it), resp.status.value, resp.headers[HttpHeaders.RetryAfter]?.toLongOrNull()) }
+                    return@execute false
+                }
+                target.ks?.let { markCandidateResult(Candidate(target.provider, target.baseUrl, target.model, target.key, it), 200, null) }
+                call.response.header("X-Zen-Provider", target.provider)
+                call.response.header("X-Zen-Model", target.model)
+                io { deps.db.recordUsage(user.id, "transcription", null, target.provider, target.model, 0, estimateTokens(text)) }
+                val ct = resp.headers[HttpHeaders.ContentType]?.let { runCatching { ContentType.parse(it) }.getOrNull() }
+                    ?: ContentType.Application.Json
+                call.respondText(text, ct, HttpStatusCode.OK)
+                true
+            }
+            if (ok) return true
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { lastStatus = 502; lastBody = e.javaClass.simpleName }
+    }
+    call.respondError(HttpStatusCode.BadGateway, "transcription_failed", "transcription failed (upstream $lastStatus): ${lastBody.take(400)}")
+    return false
+}
+
+internal suspend fun readMultipartFile(call: ApplicationCall, maxBytes: Long): Triple<ByteArray, String, Map<String, String>>? {
+    val multipart = call.receiveMultipart()
+    var fileBytes: ByteArray? = null
+    var filename = "upload.bin"
+    val fields = mutableMapOf<String, String>()
+    while (true) {
+        val part = multipart.readPart() ?: break
+        try {
+            when (part) {
+                is PartData.FileItem -> {
+                    filename = part.originalFileName?.takeIf { it.isNotBlank() } ?: filename
+                    val bytes = part.provider().use { it.readBytes() }
+                    if (bytes.size > maxBytes) return null
+                    fileBytes = bytes
+                }
+                is PartData.BinaryChannelItem -> {
+                    val bytes = part.provider().readRemainingBytes(maxBytes) ?: return null
+                    fileBytes = bytes
+                }
+                is PartData.FormItem -> fields[part.name ?: ""] = part.value
+                else -> Unit
+            }
+        } finally { part.dispose() }
+    }
+    val bytes = fileBytes ?: return null
+    return Triple(bytes, filename, fields)
+}
+
+internal suspend fun io.ktor.utils.io.ByteReadChannel.readRemainingBytes(maxBytes: Long): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val read = readAvailable(buffer)
+        if (read < 0) break
+        if (read == 0) continue
+        out.write(buffer, 0, read)
+        if (out.size() > maxBytes) return null
+    }
+    return out.toByteArray()
+}
+
+fun Route.zenRoutes(deps: ZenDeps) {
+    val config = deps.config
+    val db = deps.db
+
+    get("/config/public") {
+        val userKeys = emptySet<String>()
+        val aliases = deps.pool.availableAliases(userKeys).map { "easydev-free-$it" }
+        call.respondText(buildJsonObject {
+            put("service", "easydev-companion")
+            put("version", VERSION)
+            put("zenEnabled", config.zenEnabled)
+            put("testMode", config.testMode)
+            config.googleClientId?.let { put("googleClientId", it) } ?: put("googleClientId", JsonPrimitive(null as String?))
+            put("googleEnabled", config.googleClientId != null)
+            putJsonArray("zenAliases") { (aliases + "auto").distinct().forEach { add(JsonPrimitive(it)) } }
+            putJsonArray("zenProviders") {
+                deps.pool.configuredProviders().forEach { add(JsonPrimitive(it.def.id)) }
+            }
+            putJsonObject("quotas") {
+                put("requestsPerMinute", config.zenQuotaRequestsPerMinute)
+                put("tokensPerDay", config.zenQuotaTokensPerDay)
+            }
+        }.toString(), ContentType.Application.Json)
+    }
+
+    route("/v1") {
+        get("/models") {
+            val user = resolveZenUser(call, deps)
+                ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized: send a JWT access token or personal API key (edz_…)")
+            if (user.banned) return@get call.respondError(HttpStatusCode.Forbidden, "banned", "account is banned")
+            val userKeys = userProviderKeys(deps, user.id)
+            val available = deps.pool.availableAliases(userKeys.keys)
+            val nowSec = System.currentTimeMillis() / 1000
+            val data = buildJsonArray {
+                for (short in available + "auto") {
+                    val (desc, badges, caps) = ALIAS_META[short]!!
+                    val chain = if (short == "auto") deps.pool.candidatesFor("fast", userKeys)
+                        else deps.pool.candidatesFor(short, userKeys)
+                    add(buildJsonObject {
+                        put("id", if (short == "auto") "auto" else "easydev-free-$short")
+                        put("object", "model")
+                        put("created", nowSec)
+                        put("owned_by", "easydev-zen")
+                        put("description", desc)
+                        putJsonArray("badges") { badges.forEach { add(JsonPrimitive(it)) } }
+                        putJsonArray("capabilities") { caps.forEach { add(JsonPrimitive(it)) } }
+                        putJsonArray("providers") { chain.map { it.providerId }.distinct().forEach { add(JsonPrimitive(it)) } }
+                        chain.firstOrNull()?.let { put("resolves_to", "${it.providerId}:${it.model}") }
+                    })
+                }
+                // Real models behind the aliases, addressable as provider:model.
+                for (state in deps.pool.configuredProviders()) {
+                    for ((alias, model) in state.def.models) {
+                        add(buildJsonObject {
+                            put("id", "${state.def.id}:$model")
+                            put("object", "model")
+                            put("created", nowSec)
+                            put("owned_by", state.def.id)
+                            putJsonArray("badges") { add(JsonPrimitive("free")) }
+                            putJsonArray("capabilities") {
+                                (ALIAS_META[alias]?.third ?: listOf("chat")).forEach { add(JsonPrimitive(it)) }
+                            }
+                        })
+                    }
+                }
+            }
+            call.respondText(
+                buildJsonObject { put("object", "list"); put("data", data) }.toString(),
+                ContentType.Application.Json,
+            )
+        }
+
+        post("/chat/completions") {
+            val user = resolveZenUser(call, deps)
+                ?: return@post call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized: send a JWT access token or personal API key (edz_…)")
+            if (!checkZenQuota(call, deps, user)) return@post
+            val raw = runCatching { call.receiveText() }.getOrNull()
+                ?: return@post call.respondError(HttpStatusCode.BadRequest, "bad_request", "expected JSON body")
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondError(HttpStatusCode.BadRequest, "bad_request", "expected JSON object body")
+            if (body["messages"] == null)
+                return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "messages is required")
+            zenChat(call, deps, user, body)
+        }
+
+        post("/audio/transcriptions") {
+            val user = resolveZenUser(call, deps)
+                ?: return@post call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized: send a JWT access token or personal API key (edz_…)")
+            if (!checkZenQuota(call, deps, user)) return@post
+            val upload = readMultipartFile(call, config.mediaMaxBytes)
+                ?: return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "multipart file field is required (max ${config.mediaMaxBytes} bytes)")
+            val (bytes, filename, fields) = upload
+            zenTranscribe(call, deps, user, bytes, filename, null, fields)
+        }
+    }
+
+    // Personal API keys + usage (JWT only: an API key cannot mint more keys).
+    authenticate("auth-jwt") {
+        post("/me/api-keys") {
+            val uid = call.userId() ?: return@post call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
+            val req = runCatching { call.receive<CreateApiKeyRequest>() }.getOrNull() ?: CreateApiKeyRequest()
+            val name = req.name.trim().take(60).ifEmpty { "default" }
+            val key = newApiKey()
+            val row = io { db.createApiKey(uid, name, hashToken(key), key.take(12)) }
+            audit(db, uid, "api_key_created", call, config, detail = "${row.id}:$name")
+            call.respond(HttpStatusCode.Created, ApiKeyDto(row.id, row.name, row.prefix, row.createdAt, null, false, key = key))
+        }
+        get("/me/api-keys") {
+            val uid = call.userId() ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
+            val keys = io { db.listApiKeys(uid) }
+            call.respond(ApiKeyListResponse(keys.map { ApiKeyDto(it.id, it.name, it.prefix, it.createdAt, it.lastUsedAt, it.revoked) }))
+        }
+        delete("/me/api-keys/{id}") {
+            val uid = call.userId() ?: return@delete call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
+            val id = call.parameters["id"]?.toLongOrNull()
+                ?: return@delete call.respondError(HttpStatusCode.BadRequest, "validation_error", "invalid api key id")
+            if (!io { db.revokeApiKey(uid, id) })
+                return@delete call.respondError(HttpStatusCode.NotFound, "api_key_not_found", "api key not found or already revoked")
+            audit(db, uid, "api_key_revoked", call, config, detail = id.toString())
+            call.respond(OkResponse(ok = true))
+        }
+        get("/me/usage") {
+            val uid = call.userId() ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
+            val (requests, prompt, completion) = io { db.usageSince(uid, startOfUtcDayMs()) }
+            val recent = io { db.recentUsage(uid, 50) }
+            call.respond(UsageResponse(
+                requestsToday = requests, promptTokensToday = prompt, completionTokensToday = completion,
+                totalTokensToday = prompt + completion,
+                quotaRequestsPerMinute = config.zenQuotaRequestsPerMinute,
+                quotaTokensPerDay = config.zenQuotaTokensPerDay,
+                recent = recent.map {
+                    UsageRecordDto(it.id, it.kind, it.alias, it.provider, it.model, it.promptTokens, it.completionTokens, it.totalTokens, it.status, it.createdAt)
+                },
+            ))
+        }
+
+        // ---- admin (ADMIN_EMAILS role) ----
+        get("/admin/overview") {
+            val user = call.userId()?.let { io { db.userById(it) } }
+                ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
+            if (user.email.lowercase() !in config.adminEmails)
+                return@get call.respondError(HttpStatusCode.Forbidden, "forbidden", "admin role required (ADMIN_EMAILS)")
+            val (requests, prompt, completion) = io { db.totalUsageSince(startOfUtcDayMs()) }
+            call.respondText(buildJsonObject {
+                put("zenEnabled", config.zenEnabled)
+                put("users", io { db.countUsers() })
+                putJsonObject("usageToday") {
+                    put("requests", requests); put("promptTokens", prompt)
+                    put("completionTokens", completion); put("totalTokens", prompt + completion)
+                }
+                putJsonObject("quotas") {
+                    put("requestsPerMinute", config.zenQuotaRequestsPerMinute)
+                    put("tokensPerDay", config.zenQuotaTokensPerDay)
+                }
+                put("providers", deps.pool.healthJson())
+            }.toString(), ContentType.Application.Json)
+        }
+        get("/admin/users") {
+            val user = call.userId()?.let { io { db.userById(it) } }
+                ?: return@get call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
+            if (user.email.lowercase() !in config.adminEmails)
+                return@get call.respondError(HttpStatusCode.Forbidden, "forbidden", "admin role required (ADMIN_EMAILS)")
+            val users = io { db.listUsers(500) }
+            call.respondText(buildJsonObject {
+                putJsonArray("users") {
+                    users.forEach { u ->
+                        add(buildJsonObject {
+                            put("id", u.id); put("email", u.email)
+                            u.name?.let { put("name", it) }
+                            put("banned", u.banned)
+                            put("role", if (u.email.lowercase() in config.adminEmails) "admin" else "user")
+                            put("createdAt", u.createdAt)
+                        })
+                    }
+                }
+            }.toString(), ContentType.Application.Json)
+        }
+        post("/admin/users/{id}/ban") {
+            val user = call.userId()?.let { io { db.userById(it) } }
+                ?: return@post call.respondError(HttpStatusCode.Unauthorized, "unauthorized", "unauthorized")
+            if (user.email.lowercase() !in config.adminEmails)
+                return@post call.respondError(HttpStatusCode.Forbidden, "forbidden", "admin role required (ADMIN_EMAILS)")
+            val id = call.parameters["id"]?.toLongOrNull()
+                ?: return@post call.respondError(HttpStatusCode.BadRequest, "validation_error", "invalid user id")
+            val req = runCatching { call.receive<BanRequest>() }.getOrNull() ?: BanRequest()
+            if (!io { db.setBanned(id, req.banned) })
+                return@post call.respondError(HttpStatusCode.NotFound, "user_not_found", "user not found")
+            if (req.banned) io { db.revokeAllRefreshTokens(id, reason = "banned") }
+            audit(db, user.id, if (req.banned) "admin_ban" else "admin_unban", call, config, detail = id.toString())
+            call.respond(OkResponse(ok = true))
+        }
+    }
+}

@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -54,11 +55,12 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.easydev.app.data.Screen
+import com.easydev.app.domain.AppMode
 import java.util.concurrent.Executor
 
 class MainActivity : FragmentActivity() {
 
-    private var pendingDeepLink: String? = null
+    private var pendingDeepLink by androidx.compose.runtime.mutableStateOf<String?>(null)
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* best effort */ }
@@ -76,11 +78,15 @@ class MainActivity : FragmentActivity() {
             val vm: AppViewModel = viewModel()
             val state by vm.state.collectAsState()
 
-            LaunchedEffect(state.loading) {
+            LaunchedEffect(state.loading, pendingDeepLink) {
                 val link = pendingDeepLink
                 if (!state.loading && link != null) {
                     pendingDeepLink = null
-                    vm.importQr(link)
+                    if (link.startsWith("easydev://oauth")) {
+                        vm.onOAuthReturn()
+                    } else {
+                        vm.importQr(link)
+                    }
                 }
             }
 
@@ -185,14 +191,26 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
     }
 
     // Offline mode (cached data) keeps the full UI reachable read-only.
-    val showNav = (state.connected || state.offline) &&
-        state.screen != Screen.CONNECT && state.screen != Screen.AUTH
+    // Assistant mode only needs an account; Coding needs a server.
+    val assistant = state.appMode == AppMode.ASSISTANT
+    val showNav = when {
+        state.screen == Screen.AUTH || state.screen == Screen.CONNECT -> false
+        assistant -> state.accountEmail != null
+        else -> state.connected || state.offline
+    }
+    val showModeSwitch = state.accountEmail != null &&
+        state.screen != Screen.AUTH && state.screen != Screen.CONNECT &&
+        state.screen != Screen.CONNECT_AI
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showNav) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    val items = listOf(
+                    val items = if (assistant) listOf(
+                        Screen.ASSISTANT to ("✨" to Strings.t(lang, "chat")),
+                        Screen.CONNECT_AI to ("🔌" to Strings.t(lang, "connect_ai")),
+                        Screen.SETTINGS to ("⚙" to Strings.t(lang, "settings")),
+                    ) else listOf(
                         Screen.CHAT to ("💬" to Strings.t(lang, "chat")),
                         Screen.SESSIONS to ("🗂" to Strings.t(lang, "sessions")),
                         Screen.FILES to ("📁" to Strings.t(lang, "files")),
@@ -216,13 +234,14 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (state.reconnecting) {
+            if (showModeSwitch) ModeSwitch(state, vm)
+            if (state.reconnecting && !assistant) {
                 ErrorBanner(
                     "${Strings.t(lang, "reconnecting")} (${state.reconnectAttempt})",
                     retryLabel = Strings.t(lang, "retry"),
                     onRetry = { vm.retryError() },
                 )
-            } else if (state.offline && !state.connected) {
+            } else if (state.offline && !state.connected && !assistant) {
                 ErrorBanner(
                     Strings.t(lang, "offline_cached"),
                     retryLabel = Strings.t(lang, "retry"),
@@ -240,8 +259,10 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     state.screen == Screen.AUTH -> AuthScreen(state, vm)
+                    state.screen == Screen.CONNECT_AI -> ConnectAiScreen(state, vm)
+                    state.screen == Screen.ASSISTANT -> AssistantScreen(state, vm)
                     state.screen == Screen.CONNECT ||
-                        (!state.connected && !state.offline) ->
+                        (!state.connected && !state.offline && !assistant) ->
                         ConnectScreen(state, vm)
                     state.screen == Screen.CHAT -> ChatScreen(state, vm)
                     state.screen == Screen.SESSIONS -> SessionsScreen(state, vm)
