@@ -25,6 +25,18 @@ android {
         vectorDrawables { useSupportLibrary = true }
     }
 
+    // Fixed debug keystore (committed on purpose: it is the public Android debug key).
+    // Every CI/local build is signed the same way, so the SHA-1 registered in Google
+    // Cloud for the Android OAuth client keeps matching. Release builds must NOT use it.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

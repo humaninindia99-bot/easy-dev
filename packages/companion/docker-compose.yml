@@ -14,6 +14,22 @@ services:
       ENCRYPTION_KEY: "${ENCRYPTION_KEY:-}"
       APK_URL: "${APK_URL:-}"
       TRUST_PROXY: "${TRUST_PROXY:-}"
+      # Google sign-in (Web OAuth client id, ends with .apps.googleusercontent.com)
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      ADMIN_EMAILS: "${ADMIN_EMAILS:-}"
+      TEST_MODE: "${TEST_MODE:-}"
+      ZEN_ENABLED: "${ZEN_ENABLED:-true}"
+      # Free-model pool: comma-separated keys. Without at least one, Zen has no models.
+      GROQ_API_KEYS: "${GROQ_API_KEYS:-}"
+      GEMINI_API_KEYS: "${GEMINI_API_KEYS:-}"
+      OPENROUTER_API_KEYS: "${OPENROUTER_API_KEYS:-}"
+      MISTRAL_API_KEYS: "${MISTRAL_API_KEYS:-}"
+      CEREBRAS_API_KEYS: "${CEREBRAS_API_KEYS:-}"
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
+      CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:-}"
+      GITHUB_MODELS_TOKEN: "${GITHUB_MODELS_TOKEN:-}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-}"
     volumes:
       - companion-data:/data
     healthcheck:

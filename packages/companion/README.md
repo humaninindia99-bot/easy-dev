@@ -226,3 +226,25 @@ sudo ufw deny 4096/tcp        # easydev: never public
 
 CI: `.github/workflows/companion.yml` builds, tests, smoke-tests the built
 server, and uploads the distribution as the `easydev-companion` artifact.
+
+## Google sign-in setup (website + Android)
+
+Google sign-in only proves who the user is (email). It does **not** give access to
+their ChatGPT/Claude/Gemini accounts; connect those in *Connect AI* with an API key
+(for Gemini a free key from aistudio.google.com works) or OpenRouter OAuth.
+
+1. Google Cloud Console > APIs & Services > **OAuth consent screen**: External. While the
+   app is in *Testing*, only listed test users can sign in (add your Gmail).
+2. Credentials > Create OAuth client ID > **Web application**. Add your https address under
+   *Authorized JavaScript origins* (the website button needs https + a domain; a bare
+   `http://IP:port` is rejected by Google; `cloudflared tunnel --url http://localhost:8080`
+   gives a free https address). Copy the **Client ID**.
+3. Credentials > Create OAuth client ID > **Android**: package `com.easydev.app`, SHA-1
+   `3F:FC:7A:50:C3:AF:15:91:24:B4:8A:E6:F2:22:F8:D8:E4:52:8B:05` (the fixed debug key committed in `packages/mobile-native/app/debug.keystore`;
+   every CI run prints it in the run summary). Same Google Cloud project as step 2.
+4. Server: put `GOOGLE_CLIENT_ID=<web client id>` in `.env` (see `.env.example`) and run
+   `docker compose up -d --force-recreate`. Check with `scripts/doctor.sh http://HOST:8080`.
+5. APK: GitHub repo > Settings > Secrets and variables > Actions > **Variables** > add
+   `GOOGLE_WEB_CLIENT_ID` = the same **Web** client id, then re-run the Android workflow.
+   (The app uses the Web id as `serverClientId`; the Android client in step 3 only has to
+   exist in the same project.)
