@@ -21,8 +21,10 @@ jobs:
           if (Test-Path packaging/icon.png) { Copy-Item packaging/icon.png packages/desktop/build/icon.png -Force }
       - name: Install and build NSIS installer
         working-directory: packages/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          npm install
+          npm install --no-audit --no-fund
           npm run dist
       - uses: actions/upload-artifact@v4
         with:

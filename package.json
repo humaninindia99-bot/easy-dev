@@ -5,7 +5,13 @@
   "license": "MIT",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/core",
+    "packages/server",
+    "packages/tui",
+    "packages/sdk",
+    "packages/plugin",
+    "packages/web",
+    "packages/vscode"
   ],
   "bin": {
     "easydev": "packages/core/src/cli.ts",

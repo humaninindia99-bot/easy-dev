@@ -1,1 +1,42 @@
-{"compilerOptions":{"allowImportingTsExtensions":true,"module":"ESNext","moduleResolution":"bundler","noEmit":true,"paths":{"@easydev/core":["./packages/core/src/index.ts"],"@easydev/plugin":["./packages/plugin/src/index.ts"],"@easydev/sdk":["./packages/sdk/src/index.ts"],"@easydev/server":["./packages/server/src/index.ts"],"@easydev/tui":["./packages/tui/src/index.ts"]},"skipLibCheck":true,"strict":true,"target":"ES2022","types":["bun"]},"include":["packages","test"]}
+{
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "paths": {
+      "@easydev/core": [
+        "./packages/core/src/index.ts"
+      ],
+      "@easydev/plugin": [
+        "./packages/plugin/src/index.ts"
+      ],
+      "@easydev/sdk": [
+        "./packages/sdk/src/index.ts"
+      ],
+      "@easydev/server": [
+        "./packages/server/src/index.ts"
+      ],
+      "@easydev/tui": [
+        "./packages/tui/src/index.ts"
+      ]
+    },
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022",
+    "types": [
+      "bun"
+    ]
+  },
+  "include": [
+    "packages",
+    "test"
+  ],
+  "exclude": [
+    "packages/desktop",
+    "packages/mobile",
+    "packages/mobile-native",
+    "packages/companion",
+    "node_modules"
+  ]
+}

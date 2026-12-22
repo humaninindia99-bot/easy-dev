@@ -1,1 +1,59 @@
-{"author":"Easy Dev","build":{"appId":"com.easydev.app","directories":{"output":"dist"},"files":["src/**/*","build/icon.png","package.json"],"nsis":{"allowToChangeInstallationDirectory":true,"createDesktopShortcut":true,"createStartMenuShortcut":true,"oneClick":false,"shortcutName":"Easy Dev"},"productName":"Easy Dev","protocols":[{"name":"Easy Dev","schemes":["easydev"]}],"win":{"artifactName":"Easy-Dev-Setup-${version}.exe","icon":"build/icon.ico","target":[{"arch":["x64"],"target":"nsis"}]}},"description":"Easy Dev AI coding agent for Windows","devDependencies":{"electron":"^33.2.0","electron-builder":"^25.1.8"},"license":"MIT","main":"src/main.js","name":"easy-dev-desktop","scripts":{"dist":"electron-builder --win nsis --x64","pack":"electron-builder --win dir --x64","start":"electron ."},"version":"1.0.0"}
+{
+  "author": {
+    "name": "Easy Dev"
+  },
+  "build": {
+    "appId": "com.easydev.app",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "nsis": {
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "oneClick": false,
+      "shortcutName": "Easy Dev"
+    },
+    "productName": "Easy Dev",
+    "protocols": [
+      {
+        "name": "Easy Dev",
+        "schemes": [
+          "easydev"
+        ]
+      }
+    ],
+    "win": {
+      "artifactName": "Easy-Dev-Setup-${version}.exe",
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "nsis"
+        }
+      ],
+      "signAndEditExecutable": true
+    }
+  },
+  "description": "Easy Dev AI coding agent for Windows",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "license": "MIT",
+  "main": "src/main.js",
+  "name": "easy-dev-desktop",
+  "scripts": {
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "pack": "electron-builder --win dir --x64",
+    "start": "electron ."
+  },
+  "version": "1.0.0"
+}
