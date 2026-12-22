@@ -107,9 +107,12 @@ class Store(private val context: Context) {
             prefs[Keys.companionUrl] = session.url
             prefs[Keys.companionEmail] = session.email
             if (session.name != null) prefs[Keys.companionName] = session.name
+            else prefs.remove(Keys.companionName)
             prefs[Keys.accessToken] = session.accessToken
             prefs[Keys.refreshToken] = session.refreshToken
+            // Never inherit the previous account's selected server id.
             if (session.serverId != null) prefs[Keys.companionServerId] = session.serverId.toString()
+            else prefs.remove(Keys.companionServerId)
         }
     }
 
@@ -118,6 +121,16 @@ class Store(private val context: Context) {
             prefs.remove(Keys.accessToken)
             prefs.remove(Keys.refreshToken)
             prefs.remove(Keys.companionServerId)
+            prefs.remove(Keys.companionEmail)
+            prefs.remove(Keys.companionName)
+        }
+    }
+
+    /** Per-account leftovers that must not leak into the next account. */
+    suspend fun clearAccountLocalState() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.lastSession)
+            prefs.remove(Keys.aliases)
         }
     }
 

@@ -298,6 +298,20 @@ class Db(
                     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"""
             )
             st.execute("CREATE INDEX IF NOT EXISTS idx_user_catalog ON user_catalog_items(user_id, kind, id)")
+            // Ownership of coding sessions on the SHARED hosted easydev
+            // server: upstream sessions are global, so the proxy records
+            // who created each one and only ever shows/lets through the
+            // owner's. Without this a brand-new account saw every other
+            // account's coding sessions.
+            st.execute(
+                """CREATE TABLE IF NOT EXISTS coding_session_owners(
+                    upstream_url TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY(upstream_url, session_id))"""
+            )
+            st.execute("CREATE INDEX IF NOT EXISTS idx_coding_owners_user ON coding_session_owners(upstream_url, user_id)")
         }
     }
 
@@ -1029,6 +1043,48 @@ class Db(
             ps.setLong(1, userId); ps.setString(2, id); ps.executeUpdate()
         }
         path
+    }
+
+    // ---- coding-session ownership (shared hosted server isolation) ----
+    fun codingSessionOwner(upstreamUrl: String, sessionId: String): Long? = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT user_id FROM coding_session_owners WHERE upstream_url=? AND session_id=?"
+        ).use { ps ->
+            ps.setString(1, upstreamUrl); ps.setString(2, sessionId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1) else null }
+        }
+    }
+
+    fun recordCodingSessionOwner(upstreamUrl: String, sessionId: String, userId: Long) {
+        withConn { conn ->
+            conn.prepareStatement(
+                "INSERT OR IGNORE INTO coding_session_owners(upstream_url,session_id,user_id,created_at) VALUES(?,?,?,?)"
+            ).use { ps ->
+                ps.setString(1, upstreamUrl); ps.setString(2, sessionId)
+                ps.setLong(3, userId); ps.setLong(4, System.currentTimeMillis())
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    fun ownedCodingSessionIds(upstreamUrl: String, userId: Long): Set<String> = withConn { conn ->
+        conn.prepareStatement(
+            "SELECT session_id FROM coding_session_owners WHERE upstream_url=? AND user_id=?"
+        ).use { ps ->
+            ps.setString(1, upstreamUrl); ps.setLong(2, userId)
+            ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getString(1)) } }
+        }
+    }
+
+    fun deleteCodingSessionOwner(upstreamUrl: String, sessionId: String, userId: Long) {
+        withConn { conn ->
+            conn.prepareStatement(
+                "DELETE FROM coding_session_owners WHERE upstream_url=? AND session_id=? AND user_id=?"
+            ).use { ps ->
+                ps.setString(1, upstreamUrl); ps.setString(2, sessionId); ps.setLong(3, userId)
+                ps.executeUpdate()
+            }
+        }
     }
 
     // ---- companion chat sessions (share/export/fork/undo) ----

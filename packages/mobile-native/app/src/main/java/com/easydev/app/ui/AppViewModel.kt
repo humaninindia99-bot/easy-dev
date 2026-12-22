@@ -510,6 +510,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fallbackEmail: String,
     ) {
         val previous = store.companionSession.first()
+        val switchingAccount = previous != null &&
+            !previous.email.equals(tokens.user.email.ifBlank { fallbackEmail }, ignoreCase = true)
+        if (switchingAccount) {
+            // New account must never see the previous account's sessions,
+            // messages, assistant chat or cached data.
+            stopEvents()
+            api = null
+            offlineCache.clearAll()
+            store.clearAccountLocalState()
+            _state.update {
+                it.copy(
+                    connected = false, offline = false, reconnecting = false,
+                    sessions = emptyList(), messages = emptyList(),
+                    currentSessionId = null, permissions = emptyList(),
+                    aliases = emptyMap(), companionServers = emptyList(),
+                    companionServerId = null, zenMessages = emptyList(),
+                    zenUsage = null, zenApiKeys = emptyList(),
+                    pendingAttachments = emptyList(), terminalLog = emptyList(),
+                    terminalCwd = "~",
+                )
+            }
+        }
         val session = Store.CompanionSession(
             url = base,
             email = tokens.user.email.ifBlank { fallbackEmail },
@@ -668,6 +690,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val session = store.companionSession.first()
             if (session != null) CompanionApi(session.url).logout(session.refreshToken)
             store.clearCompanionSession()
+            store.clearAccountLocalState()
             companionAccessToken = ""
             offlineCache.clearAll()
             _state.update {
@@ -1748,7 +1771,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun connect(profile: ServerProfile, silent: Boolean = false, navigate: Boolean = true) {
         val client = Api(profile)
         api = client
-        _state.update { it.copy(busy = true, error = null, activeProfile = profile) }
+        val previousProfile = _state.value.activeProfile
+        val profileChanged = previousProfile != null &&
+            (previousProfile.id != profile.id || previousProfile.url != profile.url)
+        _state.update {
+            it.copy(
+                busy = true, error = null, activeProfile = profile,
+                // Switching server/account: drop the old session list at
+                // once instead of showing it until the refresh lands.
+                sessions = if (profileChanged) emptyList() else it.sessions,
+                messages = if (profileChanged) emptyList() else it.messages,
+                currentSessionId = if (profileChanged) null else it.currentSessionId,
+                permissions = if (profileChanged) emptyList() else it.permissions,
+            )
+        }
         viewModelScope.launch {
             try {
                 val health = client.health()

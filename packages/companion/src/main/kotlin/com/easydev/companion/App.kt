@@ -17,6 +17,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.isSuccess
 import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
@@ -76,7 +77,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.slf4j.LoggerFactory
@@ -828,6 +835,46 @@ private fun backoffMs(config: AppConfig, attempt: Int): Long {
     return (exp + Random.nextLong(0, config.upstreamRetryBaseDelayMs + 1)).coerceAtMost(5_000)
 }
 
+/** Filters/records coding-session ownership for the shared hosted server. */
+private suspend fun filterSharedResponse(
+    db: Db, uid: Long, upstreamUrl: String, rest: String, method: HttpMethod, text: String,
+): String {
+    val parsed = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: return text
+    return when {
+        rest == "session" && method == HttpMethod.Get && parsed is JsonArray -> {
+            val owned = io { db.ownedCodingSessionIds(upstreamUrl, uid) }
+            JsonArray(parsed.filter { el ->
+                val id = (el as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
+                id != null && id in owned
+            }).toString()
+        }
+        rest == "permission" && method == HttpMethod.Get && parsed is JsonArray -> {
+            val owned = io { db.ownedCodingSessionIds(upstreamUrl, uid) }
+            JsonArray(parsed.filter { el ->
+                val sid = (el as? JsonObject)?.let {
+                    it["sessionID"]?.jsonPrimitive?.contentOrNull
+                        ?: it["sessionId"]?.jsonPrimitive?.contentOrNull
+                }
+                sid != null && sid in owned
+            }).toString()
+        }
+        parsed is JsonObject && (rest == "session" || rest.endsWith("/fork") || rest.endsWith("/compact")) -> {
+            val newId = parsed["id"]?.jsonPrimitive?.contentOrNull
+                ?: parsed["sessionID"]?.jsonPrimitive?.contentOrNull
+                ?: parsed["sessionId"]?.jsonPrimitive?.contentOrNull
+            if (!newId.isNullOrBlank()) io { db.recordCodingSessionOwner(upstreamUrl, newId, uid) }
+            text
+        }
+        method == HttpMethod.Delete -> {
+            Regex("^session/([\\w-]+)$").find(rest)?.let {
+                io { db.deleteCodingSessionOwner(upstreamUrl, it.groupValues[1], uid) }
+            }
+            text
+        }
+        else -> text
+    }
+}
+
 private suspend fun proxy(
     call: ApplicationCall, db: Db, config: AppConfig, client: HttpClient, metrics: Metrics,
 ) {
@@ -845,6 +892,28 @@ private suspend fun proxy(
     val query = call.request.queryString()
     val target = server.url + "/" + rest + if (query.isNotEmpty()) "?$query" else ""
     val method = call.request.httpMethod
+    // Session isolation on the SHARED hosted easydev server: upstream
+    // coding sessions are global there, so without this every account
+    // saw (and could open/delete) every other account's sessions.
+    // Ownership is recorded on create/fork/compact; lists are filtered
+    // and direct access to someone else's session is a plain 404.
+    // A user's own added server is untouched (single-owner by nature).
+    val sharedHosted = config.defaultEasydevUrl != null &&
+        server.url.trimEnd('/') == config.defaultEasydevUrl.trimEnd('/')
+    val sessionMatch = Regex("^session/([\\w-]+)(/.*)?$").find(rest)
+    if (sharedHosted && sessionMatch != null) {
+        val owner = io { db.codingSessionOwner(server.url, sessionMatch.groupValues[1]) }
+        if (owner != uid) {
+            return call.respondError(HttpStatusCode.NotFound, "session_not_found", "session not found")
+        }
+    }
+    val intercept = sharedHosted && (
+        (rest == "session" && (method == HttpMethod.Get || method == HttpMethod.Post)) ||
+            (rest == "permission" && method == HttpMethod.Get) ||
+            (sessionMatch != null && method == HttpMethod.Post &&
+                (rest.endsWith("/fork") || rest.endsWith("/compact"))) ||
+            (sessionMatch != null && method == HttpMethod.Delete && sessionMatch.groupValues[2].isEmpty())
+        )
     val body: ByteArray? =
         if (method == HttpMethod.Get || method == HttpMethod.Head) null
         else runCatching { call.receive<ByteArray>() }.getOrNull()
@@ -889,7 +958,26 @@ private suspend fun proxy(
                     resp.bodyAsChannel().cancel()
                     return@execute true // retry
                 }
-                streamProxyResponse(call, resp.status, resp.headers, resp.bodyAsChannel(), config)
+                if (intercept) {
+                    val text = resp.bodyAsText()
+                    val out = if (resp.status.isSuccess()) {
+                        filterSharedResponse(db, uid, server.url, rest, method, text)
+                    } else text
+                    call.respondText(out, ContentType.Application.Json, resp.status)
+                } else {
+                    // On the shared hosted server the /event stream carries
+                    // EVERY account's session events; drop blocks whose
+                    // sessionID is not owned by this user.
+                    val sseFilter: (suspend (String) -> Boolean)? =
+                        if (sharedHosted && rest == "event") {
+                            { block: String ->
+                                val sid = Regex("\"sessionID\"\\s*:\\s*\"([^\"]+)\"")
+                                    .find(block)?.groupValues?.get(1)
+                                sid == null || io { db.codingSessionOwner(server.url, sid) } == uid
+                            }
+                        } else null
+                    streamProxyResponse(call, resp.status, resp.headers, resp.bodyAsChannel(), config, sseFilter)
+                }
                 false
             }
             if (!retryableStatus) return
@@ -951,6 +1039,7 @@ private suspend fun streamProxyResponse(
     headers: io.ktor.http.Headers,
     upstreamBody: ByteReadChannel,
     config: AppConfig,
+    sseBlockFilter: (suspend (String) -> Boolean)? = null,
 ) {
     val skip = setOf(
         "content-length", "transfer-encoding", "connection", "content-type",
@@ -974,7 +1063,7 @@ private suspend fun streamProxyResponse(
         override val contentLength: Long? = upstreamLength
         override suspend fun writeTo(channel: ByteWriteChannel) {
             try {
-                copyWithHeartbeat(upstreamBody, channel, isSse, config.sseHeartbeatMs)
+                copyWithHeartbeat(upstreamBody, channel, isSse, config.sseHeartbeatMs, sseBlockFilter)
             } finally {
                 done.complete(Unit)
             }
@@ -990,6 +1079,7 @@ private suspend fun copyWithHeartbeat(
     channel: ByteWriteChannel,
     isSse: Boolean,
     heartbeatMs: Long,
+    sseBlockFilter: (suspend (String) -> Boolean)? = null,
 ) {
     val writeMutex = Mutex()
     val lastWriteMs = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
@@ -1013,14 +1103,33 @@ private suspend fun copyWithHeartbeat(
         } else null
         try {
             val buffer = ByteArray(16 * 1024)
+            var pendingText = ""
             while (true) {
                 val read = upstream.readAvailable(buffer)
                 if (read < 0) break
                 if (read == 0) continue
-                writeMutex.withLock {
-                    channel.writeFully(buffer, 0, read)
-                    channel.flush()
-                    lastWriteMs.set(System.currentTimeMillis())
+                if (sseBlockFilter == null) {
+                    writeMutex.withLock {
+                        channel.writeFully(buffer, 0, read)
+                        channel.flush()
+                        lastWriteMs.set(System.currentTimeMillis())
+                    }
+                } else {
+                    // Emit only complete SSE blocks that pass the filter.
+                    pendingText += String(buffer, 0, read, Charsets.UTF_8)
+                    while (true) {
+                        val idx = pendingText.indexOf("\n\n")
+                        if (idx < 0) break
+                        val block = pendingText.substring(0, idx + 2)
+                        pendingText = pendingText.substring(idx + 2)
+                        if (sseBlockFilter(block)) {
+                            writeMutex.withLock {
+                                channel.writeStringUtf8(block)
+                                channel.flush()
+                                lastWriteMs.set(System.currentTimeMillis())
+                            }
+                        }
+                    }
                 }
             }
             runCatching { channel.flush() }
