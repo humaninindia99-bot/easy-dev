@@ -40,7 +40,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.net.Uri
 import com.easydev.app.domain.CompanionDefaults
+import com.easydev.app.domain.Urls
 import kotlinx.coroutines.launch
 
 /**
@@ -249,7 +252,20 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
                             is GoogleSignIn.Result.Success ->
                                 vm.googleLogin(companionUrl, result.idToken)
                             is GoogleSignIn.Result.Failure ->
-                                if (!result.cancelled) {
+                                if (result.noAccount) {
+                                    // No Google account on device: browser OAuth,
+                                    // returns via easydev://auth deep link.
+                                    val base = Urls.normalize(companionUrl)
+                                        ?: CompanionDefaults.DEFAULT_URL
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("$base/auth/oauth/google/start?client=android"),
+                                            )
+                                        )
+                                    }.onFailure { vm.showGoogleError(result.message) }
+                                } else if (!result.cancelled) {
                                     vm.showGoogleError(result.message)
                                 }
                         }

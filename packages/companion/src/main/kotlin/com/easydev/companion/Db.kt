@@ -48,6 +48,7 @@ data class ChatMessageRow(
 data class OAuthLoginFlowRow(
     val state: String, val provider: String, val codeVerifier: String,
     val createdAt: Long, val expiresAt: Long, val userId: Long?, val exchangeHash: String?,
+    val client: String = "web",
 )
 data class OAuthStateRow(
     val state: String, val userId: Long, val provider: String,
@@ -283,6 +284,9 @@ class Db(
             st.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, id)")
             st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_sessions_share ON chat_sessions(share_hash) WHERE share_hash IS NOT NULL")
             st.execute("CREATE INDEX IF NOT EXISTS idx_oauth_login_exchange ON oauth_login_flows(exchange_hash)")
+            if ("client" !in tableColumns(conn, "oauth_login_flows")) {
+                st.execute("ALTER TABLE oauth_login_flows ADD COLUMN client TEXT NOT NULL DEFAULT 'web'")
+            }
             st.execute(
                 """CREATE TABLE IF NOT EXISTS user_catalog_items(
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1244,14 +1248,14 @@ class Db(
     }
 
     // ---- unauthenticated OAuth login flows (Google/GitHub sign-in) ----
-    fun saveOAuthLoginFlow(state: String, provider: String, verifier: String, ttlMs: Long) =
+    fun saveOAuthLoginFlow(state: String, provider: String, verifier: String, ttlMs: Long, client: String = "web") =
         withConn { conn ->
             val now = System.currentTimeMillis()
             conn.prepareStatement(
-                "INSERT INTO oauth_login_flows(state,provider,code_verifier,created_at,expires_at) VALUES(?,?,?,?,?)"
+                "INSERT INTO oauth_login_flows(state,provider,code_verifier,created_at,expires_at,client) VALUES(?,?,?,?,?,?)"
             ).use { ps ->
                 ps.setString(1, state); ps.setString(2, provider); ps.setString(3, verifier)
-                ps.setLong(4, now); ps.setLong(5, now + ttlMs); ps.executeUpdate()
+                ps.setLong(4, now); ps.setLong(5, now + ttlMs); ps.setString(6, client); ps.executeUpdate()
             }
             Unit
         }
@@ -1259,13 +1263,13 @@ class Db(
     /** Consumes a login state (single use, unexpired only). */
     fun consumeOAuthLoginFlow(state: String): OAuthLoginFlowRow? = withConn { conn ->
         val row = conn.prepareStatement(
-            "SELECT state,provider,code_verifier,created_at,expires_at,user_id,exchange_hash FROM oauth_login_flows WHERE state=?"
+            "SELECT state,provider,code_verifier,created_at,expires_at,user_id,exchange_hash,client FROM oauth_login_flows WHERE state=?"
         ).use { ps ->
             ps.setString(1, state)
             ps.executeQuery().use { rs ->
                 if (rs.next()) OAuthLoginFlowRow(
                     rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5),
-                    rs.getLong(6).takeIf { !rs.wasNull() }, rs.getString(7),
+                    rs.getLong(6).takeIf { !rs.wasNull() }, rs.getString(7), rs.getString(8) ?: "web",
                 ) else null
             }
         }

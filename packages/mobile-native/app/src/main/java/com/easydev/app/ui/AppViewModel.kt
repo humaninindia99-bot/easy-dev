@@ -484,6 +484,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Browser OAuth return (easydev://auth?code=...): exchange for session. */
+    fun googleBrowserLogin(code: String) {
+        val base = _state.value.companionUrl
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val tokens = CompanionApi(base).exchangeOAuthCode(code)
+                onAuthenticated(base, tokens, tokens.user.email)
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, error = e.message, screen = Screen.AUTH) }
+            }
+        }
+    }
+
     /**
      * Shared post-login path (email + Google): persist the session, then
      * onboarding — Connect AI (skippable) the first time, straight to the

@@ -14,6 +14,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.http.ContentType
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -214,6 +215,29 @@ fun Route.googleAuthRoutes(
         }.toString(), ContentType.Application.Json)
     }
 
+    // Browser entry (Android fallback when no Google account is on-device):
+    // GET /auth/oauth/google/start?client=android -> 302 to Google; the
+    // callback then deep-links back into the app (easydev://auth?code=...).
+    get("/auth/oauth/{provider}/start") {
+        val provider = call.parameters["provider"]?.lowercase() ?: ""
+        val client = if (call.request.queryParameters["client"] == "android") "android" else "web"
+        if (provider !in setOf("google", "github") || !oauthConfigured(config, provider)) {
+            return@get call.respondText(
+                "<h1>Sign-in unavailable</h1><p>$provider OAuth is not configured on this server.</p>",
+                ContentType.Text.Html, HttpStatusCode.NotImplemented,
+            )
+        }
+        val verifier = randomUrlToken(48)
+        val state = randomUrlToken(24)
+        io { db.saveOAuthLoginFlow(state, provider, verifier, ttlMs = 10 * 60 * 1000, client = client) }
+        val callback = "${publicOrigin(call, config)}/auth/oauth/$provider/callback"
+        val authUrl = oauthAuthUrl(config, provider, callback, state, pkceChallenge(verifier))
+            ?: return@get call.respondText(
+                "<h1>Sign-in unavailable</h1>", ContentType.Text.Html, HttpStatusCode.NotImplemented,
+            )
+        call.respondRedirect(authUrl)
+    }
+
     post("/auth/oauth/{provider}/start") {
         val provider = call.parameters["provider"]?.lowercase() ?: ""
         if (provider !in setOf("google", "github")) {
@@ -356,6 +380,10 @@ fun Route.googleAuthRoutes(
         }
         audit(db, finalUser.id, "login_${provider}_oauth", call, config)
         val exchangeCode = randomUrlToken(32)
+        if (flow.client == "android") {
+            io { db.saveOAuthExchange(hashToken(exchangeCode), provider, finalUser.id, ttlMs = 5 * 60 * 1000) }
+            return@get call.respondRedirect("easydev://auth?code=$exchangeCode&provider=$provider")
+        }
         io { db.saveOAuthExchange(hashToken(exchangeCode), provider, finalUser.id, ttlMs = 5 * 60 * 1000) }
         val origin = publicOrigin(call, config)
         call.respondText(

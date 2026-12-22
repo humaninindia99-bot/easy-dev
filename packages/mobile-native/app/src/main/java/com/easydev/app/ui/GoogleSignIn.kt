@@ -23,7 +23,7 @@ object GoogleSignIn {
 
     sealed interface Result {
         data class Success(val idToken: String) : Result
-        data class Failure(val message: String, val cancelled: Boolean = false) : Result
+        data class Failure(val message: String, val cancelled: Boolean = false, val noAccount: Boolean = false) : Result
     }
 
     suspend fun requestIdToken(context: Context): Result {
@@ -50,10 +50,8 @@ object GoogleSignIn {
         } catch (e: GetCredentialCancellationException) {
             Result.Failure(e.message ?: "cancelled", cancelled = true)
         } catch (e: NoCredentialException) {
-            Result.Failure(
-                "No Google account available on this device. " +
-                    "Add one in Android Settings, or use email login."
-            )
+            // No on-device Google account: caller falls back to browser OAuth.
+            Result.Failure("No Google account available on this device", noAccount = true)
         } catch (e: Exception) {
             Result.Failure(e.message ?: "Google sign-in failed")
         }

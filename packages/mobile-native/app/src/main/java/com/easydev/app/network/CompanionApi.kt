@@ -106,6 +106,10 @@ class CompanionApi(companionUrl: String) {
     suspend fun loginWithGoogle(idToken: String): AuthTokens =
         parseTokens(call("POST", "/auth/google", JSONObject().put("idToken", idToken)))
 
+    /** POST /auth/oauth/exchange {code} -> tokens (browser OAuth return). */
+    suspend fun exchangeOAuthCode(code: String): AuthTokens =
+        parseTokens(call("POST", "/auth/oauth/exchange", JSONObject().put("code", code)))
+
     suspend fun refresh(refreshToken: String): AuthTokens =
         parseTokens(call("POST", "/auth/refresh", JSONObject().put("refreshToken", refreshToken)))
 

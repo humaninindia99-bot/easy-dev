@@ -93,7 +93,10 @@ class MainActivity : FragmentActivity() {
                 val link = pendingDeepLink
                 if (!state.loading && link != null) {
                     pendingDeepLink = null
-                    if (link.startsWith("easydev://oauth")) {
+                    if (link.startsWith("easydev://auth")) {
+                        val code = android.net.Uri.parse(link).getQueryParameter("code")
+                        if (!code.isNullOrBlank()) vm.googleBrowserLogin(code)
+                    } else if (link.startsWith("easydev://oauth")) {
                         vm.onOAuthReturn()
                     } else {
                         vm.importQr(link)
