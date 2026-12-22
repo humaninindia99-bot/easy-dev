@@ -38,6 +38,7 @@ import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.contentLength
+import io.ktor.server.response.respondBytes
 import io.ktor.server.request.header
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
@@ -391,6 +392,7 @@ fun Application.module(config: AppConfig) {
     val installSh: String = object {}.javaClass.getResource("/static/install.sh")?.readText()
         ?: "#!/usr/bin/env bash\necho 'installer unavailable' >&2\nexit 1\n"
     val cliBundle: String = object {}.javaClass.getResource("/static/easydev.mjs")?.readText() ?: ""
+    fun staticBytes(name: String): ByteArray = object {}.javaClass.getResourceAsStream("/static/$name")?.readBytes() ?: ByteArray(0)
 
     // Deep-health upstream probe, cached + single-flight.
     val healthMutex = Mutex()
@@ -500,6 +502,11 @@ fun Application.module(config: AppConfig) {
             val (status, body) = healthResponse()
             call.respond(status, body)
         }
+        get("/logo.png") { call.respondBytes(staticBytes("logo.png"), ContentType.Image.PNG) }
+        get("/favicon.png") { call.respondBytes(staticBytes("favicon.png"), ContentType.Image.PNG) }
+        get("/favicon.ico") { call.respondBytes(staticBytes("favicon.png"), ContentType.Image.PNG) }
+        get("/apple-touch-icon.png") { call.respondBytes(staticBytes("apple-touch-icon.png"), ContentType.Image.PNG) }
+        get("/og-image.png") { call.respondBytes(staticBytes("og-image.png"), ContentType.Image.PNG) }
         get("/download/apk") { call.respondRedirect(config.apkUrl) }
         // CLI installer: curl -fsSL https://easy-dev.aivern.online/install.sh | bash
         get("/install.sh") {

@@ -938,7 +938,7 @@ fun Route.zenRoutes(deps: ZenDeps) {
             put("version", VERSION)
             put("zenEnabled", config.zenEnabled)
             put("testMode", config.testMode)
-            config.googleClientId?.let { put("googleClientId", it) } ?: put("googleClientId", JsonPrimitive(null as String?))
+            if (config.googleClientId != null) put("googleClientId", config.googleClientId) else put("googleClientId", JsonPrimitive(null as String?))
             put("googleEnabled", config.googleClientId != null)
             put("googleOAuthEnabled", config.googleClientId != null && config.googleClientSecret != null)
             put("githubOAuthEnabled", config.githubClientId != null && config.githubClientSecret != null)

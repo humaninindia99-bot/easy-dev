@@ -11,7 +11,7 @@ import { Readable } from "node:stream";
 const g = globalThis as Record<string, unknown>;
 if (!g.Bun) {
   const toWeb = (s: NodeJS.ReadableStream | null) =>
-    s ? (Readable.toWeb(s as Readable) as ReadableStream<Uint8Array>) : new ReadableStream<Uint8Array>({ start: (c) => c.close() });
+    s ? (Readable.toWeb(s as Readable) as unknown as ReadableStream<Uint8Array>) : new ReadableStream<Uint8Array>({ start: (c) => c.close() });
   g.Bun = {
     spawn(argv: string[], opts: Record<string, unknown> = {}) {
       const child = nodeSpawn(argv[0], argv.slice(1), {

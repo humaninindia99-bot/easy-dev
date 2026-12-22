@@ -18,7 +18,7 @@ export interface Message { id: string; sessionID: string; role: "user" | "assist
 export const uid = (p = "") => p + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export class Store {
-  db: Database;
+  db: any;
   constructor(path = join(dataDir(), "easydev.db")) {
     mkdirSync(join(path, ".."), { recursive: true });
     this.db = new Database(path);

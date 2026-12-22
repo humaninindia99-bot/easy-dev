@@ -69,8 +69,8 @@ class ApiTest {
             )
             val installBody = install.bodyAsText()
             assertTrue(installBody.startsWith("#!/usr/bin/env bash"))
-            assertTrue(installBody.contains("bun.sh/install"))
-            assertTrue(installBody.contains("github.com/\$REPO/archive/refs/heads/\$REF.tar.gz"))
+            assertTrue(installBody.contains("pkg install -y nodejs"))
+            assertTrue(installBody.contains("\$BASE/easydev.mjs"))
             assertTrue(installBody.contains(".local/bin"))
 
             // validation + register
