@@ -20,7 +20,7 @@ echo "$NOTFOUND" | grep -q '"requestId"' || { echo "FAIL: requestId missing"; ex
 
 echo "== POST /auth/register ($EMAIL)"
 REG=$(curl -fsS -X POST "$BASE/auth/register" -H 'Content-Type: application/json' -H 'Accept: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"name\":\"Smoke\"}"); echo "$REG" | head -c 200; echo
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"name\":\"Smoke\"}"); echo "$REG" | cut -c1-200; echo
 ACCESS=$(echo "$REG" | json_field accessToken); [ -n "$ACCESS" ] || { echo "FAIL: no accessToken"; exit 1; }
 
 echo "== POST /auth/login"
@@ -43,26 +43,26 @@ curl -fsS "$BASE/servers" -H "Authorization: Bearer $ACCESS" -H 'Accept: applica
 echo "== Zen: /config/public, api key, /v1/models, usage, media"
 curl -fsS "$BASE/config/public" -H 'Accept: application/json'; echo
 KEYRESP=$(curl -fsS -X POST "$BASE/me/api-keys" -H "Authorization: Bearer $ACCESS" \
-  -H 'Content-Type: application/json' -d '{"name":"smoke"}'); echo "$KEYRESP" | head -c 160; echo
+  -H 'Content-Type: application/json' -d '{"name":"smoke"}'); echo "$KEYRESP" | cut -c1-160; echo
 APIKEY=$(echo "$KEYRESP" | json_field key); [ -n "$APIKEY" ] || { echo "FAIL: no zen api key"; exit 1; }
-MODELS=$(curl -fsS "$BASE/v1/models" -H "Authorization: Bearer $APIKEY"); echo "$MODELS" | head -c 300; echo
+MODELS=$(curl -fsS "$BASE/v1/models" -H "Authorization: Bearer $APIKEY"); echo "$MODELS" | cut -c1-300; echo
 echo "$MODELS" | grep -q '"object":"list"' || { echo "FAIL: /v1/models"; exit 1; }
 curl -fsS "$BASE/me/usage" -H "Authorization: Bearer $ACCESS"; echo
 printf 'smoke media text' > /tmp/smoke-media.txt
 MEDIA=$(curl -fsS -X POST "$BASE/media/upload" -H "Authorization: Bearer $ACCESS" -F "file=@/tmp/smoke-media.txt")
-echo "$MEDIA" | head -c 300; echo
+echo "$MEDIA" | cut -c1-300; echo
 echo "$MEDIA" | grep -q '"kind":"text"' || { echo "FAIL: media upload"; exit 1; }
 
 echo "== Features / connect catalog / settings / chat sessions"
-FEATURES=$(curl -fsS "$BASE/features" -H 'Accept: application/json'); echo "$FEATURES" | head -c 300; echo
+FEATURES=$(curl -fsS "$BASE/features" -H 'Accept: application/json'); echo "$FEATURES" | cut -c1-300; echo
 echo "$FEATURES" | grep -q '"mcpServers"' || { echo "FAIL: /features"; exit 1; }
 echo "$FEATURES" | grep -q 'ChatGPT Plus' || { echo "FAIL: subscription note"; exit 1; }
-curl -fsS "$BASE/connect/catalog" -H 'Accept: application/json' | head -c 200; echo
-curl -fsS "$BASE/me/settings" -H "Authorization: Bearer $ACCESS" | head -c 200; echo
+curl -fsS "$BASE/connect/catalog" -H 'Accept: application/json' | cut -c1-200; echo
+curl -fsS "$BASE/me/settings" -H "Authorization: Bearer $ACCESS" | cut -c1-200; echo
 SESS=$(curl -fsS -X POST "$BASE/chat/sessions" -H "Authorization: Bearer $ACCESS" \
   -H 'Content-Type: application/json' \
   -d '{"title":"smoke","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}')
-echo "$SESS" | head -c 200; echo
+echo "$SESS" | cut -c1-200; echo
 echo "$SESS" | grep -q '"messageCount":2' || { echo "FAIL: chat session"; exit 1; }
 curl -fsS "$BASE/me/providers/status" -H "Authorization: Bearer $ACCESS"; echo
 echo "SMOKE OK"

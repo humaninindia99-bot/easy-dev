@@ -450,7 +450,7 @@ provHealth:"سلامت ارائه‌دهنده‌ها",colKeys:"کلید سال�
 empty:"چیزی اینجا نیست.",retry:"دوباره تلاش کن",loadFail:"بارگذاری نشد.",free:"رایگان",local:"لوکال",ownKey:"کلید تو",
 latency:"تأخیر",ttft:"توکن اول",tokPerSec:"توکن/ثانیه",tokens:"توکن",via:"مسیر",
 proxyNote:"در اپ موبایل، به‌جای آدرس مستقیم سرور، آدرس پروکسی سرورت رو وارد کن (مثلاً ‎/proxy/1‎ روی همین دامنه) و توکن دسترسی companion رو بذار.",
-navFeatures:"قابلیت‌ها",navMedia:"مدیا",
+navFeatures:"قابلیت‌ها",navCoding:"ایجنت کدنویسی",navSessions:"سشن‌ها",navFiles:"فایل‌ها",navGit:"گیت",navTerminal:"ترمینال",navSkills:"اسکیل و MCP",
 spec5t:"اتصال پرمیوم",spec5:"با کلید API یا لاگین OpenRouter و گوگل و گیت‌هاب.",
 spec6t:"عکس، ویدیو، ویس",spec6:"عکس بساز، عکس و ویدیو رو تحلیل کن، ویس رو متن کن.",
 spec7t:"ایجنت و ابزار",spec7:"ایجنت کدنویس، ترمینال، گیت، MCP و اسکیل — مثل Claude Code و OpenCode.",
@@ -528,7 +528,7 @@ provHealth:"Provider health",colKeys:"healthy / total keys",colOkFail:"success /
 empty:"Nothing here.",retry:"Try again",loadFail:"Failed to load.",free:"free",local:"local",ownKey:"your key",
 latency:"latency",ttft:"first token",tokPerSec:"tok/s",tokens:"tokens",via:"via",
 proxyNote:"In the mobile app, enter your server's proxy address (e.g. /proxy/1 on this domain) with your companion access token instead of the direct server address.",
-navFeatures:"Features",navMedia:"Media",
+navFeatures:"Features",navCoding:"Coding",navSessions:"Sessions",navFiles:"Files",navGit:"Git",navTerminal:"Terminal",navSkills:"Skills & MCP",
 spec5t:"Premium connect, honestly",spec5:"Connect an official OpenAI/Anthropic API key or OpenRouter/Google/GitHub OAuth. ChatGPT Plus and Claude Pro subscriptions cannot connect directly — no official API for third-party apps; the real routes are an API key or OpenRouter.",
 spec6t:"Media: generate & understand",spec6:"Generate images from a prompt (Pollinations, server-side), analyze images and video, transcribe voice — cloud vision or local moondream, ffmpeg frames, local Whisper.",
 spec7t:"Agents, tools, MCP, skills",spec7:"A live catalog read from this server: agents, tools with honest availability, MCP servers, skills and slash commands. Chat sessions get share, export, fork and undo.",
@@ -1461,7 +1461,11 @@ async function viewSettings(){
    <div class="row">
     <div class="narrow"><button class="btn" type="button" id="logoutEverywhereBtn">${esc(t("logoutEverywhere"))}</button></div>
     <div class="narrow"><button class="btn danger" type="button" id="deleteAccountBtn">${icon("trash","sm")}${esc(t("deleteAccount"))}</button></div>
-   </div></section></div>`;
+   </div></section>
+  <section class="card"><h2>${icon("sparkles")}خرید</h2>
+   <a class="btn primary" href="https://exrooz.com" target="_blank" rel="noopener">خرید حساب هوش مصنوعی</a></section>
+  <section class="card" dir="ltr" style="text-align:left"><div><b>Sponser:</b> <a href="https://t.me/TirexNet" target="_blank" rel="noopener">@TirexNet</a></div>
+   <div style="margin-top:8px"><b>Developer:</b> <a href="https://t.me/HRMPMADEUA" target="_blank" rel="noopener">@HRMPMADEUA</a> · <a href="https://t.me/Amirali_Kiaee" target="_blank" rel="noopener">@Amirali_Kiaee</a> · <a href="https://t.me/ARAD_ALUCARD" target="_blank" rel="noopener">@ARAD_ALUCARD</a></div></section></div>`;
  document.querySelectorAll("[data-theme-set]").forEach(b=>b.onclick=()=>{setTheme(b.dataset.themeSet);viewSettings();});
  document.querySelectorAll("[data-lang-set]").forEach(b=>b.onclick=()=>setLang(b.dataset.langSet));
  $("logoutBtn2").onclick=doLogout;
@@ -1639,148 +1643,7 @@ async function viewFeatures(){
   const rb=$("featRetry");if(rb)rb.onclick=viewFeatures;}
 }
 
-/* ================= media studio ================= */
-function viewMedia(){
- $("app").innerHTML=`<div class="view">
-  <div class="view-head"><h1>${esc(t("mediaTitle"))}</h1><span class="sub">${esc(t("mediaSub"))}</span></div>
-  <section class="card"><h2>${icon("layers")}${esc(t("genImage"))}</h2>
-   <label class="fl" for="genPrompt">${esc(t("genPrompt"))}</label>
-   <textarea id="genPrompt" rows="2" placeholder="${esc(t("genPromptPh"))}"></textarea>
-   <div class="row">
-    <div><label class="fl" for="genModel">model</label>
-     <select id="genModel"><option value="flux">flux</option><option value="turbo">turbo</option></select></div>
-    <div><label class="fl" for="genSize">size</label>
-     <select id="genSize"><option value="1024x1024">1024×1024</option>
-      <option value="1024x576">1024×576</option><option value="576x1024">576×1024</option></select></div>
-    <div class="narrow"><button class="btn primary" type="button" id="genBtn">${icon("zap","sm")}${esc(t("genBtn"))}</button></div>
-   </div>
-   <div class="err" id="genErr" role="alert"></div>
-   <div id="genOut" style="margin-top:var(--sp-4)"></div>
-  </section>
-  <section class="card"><h2>${icon("file")}${esc(t("analyzeTitle"))}</h2>
-   <p class="desc">${esc(t("analyzeHint"))}</p>
-   <div class="row">
-    <div><input type="file" id="analyzeFile" accept="image/*,video/*,audio/*"></div>
-    <div class="narrow"><button class="btn primary" type="button" id="analyzeBtn">${esc(t("analyzeBtn"))}</button></div>
-   </div>
-   <div class="err" id="analyzeErr" role="alert"></div>
-   <pre class="code hidden" id="analyzeOut" style="margin-top:var(--sp-4);white-space:pre-wrap"></pre>
-  </section>
-  <section class="card"><h2>${icon("layers")}${esc(t("mediaLibrary"))}</h2>
-   <div id="mediaList">${skel(2)}</div></section>
- </div>`;
- const authFetch=async(path,init={})=>{
-  const doFetch=()=>fetch(path,{...init,headers:{...(init.headers||{}),
-   authorization:"Bearer "+localStorage.getItem("edc.access")}});
-  let r=await doFetch();
-  if(r.status===401&&await refreshTokens())r=await doFetch();
-  return r;};
- const loadLibrary=async()=>{
-  try{const d=await api("/media");const box=$("mediaList");if(!box)return;
-   box.innerHTML=(d.media&&d.media.length)?d.media.map(m=>`<div class="list-row">
-    <div class="grow"><span class="title mono small ltr" dir="ltr">${esc(m.filename)}</span>
-     <div class="meta mono ltr" dir="ltr">${esc(m.kind)} · ${esc(m.mime)} · ${fmtN(m.size)} B</div></div>
-    <button class="btn sm danger" type="button" data-media-del="${esc(m.id)}">${esc(t("del"))}</button></div>`).join("")
-    :emptyState("file",t("noMedia"));
-   box.querySelectorAll("[data-media-del]").forEach(b=>b.onclick=async()=>{
-    await api("/media/"+b.dataset.mediaDel,{method:"DELETE"});loadLibrary();});
-  }catch(e){const box=$("mediaList");if(box)box.innerHTML=errorState(e.message,"mediaRetry");
-   const rb=$("mediaRetry");if(rb)rb.onclick=loadLibrary;}};
- loadLibrary();
- $("genBtn").onclick=async()=>{
-  const prompt=$("genPrompt").value.trim(),err=$("genErr"),out=$("genOut"),btn=$("genBtn");
-  err.textContent="";if(!prompt){err.textContent=t("genPrompt");return;}
-  const[w,h]=$("genSize").value.split("x").map(Number);
-  btn.disabled=true;btn.textContent=t("generating");
-  try{
-   const d=await api("/media/generate-image",{method:"POST",body:JSON.stringify(
-    {prompt,width:w,height:h,model:$("genModel").value})});
-   const r=await authFetch(d.url);
-   if(!r.ok)throw new Error("HTTP "+r.status);
-   const blob=await r.blob(),url=URL.createObjectURL(blob);
-   out.innerHTML=`<img class="gen-img" src="${url}" alt="${esc(prompt)}">
-    <div class="chip-row"><a class="btn sm" href="${url}" download="easy_dev-${esc(d.id)}.png">${icon("download","sm")}${esc(t("genDownload"))}</a>
-    <span class="mono small ltr" dir="ltr">${esc(d.provider)} · ${esc(d.model)} · ${fmtN(d.width)}×${fmtN(d.height)}</span></div>`;
-   loadLibrary();
-  }catch(e){err.textContent=e.message;}
-  finally{btn.disabled=false;btn.textContent=t("genBtn");}};
- $("analyzeBtn").onclick=async()=>{
-  const f=$("analyzeFile").files[0],err=$("analyzeErr"),out=$("analyzeOut"),btn=$("analyzeBtn");
-  err.textContent="";if(!f){err.textContent=t("analyzeHint");return;}
-  const kind=f.type.startsWith("image/")?"analyze-image"
-   :f.type.startsWith("video/")?"analyze-video"
-   :f.type.startsWith("audio/")?"analyze-voice":"upload";
-  btn.disabled=true;btn.textContent=t("analyzing");
-  try{
-   const fd=new FormData();fd.append("file",f);
-   const r=await authFetch("/media/"+kind,{method:"POST",body:fd});
-   const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(d.error||("HTTP "+r.status));
-   out.classList.remove("hidden");
-   out.textContent=d.context||JSON.stringify(d,null,2);
-   loadLibrary();
-  }catch(e){err.textContent=e.message;}
-  finally{btn.disabled=false;btn.textContent=t("analyzeBtn");}};
-}
-function viewDocs(){
- const origin=location.origin;
- $("app").innerHTML=`<div class="view">
-  <div class="view-head"><h1>${esc(t("docsTitle"))}</h1></div>
-  <section class="card"><h2>${icon("zap")}${esc(t("zenDocsTitle"))}</h2>
-   <p class="desc">${esc(t("zenDocsText"))}</p>
-   <pre class="code">curl ${esc(origin)}/v1/chat/completions \\
-  -H "Authorization: Bearer edz_…" \\
-  -H "content-type: application/json" \\
-  -d '{"model":"easydev-free-code","stream":true,
-       "messages":[{"role":"user","content":"hi"}]}'
-
-<span class="c"># response headers (when present)</span>
-X-EasyDev-Model: groq:llama-3.3-70b-versatile
-X-EasyDev-Hops:  groq:llama-3.3-70b-versatile(429)&gt;gemini:gemini-2.5-flash</pre>
-  </section>
-  <section class="card"><h2>${icon("terminal")}${esc(t("apiTitle"))}</h2>
-   <pre class="code">GET  /health                     { ok, version }
-GET  /config/public              { googleClientId, zenEnabled, testMode, zenAliases, quotas }
-POST /auth/register              { email, password, name? }
-POST /auth/login                 { email, password }
-POST /auth/google                { idToken }        (501 when GOOGLE_CLIENT_ID unset)
-POST /auth/refresh               { refreshToken }   (rotates)
-POST /auth/logout                { refreshToken }
-GET  /me                         Authorization: Bearer &lt;accessToken&gt;
-GET  /me/usage                   quotas + usage + recent
-GET  /me/sessions                active sessions
-GET|POST /me/api-keys            Zen keys (edz_…, shown once)
-GET|POST /me/providers           Connect AI (own keys, AES-GCM encrypted)
-GET  /servers                    my saved easy_dev servers
-POST /servers                    { name, url, token? }  (token AES-GCM encrypted)
-PUT  /servers/{id}               token: null=keep, ""=clear, value=replace
-DELETE /servers/{id}
-ANY  /proxy/{serverId}/...       forwards to that easydev server (SSE streamed)
-GET  /v1/models                  Zen aliases + real models (badges/capabilities)
-POST /v1/chat/completions        OpenAI-compatible, stream + tools
-POST /v1/audio/transcriptions    multipart (Whisper)
-POST /media/upload               file -&gt; extracted context
-POST /media/generate-image       { prompt, width?, height?, model? } Pollinations server-side
-POST /media/analyze-image|video|voice   typed media analysis
-GET  /features                   agents/tools/MCP/skills/slash commands catalog
-POST|GET /chat/sessions          sessions (+ /fork /share /export /undo)
-GET|PUT /me/settings             organized settings sections
-GET  /connect/catalog            connect options + subscription note
-POST /auth/oauth/{google|github}/start   OAuth sign-in (501 when env unset)
-GET  /download/apk               Android app
-GET  /install.sh                 CLI installer: curl -fsSL https://easy-dev.aivern.online/install.sh | bash</pre>
-   <p class="muted small" style="margin-top:var(--sp-3)">${esc(t("proxyNote"))}</p>
-  </section></div>`;
-}
-function viewPrivacy(){
- $("app").innerHTML=`<div class="view">
-  <div class="view-head"><h1>${esc(t("privacyTitle"))}</h1></div>
-  <section class="card"><h2>${icon("shield")}${esc(t("privacyTitle"))}</h2>
-   <p class="desc" style="font-size:var(--fs-16)">${esc(t("privacyText"))}</p>
-   <p class="muted">${esc(t("connectNote"))}</p></section></div>`;
-}
-
-/* ================= shell: nav, theme, lang, router ================= */
+/* = shell: nav, theme, lang, router ================= */
 function setTheme(th){document.documentElement.dataset.theme=th;localStorage.setItem("edc.theme",th);renderThemeBtn();}
 function renderThemeBtn(){
  const dark=document.documentElement.dataset.theme==="dark";
@@ -1795,10 +1658,49 @@ async function doLogout(){
   body:JSON.stringify({refreshToken:localStorage.getItem("edc.refresh")})},false);}catch(e){}
  clearTokens();chatHistory=[];renderNav();location.hash="#/";route();
 }
+
+/* ===== Android parity: coding/sessions/files/git/terminal/skills-mcp ===== */
+const P=(fa,en)=>lang==="fa"?fa:en;
+async function termRun(cmd){const d=await api("/terminal/run",{method:"POST",body:JSON.stringify({command:cmd})});return (d.stdout||"")+(d.stderr?"\n"+d.stderr:"")+"\n[exit "+d.exitCode+"]";}
+function viewCoding(){chatPickName="easydev-free-code";viewChat();const h=document.querySelector(".view-head h1");if(h)h.textContent=P("ایجنت کدنویسی","Coding agent");}
+async function viewSessions(){
+ $("app").innerHTML=`<div class="view"><div class="view-head"><h1>${P("سشن‌ها","Sessions")}</h1><span class="spacer"><button class="btn sm primary" id="newSess">+ ${P("سشن جدید","New session")}</button></span></div><div id="sessList">${skel(3)}</div></div>`;
+ $("newSess").onclick=async()=>{await api("/chat/sessions",{method:"POST",body:JSON.stringify({title:P("سشن جدید","New session"),model:"easydev-free-code"})});viewSessions();};
+ try{const d=await api("/chat/sessions");const box=$("sessList");
+  box.innerHTML=(d.sessions&&d.sessions.length)?d.sessions.map(x=>`<div class="list-row"><b>${esc(x.title||x.id)}</b><span class="muted">${esc(x.model||"")}</span><span class="spacer"></span><a class="btn sm" href="#/chat">${P("باز کن","Open")}</a><button class="btn sm danger" data-del="${esc(x.id)}">${esc(t("del"))}</button></div>`).join(""):emptyState("layers",P("سشنی نیست","No sessions"));
+  box.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{await api("/chat/sessions/"+b.dataset.del,{method:"DELETE"});viewSessions();});
+ }catch(e){$("sessList").innerHTML=errorState(e.message,"sessRetry");const r=$("sessRetry");if(r)r.onclick=viewSessions;}
+}
+function termView(title,preset){
+ $("app").innerHTML=`<div class="view"><div class="view-head"><h1>${title}</h1></div>
+ <section class="card"><div style="display:flex;gap:8px"><input id="termCmd" dir="ltr" style="flex:1" value="${esc(preset||"")}"><button class="btn primary" id="termGo">${P("اجرا","Run")}</button></div>
+ <pre class="code" id="termOut" dir="ltr" style="white-space:pre-wrap"></pre></section></div>`;
+ const go=async()=>{$("termOut").textContent="...";try{$("termOut").textContent=await termRun($("termCmd").value);}catch(e){$("termOut").textContent=e.message;}};
+ $("termGo").onclick=go;$("termCmd").onkeydown=e=>{if(e.key==="Enter")go();};
+ if(preset)go();
+}
+function viewTerminal(){termView(P("ترمینال","Terminal"),"pwd && ls -la");}
+function viewFiles(){termView(P("فایل‌ها","Files"),"ls -la");}
+function viewGit(){termView("Git","git status --short --branch; git diff --stat");}
+async function viewSkills(){
+ $("app").innerHTML=`<div class="view"><div class="view-head"><h1>${P("اسکیل و MCP","Skills & MCP")}</h1></div>
+ <section class="card"><h2>Skills</h2><div id="skillList">${skel(2)}</div>
+ <div style="display:flex;gap:8px;margin-top:8px"><input id="skillName" placeholder="${P("نام اسکیل","Skill name")}" style="flex:1"><input id="skillDesc" placeholder="${P("توضیح","Description")}" style="flex:2"><button class="btn primary" id="skillAdd">+</button></div></section>
+ <section class="card"><h2>MCP</h2><div id="mcpList">${skel(2)}</div>
+ <div style="display:flex;gap:8px;margin-top:8px"><input id="mcpName" placeholder="${P("نام MCP","MCP name")}" style="flex:1"><input id="mcpCmd" dir="ltr" placeholder="command or URL" style="flex:2"><button class="btn primary" id="mcpAdd">+</button></div></section></div>`;
+ const load=async(kind,boxId)=>{try{const d=await api("/me/"+kind);const items=d[kind]||d.items||[];
+   $(boxId).innerHTML=items.length?items.map(x=>`<div class="list-row"><b>${esc(x.name||x.id)}</b><span class="muted">${esc(x.description||x.command||x.url||"")}</span><span class="spacer"></span><button class="btn sm danger" data-del="${esc(x.id)}">${esc(t("del"))}</button></div>`).join(""):emptyState("layers",P("خالیه","Empty"));
+   $(boxId).querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{await api("/me/"+kind+"/"+b.dataset.del,{method:"DELETE"});load(kind,boxId);});
+  }catch(e){$(boxId).innerHTML=errorState(e.message);}};
+ load("skills","skillList");load("mcp","mcpList");
+ $("skillAdd").onclick=async()=>{await api("/me/skills",{method:"POST",body:JSON.stringify({name:$("skillName").value,description:$("skillDesc").value,instructions:$("skillDesc").value,mode:"both"})});load("skills","skillList");};
+ $("mcpAdd").onclick=async()=>{const v=$("mcpCmd").value;await api("/me/mcp",{method:"POST",body:JSON.stringify({name:$("mcpName").value,command:v.startsWith("http")?"":v,url:v.startsWith("http")?v:"",mode:"both"})});load("mcp","mcpList");};
+}
+
 function navItems(){
  const items=[["#/","navHome"],["#/models","navModels"],["#/features","navFeatures"],["#/docs","navDocs"],["#/admin","navAdmin"]];
  if(loggedIn()){
-  items.splice(1,0,["#/chat","navChat"],["#/app","navDash"],["#/connect","navConnect"],["#/media","navMedia"]);
+  items.splice(1,0,["#/chat","navChat"],["#/coding","navCoding"],["#/sessions","navSessions"],["#/files","navFiles"],["#/git","navGit"],["#/terminal","navTerminal"],["#/skills","navSkills"],["#/app","navDash"],["#/connect","navConnect"]);
   items.push(["#/settings","navSettings"]);
  }
  return items;
@@ -1823,7 +1725,7 @@ function renderChrome(){
  if(pub&&pub.version)$("footVer").textContent="v"+pub.version;
  renderThemeBtn();renderNav();
 }
-const PROTECTED=["#/app","#/chat","#/connect","#/settings","#/media"];
+const PROTECTED=["#/app","#/chat","#/coding","#/sessions","#/files","#/git","#/terminal","#/skills","#/connect","#/settings"];
 async function route(){
  demoTimers.forEach(clearTimeout);demoTimers=[];
  const hash=location.hash||"#/";
@@ -1840,8 +1742,13 @@ async function route(){
  else if(hash==="#/signin")viewSignin();
  else if(hash==="#/app")viewDashboard();
  else if(hash==="#/chat")viewChat();
+ else if(hash==="#/coding")viewCoding();
+ else if(hash==="#/sessions")viewSessions();
+ else if(hash==="#/files")viewFiles();
+ else if(hash==="#/git")viewGit();
+ else if(hash==="#/terminal")viewTerminal();
+ else if(hash==="#/skills")viewSkills();
  else if(hash==="#/connect")viewConnect();
- else if(hash==="#/media")viewMedia();
  else if(hash==="#/features")viewFeatures();
  else if(hash==="#/models")viewModels();
  else if(hash==="#/settings")viewSettings();
