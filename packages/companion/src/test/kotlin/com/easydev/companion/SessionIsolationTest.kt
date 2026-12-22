@@ -115,5 +115,25 @@ class SessionIsolationTest {
             header(HttpHeaders.Authorization, "Bearer $tokenB")
         }.bodyAsText()
         assertTrue("ses-2" in listBAfter && sessionA !in listBAfter)
+
+        // Global-workspace routes are blocked on the shared hosted server:
+        // files/git/config/shell/stats/acp belong to no single account.
+        for (route in listOf("file/tree", "git/status", "config", "stats", "command")) {
+            val res = client.get("/proxy/$serverB/$route") {
+                header(HttpHeaders.Authorization, "Bearer $tokenB")
+            }
+            assertEquals(HttpStatusCode.Forbidden, res.status, route)
+        }
+        val term = client.post("/proxy/$serverB/terminal/exec") {
+            header(HttpHeaders.Authorization, "Bearer $tokenB")
+            contentType(ContentType.Application.Json); setBody("""{"command":"ls"}""")
+        }
+        assertEquals(HttpStatusCode.Forbidden, term.status)
+        // Answering someone else's (or a fake) permission prompt: 404.
+        val perm = client.post("/proxy/$serverB/permission/perm_fake") {
+            header(HttpHeaders.Authorization, "Bearer $tokenB")
+            contentType(ContentType.Application.Json); setBody("""{"reply":"once"}""")
+        }
+        assertEquals(HttpStatusCode.NotFound, perm.status)
     }
 }

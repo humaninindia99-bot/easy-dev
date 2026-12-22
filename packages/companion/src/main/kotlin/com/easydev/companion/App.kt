@@ -399,7 +399,19 @@ fun Application.module(config: AppConfig) {
     val installSh: String = object {}.javaClass.getResource("/static/install.sh")?.readText()
         ?: "#!/usr/bin/env bash\necho 'installer unavailable' >&2\nexit 1\n"
     val cliBundle: String = object {}.javaClass.getResource("/static/easydev.mjs")?.readText() ?: ""
-    fun staticBytes(name: String): ByteArray = object {}.javaClass.getResourceAsStream("/static/$name")?.readBytes() ?: ByteArray(0)
+    val staticCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    fun staticBytes(name: String): ByteArray = staticCache.computeIfAbsent(name) {
+        object {}.javaClass.getResourceAsStream("/static/$it")?.readBytes() ?: ByteArray(0)
+    }
+    suspend fun ApplicationCall.respondStatic(name: String, type: ContentType) {
+        val bytes = staticBytes(name)
+        val etag = "\"" + java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }.take(32) + "\""
+        response.header(HttpHeaders.ETag, etag)
+        response.header(HttpHeaders.CacheControl, "public, max-age=86400")
+        if (request.header(HttpHeaders.IfNoneMatch) == etag) respond(HttpStatusCode.NotModified)
+        else respondBytes(bytes, type)
+    }
 
     // Deep-health upstream probe, cached + single-flight.
     val healthMutex = Mutex()
@@ -509,11 +521,11 @@ fun Application.module(config: AppConfig) {
             val (status, body) = healthResponse()
             call.respond(status, body)
         }
-        get("/logo.png") { call.respondBytes(staticBytes("logo.png"), ContentType.Image.PNG) }
-        get("/favicon.png") { call.respondBytes(staticBytes("favicon.png"), ContentType.Image.PNG) }
-        get("/favicon.ico") { call.respondBytes(staticBytes("favicon.png"), ContentType.Image.PNG) }
-        get("/apple-touch-icon.png") { call.respondBytes(staticBytes("apple-touch-icon.png"), ContentType.Image.PNG) }
-        get("/og-image.png") { call.respondBytes(staticBytes("og-image.png"), ContentType.Image.PNG) }
+        get("/logo.png") { call.respondStatic("logo.png", ContentType.Image.PNG) }
+        get("/favicon.png") { call.respondStatic("favicon.png", ContentType.Image.PNG) }
+        get("/favicon.ico") { call.respondStatic("favicon.png", ContentType.Image.PNG) }
+        get("/apple-touch-icon.png") { call.respondStatic("apple-touch-icon.png", ContentType.Image.PNG) }
+        get("/og-image.png") { call.respondStatic("og-image.png", ContentType.Image.PNG) }
         get("/download/apk") { call.respondRedirect(config.apkUrl) }
         // CLI installer: curl -fsSL https://easy-dev.aivern.online/install.sh | bash
         get("/install.sh") {
@@ -907,6 +919,43 @@ private suspend fun proxy(
             return call.respondError(HttpStatusCode.NotFound, "session_not_found", "session not found")
         }
     }
+    // Global-workspace routes on the shared hosted server have no owner:
+    // every account would see/act on the same files, git repo, config and
+    // shell. Block them there (own servers untouched); the per-user
+    // companion terminal (/terminal/run) remains available.
+    if (sharedHosted) {
+        val globalRoute = rest == "file" || rest.startsWith("file/") ||
+            rest.startsWith("find/") || rest.startsWith("git/") ||
+            rest.startsWith("terminal/") || rest == "config" ||
+            rest.startsWith("config/") || rest == "stats" ||
+            rest == "command" || rest == "acp" ||
+            (sessionMatch != null && sessionMatch.groupValues[2] in setOf("/undo", "/redo", "/diff"))
+        if (globalRoute) {
+            return call.respondError(
+                HttpStatusCode.Forbidden, "shared_workspace_isolated",
+                "this section is isolated on the shared hosted server; use your own server or the in-app terminal",
+            )
+        }
+        // Answering a permission prompt: only the session owner may.
+        val permMatch = Regex("^permission/([\\w-]+)$").find(rest)
+        if (permMatch != null && method == HttpMethod.Post) {
+            val token = server.tokenEncrypted?.let { runCatching { decryptToken(it, config.encryptionKey) }.getOrNull() }
+            val listText = runCatching {
+                client.get(server.url + "/permission") {
+                    if (!token.isNullOrBlank()) header(HttpHeaders.Authorization, "Bearer $token")
+                }.bodyAsText()
+            }.getOrDefault("[]")
+            val entry = (runCatching { Json.parseToJsonElement(listText) }.getOrNull() as? JsonArray)
+                ?.filterIsInstance<JsonObject>()
+                ?.firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == permMatch.groupValues[1] }
+            val sid = entry?.let {
+                it["sessionID"]?.jsonPrimitive?.contentOrNull ?: it["sessionId"]?.jsonPrimitive?.contentOrNull
+            }
+            if (sid == null || io { db.codingSessionOwner(server.url, sid) } != uid) {
+                return call.respondError(HttpStatusCode.NotFound, "permission_not_found", "permission request not found")
+            }
+        }
+    }
     val intercept = sharedHosted && (
         (rest == "session" && (method == HttpMethod.Get || method == HttpMethod.Post)) ||
             (rest == "permission" && method == HttpMethod.Get) ||
@@ -970,10 +1019,22 @@ private suspend fun proxy(
                     // sessionID is not owned by this user.
                     val sseFilter: (suspend (String) -> Boolean)? =
                         if (sharedHosted && rest == "event") {
+                            var ownedCache: Set<String> = emptySet()
+                            var ownedAt = 0L
                             { block: String ->
                                 val sid = Regex("\"sessionID\"\\s*:\\s*\"([^\"]+)\"")
                                     .find(block)?.groupValues?.get(1)
-                                sid == null || io { db.codingSessionOwner(server.url, sid) } == uid
+                                when {
+                                    sid != null -> {
+                                        if (System.currentTimeMillis() - ownedAt > 5_000) {
+                                            ownedCache = io { db.ownedCodingSessionIds(server.url, uid) }
+                                            ownedAt = System.currentTimeMillis()
+                                        }
+                                        sid in ownedCache
+                                    }
+                                    // Only the connection greeting passes ownerless.
+                                    else -> block.contains("server.connected")
+                                }
                             }
                         } else null
                     streamProxyResponse(call, resp.status, resp.headers, resp.bodyAsChannel(), config, sseFilter)
