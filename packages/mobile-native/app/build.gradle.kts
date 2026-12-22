@@ -7,8 +7,11 @@ plugins {
 // Google sign-in (Credential Manager). Set in gradle.properties or
 // -PGOOGLE_WEB_CLIENT_ID=... / env GOOGLE_WEB_CLIENT_ID. Empty = the
 // "Continue with Google" button explains it is not configured yet.
-val googleWebClientId: String = (findProperty("GOOGLE_WEB_CLIENT_ID") as String?)
-    ?: System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
+val googleWebClientId: String = listOf(
+    findProperty("GOOGLE_WEB_CLIENT_ID") as String?,
+    System.getenv("GOOGLE_WEB_CLIENT_ID"),
+).firstOrNull { !it.isNullOrBlank() }
+    ?: "1059037159060-9ddie1lm18414cvkulifn2dc4ag69qja.apps.googleusercontent.com"
 
 android {
     namespace = "com.easydev.app"

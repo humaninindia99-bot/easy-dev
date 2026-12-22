@@ -175,7 +175,8 @@ fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
         zenEnabled = env["ZEN_ENABLED"]?.lowercase() !in setOf("false", "0", "no", "off"),
         zenQuotaRequestsPerMinute = intEnv("ZEN_QUOTA_REQUESTS_PER_MINUTE", 20),
         zenQuotaTokensPerDay = longEnv("ZEN_QUOTA_TOKENS_PER_DAY", 200_000),
-        googleClientId = env["GOOGLE_CLIENT_ID"]?.takeIf { it.isNotBlank() },
+        googleClientId = env["GOOGLE_CLIENT_ID"]?.takeIf { it.isNotBlank() }
+            ?: "1059037159060-9ddie1lm18414cvkulifn2dc4ag69qja.apps.googleusercontent.com",
         googleClientSecret = env["GOOGLE_CLIENT_SECRET"]?.takeIf { it.isNotBlank() },
         githubClientId = (env["GITHUB_CLIENT_ID"] ?: env["GITHUB_OAUTH_CLIENT_ID"])?.takeIf { it.isNotBlank() },
         githubClientSecret = (env["GITHUB_CLIENT_SECRET"] ?: env["GITHUB_OAUTH_CLIENT_SECRET"])?.takeIf { it.isNotBlank() },

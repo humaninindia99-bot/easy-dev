@@ -390,6 +390,7 @@ fun Application.module(config: AppConfig) {
         ?: "<h1>Easy Dev companion</h1>"
     val installSh: String = object {}.javaClass.getResource("/static/install.sh")?.readText()
         ?: "#!/usr/bin/env bash\necho 'installer unavailable' >&2\nexit 1\n"
+    val cliBundle: String = object {}.javaClass.getResource("/static/easydev.mjs")?.readText() ?: ""
 
     // Deep-health upstream probe, cached + single-flight.
     val healthMutex = Mutex()
@@ -504,6 +505,10 @@ fun Application.module(config: AppConfig) {
         get("/install.sh") {
             call.response.headers.append(HttpHeaders.ContentDisposition, "inline; filename=\"install.sh\"")
             call.respondText(installSh, ContentType("text", "x-shellscript"))
+        }
+        get("/easydev.mjs") {
+            call.response.headers.append(HttpHeaders.ContentDisposition, "inline; filename=\"easydev.mjs\"")
+            call.respondText(cliBundle, ContentType("text", "javascript"))
         }
         get("/metrics") {
             val token = config.metricsToken

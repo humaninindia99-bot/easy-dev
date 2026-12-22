@@ -1,4 +1,13 @@
-import { Database } from "bun:sqlite";
+import { createRequire } from "node:module";
+// bun:sqlite under Bun; node:sqlite (Node >=22.5, e.g. Termux) otherwise.
+const Database: any = (() => {
+  const req = createRequire(import.meta.url);
+  try { return req("bun:sqlite").Database; } catch { /* node */ }
+  const { DatabaseSync } = req("node:sqlite");
+  return class extends DatabaseSync {
+    query(sql: string) { return this.prepare(sql); }
+  };
+})();
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir } from "./config.ts";

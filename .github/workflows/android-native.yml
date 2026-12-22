@@ -25,6 +25,9 @@ jobs:
         run: gradle wrapper --gradle-version 8.7
       - name: Build debug APK + unit tests
         working-directory: packages/mobile-native
+        env:
+          # Web OAuth client ID for Google sign-in (repo secret; empty = disabled)
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           set +e
           ./gradlew assembleDebug testDebugUnitTest --no-daemon > gradle.log 2>&1
@@ -40,6 +43,10 @@ jobs:
           size=$(stat -c%s packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk)
           echo "APK bytes: $size"
           test "$size" -ge 104857600
+      - name: Print APK signing SHA-1 (for Google Cloud Android OAuth client)
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-1" || true
       - uses: actions/upload-artifact@v4
         with:
           name: easy-dev-native-debug-apk

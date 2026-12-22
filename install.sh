@@ -1,97 +1,98 @@
 #!/usr/bin/env bash
 # Easy Dev CLI installer — https://easy-dev.aivern.online/install.sh
-#
 #   curl -fsSL https://easy-dev.aivern.online/install.sh | bash
-#
-# Installs Bun (if missing), downloads the Easy Dev source tarball from
-# GitHub into ~/.easydev/app, installs its dependencies, and creates
-# `easydev` / `ed` shims in ~/.local/bin. Linux & macOS.
-# Re-run any time to update. Overrides: EASYDEV_REF, EASYDEV_REPO,
-# EASYDEV_HOME, EASYDEV_INSTALL_DIR.
+# Works on Ubuntu/Debian, other Linux, macOS and Termux (Android).
+# The CLI is a single bundled JS file run by Node >= 22.5 (Bun's binary
+# cannot run on Android/Termux). Re-run any time to update.
 set -euo pipefail
 
+BASE="${EASYDEV_BASE:-https://easy-dev.aivern.online}"
 REPO="${EASYDEV_REPO:-humaninindia99-bot/easy-dev}"
-REF="${EASYDEV_REF:-master}"
+REF="${EASYDEV_REF:-main}"
 APP_HOME="${EASYDEV_HOME:-$HOME/.easydev}"
-APP_DIR="$APP_HOME/app"
-BIN_DIR="${EASYDEV_INSTALL_DIR:-$HOME/.local/bin}"
+NODE_VERSION="${EASYDEV_NODE_VERSION:-v22.14.0}"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-command -v curl >/dev/null 2>&1 || die "curl is required (e.g. sudo apt install curl / brew install curl)"
-command -v tar >/dev/null 2>&1 || die "tar is required"
+IS_TERMUX=0
+case "${PREFIX:-}" in *com.termux*) IS_TERMUX=1 ;; esac
+[ -n "${TERMUX_VERSION:-}" ] && IS_TERMUX=1
 
-# ---- 1. Bun -----------------------------------------------------------------
-export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
-if command -v bun >/dev/null 2>&1; then
-  BUN_BIN="$(command -v bun)"
-elif [ -x "$BUN_INSTALL/bin/bun" ]; then
-  BUN_BIN="$BUN_INSTALL/bin/bun"
+if [ "$IS_TERMUX" = 1 ]; then BIN_DIR="${EASYDEV_INSTALL_DIR:-$PREFIX/bin}"
+else BIN_DIR="${EASYDEV_INSTALL_DIR:-$HOME/.local/bin}"; fi
+
+command -v curl >/dev/null 2>&1 || {
+  if [ "$IS_TERMUX" = 1 ]; then pkg install -y curl; else die "curl is required"; fi
+}
+
+node_ok() { # node >= 22.5 (node:sqlite)
+  [ -n "${1:-}" ] && [ -x "$1" ] || return 1
+  "$1" -e 'const[a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=5)?0:1)' 2>/dev/null
+}
+
+# ---- 1. Node -----------------------------------------------------------------
+NODE_BIN=""
+if node_ok "$(command -v node || true)"; then NODE_BIN="$(command -v node)"
+elif node_ok "$APP_HOME/node/bin/node"; then NODE_BIN="$APP_HOME/node/bin/node"
+elif [ "$IS_TERMUX" = 1 ]; then
+  say "Installing Node.js via pkg (Termux)..."
+  pkg install -y nodejs
+  NODE_BIN="$(command -v node || true)"
+  node_ok "$NODE_BIN" || die "Termux nodejs too old/missing; run: pkg update && pkg install nodejs"
 else
-  command -v unzip >/dev/null 2>&1 \
-    || die "unzip is required to install Bun (e.g. sudo apt install unzip)"
-  say "Installing Bun..."
-  curl -fsSL https://bun.sh/install | bash
-  BUN_BIN="$BUN_INSTALL/bin/bun"
-  [ -x "$BUN_BIN" ] || die "Bun install failed (no $BUN_BIN)"
+  OS="$(uname -s)"; ARCH="$(uname -m)"
+  case "$OS" in Linux) OS=linux ;; Darwin) OS=darwin ;; *) die "unsupported OS: $OS" ;; esac
+  case "$ARCH" in x86_64|amd64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; *) die "unsupported arch: $ARCH" ;; esac
+  say "Installing Node.js $NODE_VERSION ($OS-$ARCH) into $APP_HOME/node ..."
+  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+  curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-$OS-$ARCH.tar.gz" -o "$TMP/node.tar.gz" \
+    || die "Node download failed"
+  mkdir -p "$APP_HOME/node"
+  tar -xzf "$TMP/node.tar.gz" -C "$APP_HOME/node" --strip-components=1
+  NODE_BIN="$APP_HOME/node/bin/node"
+  node_ok "$NODE_BIN" || die "installed Node failed check"
 fi
-say "Bun $("$BUN_BIN" --version) ($BUN_BIN)"
+say "Node $("$NODE_BIN" --version) ($NODE_BIN)"
 
-# ---- 2. Easy Dev source tarball from GitHub ---------------------------------
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-URL="https://github.com/$REPO/archive/refs/heads/$REF.tar.gz"
-say "Downloading Easy Dev ($REPO@$REF)..."
-curl -fsSL "$URL" -o "$TMP/easy-dev.tar.gz" || die "download failed: $URL"
-mkdir -p "$TMP/src" "$APP_HOME" "$BIN_DIR"
-tar -xzf "$TMP/easy-dev.tar.gz" -C "$TMP/src" --strip-components=1
-[ -f "$TMP/src/packages/core/src/cli.ts" ] \
-  || die "unexpected tarball layout (packages/core/src/cli.ts missing)"
+# ---- 2. Easy Dev bundle --------------------------------------------------------
+mkdir -p "$APP_HOME" "$BIN_DIR"
+say "Downloading Easy Dev CLI..."
+curl -fsSL "$BASE/easydev.mjs" -o "$APP_HOME/easydev.mjs.tmp" \
+  || curl -fsSL "https://raw.githubusercontent.com/$REPO/$REF/dist/easydev.mjs" -o "$APP_HOME/easydev.mjs.tmp" \
+  || die "CLI download failed"
+grep -q "easydev" "$APP_HOME/easydev.mjs.tmp" \
+  || die "downloaded CLI bundle looks wrong"
+mv "$APP_HOME/easydev.mjs.tmp" "$APP_HOME/easydev.mjs"
 
-say "Installing dependencies..."
-(cd "$TMP/src" && "$BUN_BIN" install --production >/dev/null)
-# The CLI needs none of the Android app trees (most of the tarball's size).
-rm -rf "$TMP/src/packages/mobile-native" "$TMP/src/packages/mobile"
-
-# Swap the fresh tree in (keeps ~/.easydev data outside app/ untouched).
-rm -rf "$APP_DIR.old"
-if [ -d "$APP_DIR" ]; then mv "$APP_DIR" "$APP_DIR.old"; fi
-mv "$TMP/src" "$APP_DIR"
-rm -rf "$APP_DIR.old"
-
-# ---- 3. Shims in ~/.local/bin -----------------------------------------------
+# ---- 3. Wrappers ----------------------------------------------------------------
 for name in easydev ed; do
   cat > "$BIN_DIR/$name" <<EOF
 #!/usr/bin/env bash
-# Easy Dev CLI shim (installed by https://easy-dev.aivern.online/install.sh)
-BUN_BIN="$BUN_BIN"
-[ -x "\$BUN_BIN" ] || BUN_BIN="\$HOME/.bun/bin/bun"
-[ -x "\$BUN_BIN" ] || BUN_BIN="\$(command -v bun || true)"
-[ -n "\$BUN_BIN" ] || { echo "error: bun not found; re-run: curl -fsSL https://easy-dev.aivern.online/install.sh | bash" >&2; exit 1; }
-exec "\$BUN_BIN" "$APP_DIR/packages/core/src/cli.ts" "\$@"
+# Easy Dev CLI (installed by $BASE/install.sh)
+NODE_BIN="$NODE_BIN"
+[ -x "\$NODE_BIN" ] || NODE_BIN="\$(command -v node || true)"
+[ -n "\$NODE_BIN" ] || { echo "error: node not found; re-run: curl -fsSL $BASE/install.sh | bash" >&2; exit 1; }
+exec "\$NODE_BIN" --no-warnings "$APP_HOME/easydev.mjs" "\$@"
 EOF
   chmod +x "$BIN_DIR/$name"
 done
 
-# ---- 4. PATH ------------------------------------------------------------------
+# ---- 4. PATH ---------------------------------------------------------------------
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)
-    say ""
     say "Note: $BIN_DIR is not on your PATH. Add it:"
     say "  export PATH=\"$BIN_DIR:\$PATH\""
     for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
       if [ -f "$rc" ] && ! grep -qs 'easydev installer' "$rc"; then
         printf '\n# easydev installer\nexport PATH="%s:$PATH"\n' "$BIN_DIR" >> "$rc"
-        say "  (added to $rc — open a new terminal to pick it up)"
+        say "  (added to $rc — open a new terminal)"
       fi
     done
     ;;
 esac
 
+VERSION="$("$BIN_DIR/easydev" --version)" || die "installed CLI failed its --version check"
 say ""
-say "Installed: $BIN_DIR/easydev and $BIN_DIR/ed"
-VERSION="$("$BIN_DIR/easydev" --version)" \
-  || die "installed CLI failed its --version check"
-say "easydev $VERSION — try: easydev --help"
+say "Installed easydev $VERSION — try: easydev --help   or just: easydev"

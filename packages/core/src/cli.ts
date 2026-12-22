@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import "./node-compat.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadAuth, removeCredential, setCredential } from "./auth.ts";
@@ -410,7 +411,8 @@ jobs:
         run: easydev github run --auto
 `;
 
-if (import.meta.main) {
+const __isMain = /(^|[\\/])(easydev|ed|cli)(\.(ts|cjs|mjs|js))?$/.test(process.argv[1] ?? "");
+if (__isMain) {
   main().catch((e) => { console.error(`Error: ${(e as Error).message}`); process.exit(1); });
 }
 export { configDir };
