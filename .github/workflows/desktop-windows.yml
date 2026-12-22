@@ -1,0 +1,35 @@
+name: Desktop Windows
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Use sample-11 logo icon if present
+        shell: pwsh
+        run: |
+          if (Test-Path packaging/icon.ico) { Copy-Item packaging/icon.ico packages/desktop/build/icon.ico -Force }
+          if (Test-Path packaging/icon.png) { Copy-Item packaging/icon.png packages/desktop/build/icon.png -Force }
+      - name: Install and build NSIS installer
+        working-directory: packages/desktop
+        run: |
+          npm install
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-dev-windows-installer
+          path: packages/desktop/dist/*.exe
+      - name: Attach to release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/desktop/dist/*.exe

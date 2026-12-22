@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Easy Dev Terminal</title>
+<style>body{margin:0;background:#0d0c0a;color:#e8e4d8;font-family:Consolas,monospace}
+#bar{padding:8px 12px;background:#141210;color:#c8f542;font-weight:bold}
+#out{white-space:pre-wrap;word-break:break-all;padding:12px;height:calc(100vh - 90px);overflow:auto;font-size:14px}
+#row{display:flex;gap:8px;padding:8px}input{flex:1;background:#1c1a16;color:#fff;border:1px solid #3a362c;border-radius:8px;padding:10px;font-family:inherit}
+button{background:#c8f542;border:0;border-radius:8px;padding:10px 16px;font-weight:bold;cursor:pointer}</style></head>
+<body><div id="bar">easy_dev_ Terminal — type <b>easydev</b> for the CLI</div><div id="out"></div>
+<div id="row"><input id="in" placeholder="Command…" autofocus><button id="cli">Run easydev</button></div>
+<script>
+const out=document.getElementById('out'),inp=document.getElementById('in');
+const strip=s=>s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'');
+window.easydev.onTermData(d=>{out.textContent+=strip(d);out.scrollTop=out.scrollHeight;});
+inp.addEventListener('keydown',e=>{if(e.key==='Enter'){window.easydev.termInput(inp.value+'\r\n');inp.value='';}
+if(e.key==='c'&&e.ctrlKey)window.easydev.termInput('\x03');});
+document.getElementById('cli').onclick=()=>window.easydev.termInput('easydev\r\n');
+</script></body></html>
