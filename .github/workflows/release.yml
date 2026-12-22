@@ -12,8 +12,8 @@ jobs:
         include:
           - { os: ubuntu-latest, target: bun-linux-x64, name: easydev-linux-x64 }
           - { os: ubuntu-latest, target: bun-linux-arm64, name: easydev-linux-arm64 }
-          - { os: macos-latest, target: bun-darwin-arm64, name: easydev-darwin-arm64 }
-          - { os: macos-latest, target: bun-darwin-x64, name: easydev-darwin-x64 }
+          - { os: ubuntu-latest, target: bun-darwin-arm64, name: easydev-darwin-arm64 }
+          - { os: ubuntu-latest, target: bun-darwin-x64, name: easydev-darwin-x64 }
           - { os: windows-latest, target: bun-windows-x64, name: easydev-windows-x64.exe }
     runs-on: ${{ matrix.os }}
     steps:
