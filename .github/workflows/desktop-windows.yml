@@ -2,7 +2,6 @@ name: Desktop Windows
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -30,8 +29,3 @@ jobs:
         with:
           name: easy-dev-windows-installer
           path: packages/desktop/dist/*.exe
-      - name: Attach to release on tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: packages/desktop/dist/*.exe

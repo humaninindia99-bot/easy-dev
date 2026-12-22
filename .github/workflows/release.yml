@@ -7,6 +7,7 @@ permissions:
 jobs:
   binaries:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, target: bun-linux-x64, name: easydev-linux-x64 }
@@ -30,6 +31,97 @@ jobs:
           --windows-publisher="Easy Dev"
           --windows-version=1.0.0.0
           --outfile dist/${{ matrix.name }}
-      - uses: softprops/action-gh-release@v2
+      - name: Build Node bundle (easydev.mjs, once)
+        if: matrix.name == 'easydev-linux-x64'
+        run: bun build packages/core/src/cli.ts --target=node --outfile dist/easydev.mjs
+      - uses: actions/upload-artifact@v4
         with:
-          files: dist/*
+          name: release-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Generate Gradle wrapper
+        working-directory: packages/mobile-native
+        run: gradle wrapper --gradle-version 8.7
+      - name: Build debug APK + unit tests
+        working-directory: packages/mobile-native
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          set +e
+          ./gradlew assembleDebug testDebugUnitTest --no-daemon > gradle.log 2>&1
+          code=$?
+          tail -100 gradle.log
+          if [ $code -ne 0 ]; then
+            grep -E '^e:|error:|FAILURE|What went wrong|FAILED' gradle.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $code
+          fi
+      - name: Verify APK size and stage as easy-dev.apk
+        run: |
+          ls -lh packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk
+          size=$(stat -c%s packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk)
+          echo "APK bytes: $size"
+          test "$size" -ge 104857600
+          mkdir -p dist
+          cp packages/mobile-native/app/build/outputs/apk/debug/app-debug.apk dist/easy-dev.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-apk
+          path: dist/easy-dev.apk
+          if-no-files-found: error
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Use sample-11 logo icon if present
+        shell: pwsh
+        run: |
+          if (Test-Path packaging/icon.ico) { Copy-Item packaging/icon.ico packages/desktop/build/icon.ico -Force }
+          if (Test-Path packaging/icon.png) { Copy-Item packaging/icon.png packages/desktop/build/icon.png -Force }
+      - name: Install and build NSIS installer
+        working-directory: packages/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-installer
+          path: packages/desktop/dist/*.exe
+          if-no-files-found: error
+  publish:
+    needs: [binaries, android, windows-installer]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: artifacts
+          merge-multiple: true
+      - name: List release files
+        run: ls -lh artifacts/
+      - name: Publish single release upload
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          fail_on_unmatched_files: true
