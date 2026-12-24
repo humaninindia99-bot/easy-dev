@@ -223,7 +223,7 @@ fun Route.googleAuthRoutes(
         val client = if (call.request.queryParameters["client"] == "android") "android" else "web"
         if (provider !in setOf("google", "github") || !oauthConfigured(config, provider)) {
             return@get call.respondText(
-                "<h1>Sign-in unavailable</h1><p>$provider OAuth is not configured on this server.</p>",
+                oauthResultPage(false, "Sign-in unavailable", "<p>${escHtml(provider)} OAuth is not configured on this server.</p>"),
                 ContentType.Text.Html, HttpStatusCode.NotImplemented,
             )
         }
@@ -233,7 +233,7 @@ fun Route.googleAuthRoutes(
         val callback = "${publicOrigin(call, config)}/auth/oauth/$provider/callback"
         val authUrl = oauthAuthUrl(config, provider, callback, state, pkceChallenge(verifier))
             ?: return@get call.respondText(
-                "<h1>Sign-in unavailable</h1>", ContentType.Text.Html, HttpStatusCode.NotImplemented,
+                oauthResultPage(false, "Sign-in unavailable", "<p>Go back to Easy Dev and try again.</p>"), ContentType.Text.Html, HttpStatusCode.NotImplemented,
             )
         call.respondRedirect(authUrl)
     }
@@ -278,7 +278,7 @@ fun Route.googleAuthRoutes(
             flow == null || flow.provider != provider
         ) {
             return@get call.respondText(
-                "<h1>Sign-in failed</h1><p>Missing/expired state or code. Go back to Easy Dev and try again.</p>",
+                oauthResultPage(false, "Sign-in failed", "<p>Missing/expired state or code. Go back to Easy Dev and try again.</p>"),
                 ContentType.Text.Html, HttpStatusCode.BadRequest,
             )
         }
@@ -368,13 +368,13 @@ fun Route.googleAuthRoutes(
         val finalUser = user
         if (finalUser == null) {
             return@get call.respondText(
-                "<h1>Sign-in failed</h1><p>Could not verify your $provider account. Try again from Easy Dev.</p>",
+                oauthResultPage(false, "Sign-in failed", "<p>Could not verify your ${escHtml(provider)} account. Try again from Easy Dev.</p>"),
                 ContentType.Text.Html, HttpStatusCode.BadGateway,
             )
         }
         if (finalUser.banned) {
             return@get call.respondText(
-                "<h1>Sign-in failed</h1><p>This account is banned.</p>",
+                oauthResultPage(false, "Sign-in failed", "<p>This account is banned.</p>"),
                 ContentType.Text.Html, HttpStatusCode.Forbidden,
             )
         }
@@ -387,11 +387,14 @@ fun Route.googleAuthRoutes(
         io { db.saveOAuthExchange(hashToken(exchangeCode), provider, finalUser.id, ttlMs = 5 * 60 * 1000) }
         val origin = publicOrigin(call, config)
         call.respondText(
-            "<h1>Signed in ✓</h1><p>Returning to Easy Dev… If this tab stays open, copy this one-time code " +
-                "into the app:</p><p><code>${escHtml(exchangeCode)}</code></p>" +
-                "<script>try{if(window.opener){window.opener.postMessage(" +
-                "{type:'easydev-oauth',provider:'$provider',code:'$exchangeCode'},'${escHtml(origin)}');" +
-                "setTimeout(function(){window.close()},600);}}catch(e){}</script>",
+            oauthResultPage(
+                true, "Signed in",
+                "<p>Returning to Easy Dev… If this tab stays open, copy this one-time code " +
+                    "into the app:</p><code>${escHtml(exchangeCode)}</code>" +
+                    "<script>try{if(window.opener){window.opener.postMessage(" +
+                    "{type:'easydev-oauth',provider:'$provider',code:'$exchangeCode'},'${escHtml(origin)}');" +
+                    "setTimeout(function(){window.close()},600);}}catch(e){}</script>",
+            ),
             ContentType.Text.Html,
         )
     }

@@ -79,6 +79,8 @@ data class ProviderDef(
     val models: Map<String, String>,
     val needsKey: Boolean = true,
     val docsUrl: String? = null,
+    /** Honest free-tier terms (trial/eval/region/data caveats), shown in Connect AI. */
+    val note: String? = null,
 )
 
 /** All free-agent alias ids (cloud + local catalog, see Catalog.kt). */
@@ -103,16 +105,42 @@ val ALIAS_META: Map<String, Triple<String, List<String>, List<String>>> = mapOf(
     "auto" to Triple("Auto-pick (vision if images, code if tools, else fast)", listOf("free", "auto"), listOf("chat", "tools", "vision", "streaming")),
 )
 
-/** Fallback order of providers per alias. Packet/Coarena are late fallbacks. */
+/**
+ * Fallback order of providers per alias. Packet is a late fallback.
+ * Trial/evaluation-only and tiny-quota providers sit late; keyless
+ * anonymous tiers (Kilo/OVHcloud, opt-in via *_KEYLESS_ENABLED) sit before
+ * paid BYOK providers but after keyed free tiers. GitHub Models was retired
+ * 2026-07-30, so "github" is deliberately absent: it stays in the catalog
+ * only for GitHub OAuth identity linking, never for inference routing.
+ */
 val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
     // A user's own connected key always goes first (see candidatesFor);
     // this order only ranks providers within the own/pooled groups.
     // Coarena first: it is the proven fast route on this deployment (HRMP
     // answers in ~1s through it); Packet is a late fallback (403-prone).
-    "fast" to listOf("coarena", "groq", "cerebras", "gemini", "cloudflare", "mistral", "openrouter", "github", "openai", "anthropic", "deepseek", "xai", "packet", "ollama"),
-    "code" to listOf("coarena", "groq", "gemini", "openrouter", "cerebras", "mistral", "cloudflare", "github", "openai", "anthropic", "deepseek", "xai", "packet", "ollama"),
-    "vision" to listOf("gemini", "groq", "openrouter", "cloudflare", "mistral", "github", "openai", "anthropic", "xai", "ollama"),
-    "reasoning" to listOf("openrouter", "gemini", "groq", "cloudflare", "cerebras", "github", "mistral", "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama"),
+    "fast" to listOf(
+        "coarena", "groq", "gemini", "zai", "cloudflare", "openrouter", "cerebras",
+        "sambanova", "nvidia", "kilo", "modelscope", "siliconflow", "cohere", "aion",
+        "llm7", "scaleway", "huggingface", "pollinations-text", "ovh", "mistral",
+        "openai", "anthropic", "deepseek", "xai", "packet", "ollama",
+    ),
+    "code" to listOf(
+        "coarena", "groq", "gemini", "zai", "openrouter", "kilo", "nvidia", "modelscope",
+        "cloudflare", "cerebras", "sambanova", "siliconflow", "cohere", "scaleway",
+        "huggingface", "llm7", "aion", "pollinations-text", "ovh", "mistral",
+        "openai", "anthropic", "deepseek", "xai", "packet", "ollama",
+    ),
+    "vision" to listOf(
+        "gemini", "zai", "openrouter", "kilo", "nvidia", "sambanova", "cloudflare",
+        "cerebras", "modelscope", "cohere", "scaleway", "ovh", "mistral",
+        "openai", "anthropic", "xai", "ollama",
+    ),
+    "reasoning" to listOf(
+        "openrouter", "gemini", "groq", "nvidia", "kilo", "zai", "cloudflare", "cerebras",
+        "sambanova", "modelscope", "cohere", "siliconflow", "aion", "scaleway",
+        "huggingface", "llm7", "pollinations-text", "ovh", "mistral",
+        "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama",
+    ),
 )
 
 /** A user's own connected provider (Connect AI): key + optional base/model overrides. */
@@ -123,14 +151,15 @@ data class OwnProviderKey(
 )
 
 fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
+    fun envPrefix(id: String): String = id.uppercase().replace('-', '_')
     fun base(id: String, default: String): String =
-        env["${id.uppercase()}_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: default
+        env["${envPrefix(id)}_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/') ?: default
     fun model(id: String, alias: String, default: String): String =
-        env["${id.uppercase()}_MODEL_${alias.uppercase()}"]?.takeIf { it.isNotBlank() } ?: default
+        env["${envPrefix(id)}_MODEL_${alias.uppercase()}"]?.takeIf { it.isNotBlank() } ?: default
     fun def(
         id: String, name: String, defaultBase: String, keyVars: List<String>,
         fast: String?, code: String?, vision: String?, reasoning: String?,
-        needsKey: Boolean = true, docs: String? = null,
+        needsKey: Boolean = true, docs: String? = null, note: String? = null,
     ): ProviderDef {
         val models = buildMap {
             fast?.let { put("fast", model(id, "fast", it)) }
@@ -138,41 +167,142 @@ fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
             vision?.let { put("vision", model(id, "vision", it)) }
             reasoning?.let { put("reasoning", model(id, "reasoning", it)) }
         }
-        return ProviderDef(id, name, base(id, defaultBase), keyVars, models, needsKey, docs)
+        return ProviderDef(id, name, base(id, defaultBase), keyVars, models, needsKey, docs, note)
     }
     val cloudflareAccount = env["CLOUDFLARE_ACCOUNT_ID"]?.takeIf { it.isNotBlank() }
     val ollamaBase = env["OLLAMA_BASE_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/')
         ?.let { if (it.endsWith("/v1")) it else "$it/v1" } ?: "http://127.0.0.1:11434/v1"
     return listOf(
         def("groq", "Groq", "https://api.groq.com/openai/v1", listOf("GROQ_API_KEYS", "GROQ_API_KEY"),
-            "llama-3.1-8b-instant", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
-            "deepseek-r1-distill-llama-70b", docs = "https://console.groq.com/keys"),
+            // Llama 3.1/3.3 + R1-distill shut down on Groq (2026-08-16 /
+            // 2025-10-02); gpt-oss is the free-plan replacement. No current
+            // free vision model, so vision is intentionally absent.
+            "openai/gpt-oss-20b", "openai/gpt-oss-120b", null,
+            "openai/gpt-oss-120b", docs = "https://console.groq.com/keys",
+            note = "Free plan with per-model daily limits; no card. Current free models are gpt-oss-20b/120b."),
         def("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
             listOf("GEMINI_API_KEYS", "GEMINI_API_KEY", "GOOGLE_AI_API_KEYS"),
-            "gemini-2.0-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.5-pro",
-            docs = "https://aistudio.google.com/apikey"),
+            // Gemini 2.0 shut down and 2.5 Flash/Pro left AI Studio/free
+            // tier in 2026; 3.5 Flash-Lite / 3.8 Flash are the successors.
+            "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash",
+            docs = "https://aistudio.google.com/apikey",
+            note = "Free tier in Google AI Studio (rate-limited, region-dependent). Free-tier data may be used to improve Google products."),
         def("openrouter", "OpenRouter", "https://openrouter.ai/api/v1",
             listOf("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"),
-            "google/gemini-2.0-flash-exp:free", "deepseek/deepseek-chat-v3-0324:free",
-            "meta-llama/llama-3.2-11b-vision-instruct:free", "deepseek/deepseek-r1:free",
-            docs = "https://openrouter.ai/keys"),
+            // :free lineup rotates; these were listed 2026-12-21. Override
+            // with OPENROUTER_MODEL_* (or openrouter/free) when it churns.
+            "nvidia/nemotron-3.5-lightning:free", "recursive/flint-v1.1:free",
+            "google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
+            docs = "https://openrouter.ai/keys",
+            note = ":free models are $0 but capped (about 20/min, 50/day until $10 lifetime credit). The free lineup rotates."),
         def("cloudflare", "Cloudflare Workers AI",
             if (cloudflareAccount != null) "https://api.cloudflare.com/client/v4/accounts/$cloudflareAccount/ai/v1"
             else "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
             listOf("CLOUDFLARE_API_TOKENS", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEYS"),
-            "@cf/meta/llama-3.1-8b-instruct", "@cf/qwen/qwen2.5-coder-32b-instruct",
-            "@cf/meta/llama-3.2-11b-vision-instruct", "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
-            docs = "https://dash.cloudflare.com/profile/api-tokens"),
+            "@cf/openai/gpt-oss-20b", "@cf/qwen/qwen2.5-coder-32b-instruct",
+            "@cf/google/gemma-4-26b-a4b-it", "@cf/openai/gpt-oss-120b",
+            docs = "https://dash.cloudflare.com/profile/api-tokens",
+            note = "Workers Free includes 10,000 Neurons/day shared across models. Needs CLOUDFLARE_ACCOUNT_ID plus a token."),
         def("mistral", "Mistral", "https://api.mistral.ai/v1", listOf("MISTRAL_API_KEYS", "MISTRAL_API_KEY"),
-            "mistral-small-latest", "codestral-latest", "pixtral-12b-2409", "mistral-medium-latest",
-            docs = "https://console.mistral.ai/api-keys"),
+            // No free API tier since Nov 2026 (Free mode is browser-only);
+            // Codestral retires 2026-12-31. Kept as paid BYOK, late fallback.
+            "mistral-small-latest", "mistral-small-latest", "mistral-small-latest", "mistral-large-latest",
+            docs = "https://console.mistral.ai/api-keys",
+            note = "Paid API: Mistral Free mode no longer includes API access, so a key needs billing/prepaid credits."),
         def("cerebras", "Cerebras", "https://api.cerebras.ai/v1", listOf("CEREBRAS_API_KEYS", "CEREBRAS_API_KEY"),
-            "llama3.1-8b", "llama-3.3-70b", null, "qwen-3-32b",
-            docs = "https://cloud.cerebras.ai"),
-        def("github", "GitHub Models", "https://models.github.ai/inference",
+            // Old Llama/Qwen ids deprecated in 2026; no permanent free
+            // tier any more (one-time $5/30-day trial after adding a card).
+            "gpt-oss-120b", "gpt-oss-120b", "qwen-3.8-27b", "gpt-oss-120b",
+            docs = "https://cloud.cerebras.ai",
+            note = "Trial only: one-time $5 credit for 30 days after adding a payment method; no permanent free tier."),
+        def("github", "GitHub (identity only)", "https://models.github.ai/inference",
             listOf("GITHUB_MODELS_TOKEN", "GITHUB_MODELS_TOKENS"),
             "openai/gpt-4o-mini", "openai/gpt-4o", "openai/gpt-4o", "openai/o4-mini",
-            docs = "https://github.com/settings/tokens"),
+            docs = "https://github.com/settings/tokens",
+            note = "GitHub Models was retired 2026-07-30 (playground, catalog and inference API gone). " +
+                "GitHub OAuth here only links your GitHub identity; it does not provide model inference and never routes chat."),
+        // ---- additional free-tier providers (verified Dec 2026 against
+        // provider docs/directories; see packages/companion/README.md).
+        // A provider only joins the pool when its key env var is set (or,
+        // for the two official keyless tiers, *_KEYLESS_ENABLED=true), so
+        // nothing here is "connected" by default or uses shared keys.
+        def("zai", "Z.ai (GLM)", "https://api.z.ai/api/paas/v4",
+            listOf("ZAI_API_KEYS", "ZAI_API_KEY", "Z_AI_API_KEY"),
+            "glm-4.5-flash", "glm-4.7-flash", "glm-4.6v-flash", "glm-4.7-flash",
+            docs = "https://z.ai/manage-apikey/apikey-list",
+            note = "GLM-4.5-Flash, GLM-4.7-Flash and GLM-4.6V-Flash are priced Free ($0 in/out); other GLM models on the same key are billed. Concurrency-limited."),
+        def("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1",
+            listOf("NVIDIA_API_KEYS", "NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"),
+            "openai/gpt-oss-20b", "deepseek-ai/deepseek-v4.1-flash",
+            "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-ultra-550b-a55b",
+            docs = "https://build.nvidia.com/models",
+            note = "Free Endpoint models for prototyping under NVIDIA API Trial Terms (rate-limited, some regions excluded, do not send confidential data). Only models marked Free Endpoint are free."),
+        def("sambanova", "SambaNova Cloud", "https://api.sambanova.ai/v1",
+            listOf("SAMBANOVA_API_KEYS", "SAMBANOVA_API_KEY"),
+            "gpt-oss-120b", "gpt-oss-120b", "gemma-4-31B-it", "gpt-oss-120b",
+            docs = "https://cloud.sambanova.ai/apis",
+            note = "Free tier (no payment method): 20 requests/day and 200k tokens/day per model. SambaCloud models are Preview/evaluation-only and can be removed at short notice."),
+        def("kilo", "Kilo AI Gateway (free models)", "https://ai-gateway.kilo.ai/api/v1",
+            listOf("KILO_API_KEYS", "KILO_API_KEY"),
+            "kilo-auto/free", "kilo-auto/free", "nvidia/nemotron-3.5-super-vl:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            needsKey = false, docs = "https://kilo.ai/docs/gateway/authentication",
+            note = "Official anonymous access to free models (per-IP limits; a Kilo key raises them per account). " +
+                "Free routes may log prompts/outputs and use them for improvement, incl. NVIDIA trial endpoints: no personal/confidential data. " +
+                "Pooled keyless use is opt-in: set KILO_KEYLESS_ENABLED=true."),
+        def("modelscope", "ModelScope API-Inference", "https://api-inference.modelscope.cn/v1",
+            listOf("MODELSCOPE_API_KEYS", "MODELSCOPE_API_KEY", "MODELSCOPE_ACCESS_TOKEN"),
+            "Qwen/Qwen3.5-35B-A3B", "Qwen/Qwen3.5-35B-A3B", "Qwen/Qwen3.5-35B-A3B",
+            "deepseek-ai/DeepSeek-V4-Pro-0813",
+            docs = "https://modelscope.cn/my/myaccesstoken",
+            note = "Free API-Inference for registered users (daily call caps), but requires binding an Alibaba Cloud account with real-name verification; positioned for development/testing, no SLA."),
+        def("siliconflow", "SiliconFlow (China free models)", "https://api.siliconflow.cn/v1",
+            listOf("SILICONFLOW_API_KEYS", "SILICONFLOW_API_KEY", "SILICONFLOW_CN_API_KEY"),
+            "Qwen/Qwen3-8B", "Qwen/Qwen3-8B", null, "THUDM/GLM-Z1-9B-0414",
+            docs = "https://cloud.siliconflow.cn/account/ak",
+            note = "Zero-priced small models on the China platform only, after real-name verification with accepted CN/HK/Macau/Taiwan documents; the free roster rotates. " +
+                "International api.siliconflow.com is pay-as-you-go (override SILICONFLOW_BASE_URL)."),
+        def("cohere", "Cohere (trial key)", "https://api.cohere.com/compatibility/v1",
+            listOf("COHERE_API_KEYS", "COHERE_API_KEY"),
+            "command-r7b-12-2024", "command-a-03-2025", "command-a-vision-07-2025",
+            "command-a-reasoning-08-2025",
+            docs = "https://dashboard.cohere.com/api-keys",
+            note = "Free trial key: 1,000 API calls/month, 20 chat requests/min per model. Trial keys are for evaluation/personal use, not production or commercial use."),
+        def("aion", "Aion Labs", "https://api.aionlabs.ai/v1",
+            listOf("AION_API_KEYS", "AION_LABS_API_KEY", "AIONLABS_API_KEY"),
+            "aion-labs/aion-3.5-mini", "aion-labs/aion-3.5-mini", null, "aion-labs/aion-2.0",
+            docs = "https://www.aionlabs.ai/app/api-keys/",
+            note = "Free tier with a small daily token allowance (about 20k tokens/day); API keys activate after verifying a payment card (never charged). Models are tuned for roleplay/storytelling."),
+        def("llm7", "LLM7.io", "https://api.llm7.io/v1",
+            listOf("LLM7_API_KEYS", "LLM7_API_KEY", "LLM7_TOKEN"),
+            "gpt-oss:20b", "codestral-latest", null, "gpt-oss:120b",
+            docs = "https://dash.llm7.io",
+            note = "A few models still answer on a small unpublished free allowance, but LLM7 no longer publishes a free plan/limits and the rest is pay-as-you-go; expect 429s. Not keyless here on purpose."),
+        def("scaleway", "Scaleway Generative APIs", "https://api.scaleway.ai/v1",
+            listOf("SCALEWAY_API_KEYS", "SCALEWAY_API_KEY", "SCW_SECRET_KEY"),
+            "gpt-oss-120b", "deepseek-v4.1-flash-1017", "mistral-small-3.2-24b-instruct-2506",
+            "gpt-oss-120b",
+            docs = "https://www.scaleway.com/en/docs/generative-apis/",
+            note = "One-time free allowance of 1M tokens (then per-token billing); a validated payment method is required for the account."),
+        def("huggingface", "Hugging Face Inference Providers", "https://router.huggingface.co/v1",
+            listOf("HUGGINGFACE_API_KEYS", "HF_TOKEN", "HUGGINGFACE_API_KEY", "HF_API_KEY"),
+            "openai/gpt-oss-120b", "openai/gpt-oss-120b", null, "openai/gpt-oss-120b",
+            docs = "https://huggingface.co/settings/tokens",
+            note = "No free credits for free accounts any more: routed inference needs bought credits or PRO included credits. Token needs the Inference Providers permission."),
+        def("pollinations-text", "Pollinations (text)", "https://gen.pollinations.ai/v1",
+            listOf("POLLINATIONS_TEXT_API_KEYS", "POLLINATIONS_TEXT_API_KEY", "POLLINATIONS_API_KEY"),
+            "openai/gpt-5.4-nano", "deepseek/deepseek-v4.1-flash-1017", null,
+            "deepseek/deepseek-v4.1-flash-1017",
+            docs = "https://enter.pollinations.ai/keys",
+            note = "Keyed Pollinations text API: generation spends account Pollen/Quest balance and model pricing varies, so it is not guaranteed free. " +
+                "Separate from image generation (POLLINATIONS_TOKEN is not reused here)."),
+        def("ovh", "OVHcloud AI Endpoints", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+            listOf("OVH_API_KEYS", "OVH_API_KEY", "OVH_AI_ENDPOINTS_ACCESS_TOKEN", "AI_ENDPOINT_API_KEY"),
+            "gpt-oss-20b", "Meta-Llama-3_3-70B-Instruct", "Qwen2.5-VL-72B-Instruct", "gpt-oss-120b",
+            needsKey = false,
+            docs = "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started",
+            note = "Official anonymous tier: 2 requests/min per IP per model. With an API key, chat models are billed per token (key needs a Public Cloud project with payment method). " +
+                "Pooled keyless use is opt-in: set OVH_KEYLESS_ENABLED=true."),
         // Premium API-key providers. Official APIs only: a ChatGPT Plus or
         // Claude Pro *subscription* cannot be connected directly (no official
         // OAuth/API for third-party apps) — users connect an OpenAI/Anthropic
@@ -245,9 +375,16 @@ class ProviderPool(env: Map<String, String>) {
         val keys = def.keyEnvVars.flatMap { varName ->
             env[varName]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
         }.distinct().map { KeyState(it) }
+        val keylessEnabled = env["${def.id.uppercase().replace('-', '_')}_KEYLESS_ENABLED"]
+            ?.trim()?.lowercase() in setOf("true", "1", "yes")
         val configured = when {
             def.id == "ollama" -> env["OLLAMA_BASE_URL"]?.isNotBlank() == true
             def.id == "cloudflare" -> keys.isNotEmpty() && env["CLOUDFLARE_ACCOUNT_ID"]?.isNotBlank() == true
+            // Official keyless tiers (Kilo/OVHcloud) join the pool only
+            // when the operator opts in or supplies a key: anonymous
+            // quotas are per-IP and some routes log prompts, so this is
+            // never silently on. No shared/fake keys are ever sent.
+            !def.needsKey -> keys.isNotEmpty() || keylessEnabled
             else -> keys.isNotEmpty()
         }
         ProviderState(def, keys, configured)
@@ -259,7 +396,7 @@ class ProviderPool(env: Map<String, String>) {
     /** Aliases that have at least one configured provider (pool or user keys). */
     fun availableAliases(userProviderIds: Set<String> = emptySet()): List<String> =
         listOf("fast", "code", "vision", "reasoning").filter { short ->
-            candidatesFor(short, emptyMap()).isNotEmpty() ||
+            providers.any { it.configured && it.def.models.containsKey(short) } ||
                 ALIAS_PROVIDER_ORDER[short].orEmpty().any { it in userProviderIds && byId[it]?.def?.models?.containsKey(short) == true }
         }
 
@@ -347,6 +484,8 @@ class ProviderPool(env: Map<String, String>) {
                 put("id", state.def.id)
                 put("name", state.def.name)
                 put("configured", state.configured)
+                put("needsKey", state.def.needsKey)
+                state.def.note?.let { put("note", it) }
                 put("keys", state.keys.size)
                 put("healthyKeys", state.healthyKeys())
                 put("successes", state.keys.sumOf { it.successes })

@@ -1,16 +1,41 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Easy Dev Terminal</title>
-<style>body{margin:0;background:#0d0c0a;color:#e8e4d8;font-family:Consolas,monospace}
-#bar{padding:8px 12px;background:#141210;color:#c8f542;font-weight:bold}
-#out{white-space:pre-wrap;word-break:break-all;padding:12px;height:calc(100vh - 90px);overflow:auto;font-size:14px}
-#row{display:flex;gap:8px;padding:8px}input{flex:1;background:#1c1a16;color:#fff;border:1px solid #3a362c;border-radius:8px;padding:10px;font-family:inherit}
-button{background:#c8f542;border:0;border-radius:8px;padding:10px 16px;font-weight:bold;cursor:pointer}</style></head>
-<body><div id="bar">easy_dev_ Terminal — type <b>easydev</b> for the CLI</div><div id="out"></div>
-<div id="row"><input id="in" placeholder="Command…" autofocus><button id="cli">Run easydev</button></div>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Easy Dev Terminal</title>
+<style>
+:root{--bg:#0F0D0B;--bar:#171512;--inset:#1C1A16;--border:#3A362C;--border-strong:#4A4438;
+ --text:#EDE8DC;--muted:#ACA28F;--accent:#C8F542;--on-accent:#1B2104}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);height:100dvh;display:flex;flex-direction:column;
+ font-family:Consolas,ui-monospace,SFMono-Regular,Menlo,monospace}
+#bar{display:flex;align-items:center;gap:9px;padding:10px 14px;background:var(--bar);
+ border-bottom:1px solid var(--border);font-size:13px;color:var(--muted)}
+#bar .brand{color:var(--accent);font-weight:700}
+#bar svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.5;
+ stroke-linecap:round;stroke-linejoin:round;flex:none}
+#out{flex:1;min-height:0;white-space:pre-wrap;word-break:break-all;padding:14px;overflow:auto;
+ font-size:14px;line-height:1.6}
+#row{display:flex;gap:8px;padding:10px;border-top:1px solid var(--border);background:var(--bar)}
+input{flex:1;min-width:0;background:var(--inset);color:var(--text);border:1px solid var(--border);
+ border-radius:8px;padding:10px 12px;min-height:42px;font:inherit;font-size:14px}
+input::placeholder{color:var(--muted)}
+input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(200,245,66,.16)}
+button{background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;
+ padding:10px 16px;min-height:42px;font:inherit;font-weight:700;cursor:pointer;flex:none}
+button:hover{filter:brightness(1.06)}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head>
+<body>
+<div id="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg><span class="brand">easy_dev_</span><span>Terminal — type <b>easydev</b> for the CLI</span></div>
+<div id="out" role="log" aria-label="Terminal output"></div>
+<div id="row"><input id="in" placeholder="Command…" aria-label="Terminal command" autocomplete="off" autofocus><button id="cli" type="button">Run easydev</button></div>
 <script>
 const out=document.getElementById('out'),inp=document.getElementById('in');
 const strip=s=>s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'');
 window.easydev.onTermData(d=>{out.textContent+=strip(d);out.scrollTop=out.scrollHeight;});
 inp.addEventListener('keydown',e=>{if(e.key==='Enter'){window.easydev.termInput(inp.value+'\r\n');inp.value='';}
 if(e.key==='c'&&e.ctrlKey)window.easydev.termInput('\x03');});
-document.getElementById('cli').onclick=()=>window.easydev.termInput('easydev\r\n');
+document.getElementById('cli').onclick=()=>{window.easydev.termInput('easydev\r\n');inp.focus();};
 </script></body></html>

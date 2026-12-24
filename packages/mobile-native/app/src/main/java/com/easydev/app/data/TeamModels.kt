@@ -6,6 +6,9 @@ package com.easydev.app.data
  * Ids are Strings on purpose: the companion may use numeric or uuid ids and
  * the client must round-trip either without loss. Parsing lives in
  * network/TeamApi.kt and is tolerant of field-name aliases.
+ *
+ * The `emoji` field name is kept for API compatibility; its value is now an
+ * avatar icon key ("bot", "code", …) rendered as a line glyph, never emoji.
  */
 data class TeamBot(
     val id: String,

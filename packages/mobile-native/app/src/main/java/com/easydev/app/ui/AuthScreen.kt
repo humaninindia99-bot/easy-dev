@@ -15,10 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.sp
 import android.content.Intent
 import android.net.Uri
@@ -195,10 +200,19 @@ fun AuthScreen(state: UiState, vm: AppViewModel) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
 
-        TextButton(onClick = { showAdvanced = !showAdvanced }) {
+        TextButton(
+            onClick = { showAdvanced = !showAdvanced },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Icon(
+                if (showAdvanced) Icons.Filled.KeyboardArrowDown
+                else Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(4.dp))
             Text(
-                "${if (showAdvanced) "▾" else "▸"} ${Strings.t(lang, "companion_url")}: " +
-                    companionUrl.ltrIsolate(),
+                "${Strings.t(lang, "companion_url")}: " + companionUrl.ltrIsolate(),
                 fontSize = 12.sp, fontFamily = JetBrainsMono,
             )
         }

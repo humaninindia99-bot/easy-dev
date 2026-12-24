@@ -78,11 +78,19 @@ fun connectCatalog(config: AppConfig): List<ProviderCatalogEntry> {
             needsKey = def.needsKey, docsUrl = def.docsUrl,
             oauth = oauthProvider != null,
             authMethods = buildList {
-                if (def.id == "ollama") add("local") else add("api_key")
+                when {
+                    def.id == "ollama" -> add("local")
+                    // Official keyless tiers (Kilo/OVHcloud): a key is
+                    // optional and only raises limits / changes billing.
+                    !def.needsKey -> { add("none"); add("api_key") }
+                    else -> add("api_key")
+                }
                 if (oauthProvider != null) add("oauth")
             },
             oauthConfigured = oauthProvider?.let { oauthConfigured(config, it) } ?: false,
-            note = when (def.id) {
+            // ProviderDef.note carries the honest free-tier terms (trial /
+            // evaluation / region / data caveats) for the free providers.
+            note = def.note ?: when (def.id) {
                 "openai" -> "Official OpenAI API key. A ChatGPT Plus subscription alone cannot be connected (see chatgpt-plus)."
                 "anthropic" -> "Official Anthropic API key. A Claude Pro subscription alone cannot be connected (see claude-pro)."
                 "gemini" -> "Gemini API key from Google AI Studio. Google OAuth links your Google identity for sign-in; it does not grant a Gemini API key."
@@ -204,6 +212,44 @@ internal fun publicOrigin(call: ApplicationCall, config: AppConfig): String =
 
 internal fun escHtml(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;")
     .replace(">", "&gt;").replace("\"", "&quot;")
+
+/**
+ * Standalone OAuth result page (success/failure) in the web design tokens:
+ * warm surface, one line SVG status icon, no emoji. [bodyHtml] is trusted
+ * markup built by the caller (escape user data with [escHtml]).
+ */
+internal fun oauthResultPage(ok: Boolean, title: String, bodyHtml: String): String {
+    val icon = if (ok) {
+        "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8.5 12.5 2.5 2.5 4.5-5.5\"/>"
+    } else {
+        "<path d=\"m21.7 18.4-8-14A2 2 0 0 0 12 3.4a2 2 0 0 0-1.7 1l-8 14A2 2 0 0 0 4 21.5h16a2 2 0 0 0 1.7-3.1z\"/>" +
+            "<path d=\"M12 9v4M12 17h.01\"/>"
+    }
+    return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+        "<meta name=\"color-scheme\" content=\"dark light\"><title>${escHtml(title)} — easy_dev</title>" +
+        "<style>:root{--bg:#F5F4ED;--surface:#FAF9F5;--border:#E3E0D2;--text:#1F1E1B;--muted:#5E5D56;" +
+        "--ok:#4E7A34;--err:#B2442F;--accent:#B4552D}" +
+        "@media (prefers-color-scheme:dark){:root{--bg:#262624;--surface:#30302E;--border:#44443F;" +
+        "--text:#F5F4ED;--muted:#C2C0B6;--ok:#9DBE8C;--err:#E08A7A;--accent:#E8A58C}}" +
+        "*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;" +
+        "background:var(--bg);color:var(--text);padding:20px;" +
+        "font-family:system-ui,-apple-system,\"Segoe UI\",Tahoma,sans-serif;line-height:1.65}" +
+        "main{width:min(480px,100%);background:var(--surface);border:1px solid var(--border);" +
+        "border-radius:16px;padding:28px}" +
+        ".brand{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:14px;" +
+        "color:var(--accent);margin-bottom:18px}" +
+        ".ic{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}" +
+        ".ok{color:var(--ok)}.err{color:var(--err)}" +
+        "h1{font-size:22px;line-height:1.35;margin:12px 0 8px;text-wrap:balance}" +
+        "p{margin:0;color:var(--muted);font-size:15px}" +
+        "code{display:block;margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:10px;" +
+        "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;word-break:break-all;" +
+        "user-select:all;color:var(--text)}</style></head><body><main>" +
+        "<div class=\"brand\">easy_dev</div>" +
+        "<svg class=\"ic ${if (ok) "ok" else "err"}\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">$icon</svg>" +
+        "<h1>${escHtml(title)}</h1>$bodyHtml</main></body></html>"
+}
 
 /** Authorization URL for [provider] ("openrouter"|"google"|"github"), or null if unconfigured. */
 internal fun oauthAuthUrl(
@@ -422,7 +468,7 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
         val stored = state?.let { io { db.consumeOAuthState(it) } }
         if (code.isNullOrBlank() || stored == null || stored.provider != provider) {
             return respondText(
-                "<h1>${escHtml(provider)} connect failed</h1><p>Missing/expired state or code. Go back to Easy Dev and try again.</p>",
+                oauthResultPage(false, "${escHtml(provider)} connect failed", "<p>Missing/expired state or code. Go back to Easy Dev and try again.</p>"),
                 ContentType.Text.Html, HttpStatusCode.BadRequest,
             )
         }
@@ -446,7 +492,7 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
                     if (resp.status.value !in 200..299 || key.isNullOrBlank()) {
                         connectLog.info("openrouter oauth exchange failed status={}", resp.status.value)
                         return respondText(
-                            "<h1>OpenRouter connect failed</h1><p>Code exchange failed (${resp.status.value}). Try again from Easy Dev.</p>",
+                            oauthResultPage(false, "OpenRouter connect failed", "<p>Code exchange failed (${resp.status.value}). Try again from Easy Dev.</p>"),
                             ContentType.Text.Html, HttpStatusCode.BadGateway,
                         )
                     }
@@ -462,7 +508,7 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
                     }
                     audit(db, stored.userId, "provider_connected", this, config, detail = "openrouter:oauth:$status")
                     respondText(
-                        "<h1>OpenRouter connected ✓</h1><p>You can close this tab and return to Easy Dev.</p>",
+                        oauthResultPage(true, "OpenRouter connected", "<p>You can close this tab and return to Easy Dev.</p>"),
                         ContentType.Text.Html,
                     )
                 }
@@ -473,7 +519,7 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
                     }
                     if (identity == null) {
                         return respondText(
-                            "<h1>Google connect failed</h1><p>Code exchange or ID-token verification failed. Try again from Easy Dev.</p>",
+                            oauthResultPage(false, "Google connect failed", "<p>Code exchange or ID-token verification failed. Try again from Easy Dev.</p>"),
                             ContentType.Text.Html, HttpStatusCode.BadGateway,
                         )
                     }
@@ -482,15 +528,18 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
                     }.isSuccess
                     if (!linked) {
                         return respondText(
-                            "<h1>Google connect failed</h1><p>This Google account is already linked to another Easy Dev account.</p>",
+                            oauthResultPage(false, "Google connect failed", "<p>This Google account is already linked to another Easy Dev account.</p>"),
                             ContentType.Text.Html, HttpStatusCode.Conflict,
                         )
                     }
                     audit(db, stored.userId, "google_linked", this, config, detail = identity.email)
                     respondText(
-                        "<h1>Google connected ✓</h1><p>Signed-in identity linked (${escHtml(identity.email)}). " +
-                            "Note: Google OAuth does not grant a Gemini API key — connect one from Google AI Studio " +
-                            "in Connect AI if you want your own Gemini quota. You can close this tab.</p>",
+                        oauthResultPage(
+                            true, "Google connected",
+                            "<p>Signed-in identity linked (${escHtml(identity.email)}). " +
+                                "Note: Google OAuth does not grant a Gemini API key — connect one from Google AI Studio " +
+                                "in Connect AI if you want your own Gemini quota. You can close this tab.</p>",
+                        ),
                         ContentType.Text.Html,
                     )
                 }
@@ -499,7 +548,7 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
                     val identity = token?.let { fetchGithubIdentity(deps, it) }
                     if (token == null || identity == null) {
                         return respondText(
-                            "<h1>GitHub connect failed</h1><p>Code exchange or profile fetch failed. Try again from Easy Dev.</p>",
+                            oauthResultPage(false, "GitHub connect failed", "<p>Code exchange or profile fetch failed. Try again from Easy Dev.</p>"),
                             ContentType.Text.Html, HttpStatusCode.BadGateway,
                         )
                     }
@@ -517,13 +566,16 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
                     }
                     audit(db, stored.userId, "provider_connected", this, config, detail = "github:oauth:$status")
                     respondText(
-                        "<h1>GitHub connected ✓</h1><p>@${escHtml(identity.login)} linked. " +
-                            "GitHub Models access depends on the token's permissions. You can close this tab.</p>",
+                        oauthResultPage(
+                            true, "GitHub connected",
+                            "<p>@${escHtml(identity.login)} linked. " +
+                                "GitHub Models access depends on the token's permissions. You can close this tab.</p>",
+                        ),
                         ContentType.Text.Html,
                     )
                 }
                 else -> respondText(
-                    "<h1>Unknown OAuth provider</h1>", ContentType.Text.Html, HttpStatusCode.BadRequest,
+                    oauthResultPage(false, "Unknown OAuth provider", "<p>Go back to Easy Dev and try again.</p>"), ContentType.Text.Html, HttpStatusCode.BadRequest,
                 )
             }
         } catch (e: CancellationException) {
@@ -531,7 +583,7 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
         } catch (e: Exception) {
             connectLog.info("{} oauth error: {}", provider, e.javaClass.simpleName)
             respondText(
-                "<h1>${escHtml(provider)} connect failed</h1><p>${e.javaClass.simpleName}. Try again from Easy Dev.</p>",
+                oauthResultPage(false, "${escHtml(provider)} connect failed", "<p>${e.javaClass.simpleName}. Try again from Easy Dev.</p>"),
                 ContentType.Text.Html, HttpStatusCode.BadGateway,
             )
         }
@@ -655,7 +707,11 @@ fun Route.connectAiRoutes(deps: ZenDeps) {
                     uid, entry.id, req.label?.trim()?.take(60) ?: "", baseUrl,
                     apiKey?.let { encryptToken(it, config.encryptionKey) }, maskKey(apiKey), status, fullDetail,
                     model = req.model?.trim()?.takeIf { it.isNotEmpty() },
-                    authMethod = if (entry.id == "ollama") "local" else "api_key",
+                    authMethod = when {
+                        entry.id == "ollama" -> "local"
+                        apiKey == null -> "none"
+                        else -> "api_key"
+                    },
                 )
             }
             audit(db, uid, "provider_connected", call, config, detail = "${entry.id}:$status")

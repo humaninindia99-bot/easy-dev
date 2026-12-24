@@ -109,8 +109,9 @@ class ZenTest {
             "GROQ_API_KEYS" to "k1,k2",
             "PACKET_API_KEY" to "pk",
         ))
-        // Only configured providers contribute aliases; vision comes from groq.
-        assertEquals(listOf("fast", "code", "vision", "reasoning"), pool.availableAliases())
+        // Only configured providers contribute aliases; Groq/Packet have
+        // no current vision model, so vision is honestly absent here.
+        assertEquals(listOf("fast", "code", "reasoning"), pool.availableAliases())
         val groq = pool.provider("groq")!!
         assertEquals("k1", groq.pickKey()!!.value)
         assertEquals("k2", groq.pickKey()!!.value)
@@ -130,7 +131,7 @@ class ZenTest {
         // Nothing configured -> no aliases.
         assertTrue(ProviderPool(emptyMap()).availableAliases().isEmpty())
         // Direct model addressing.
-        assertEquals("groq", pool.candidatesForModel("groq:llama-3.1-8b-instant", emptyMap()).first().providerId)
+        assertEquals("groq", pool.candidatesForModel("groq:openai/gpt-oss-20b", emptyMap()).first().providerId)
     }
 
     @Test fun gatewayChatStreamingToolsApiKeyAndUsage() = testApplication {
@@ -186,7 +187,7 @@ class ZenTest {
             assertTrue(chatBody.contains("tool_calls"))
             assertTrue(chatBody.contains(""""model":"easydev-free-code""""))
             // Upstream got the real model + a pooled key (never the edz_ key).
-            assertTrue(seen.any { it.contains("llama-3.3-70b-versatile") })
+            assertTrue(seen.any { it.contains("openai/gpt-oss-120b") })
             assertTrue(seen.any { it.startsWith("auth:Bearer groq-secret") })
 
             // Streaming SSE.
@@ -506,5 +507,106 @@ class ZenTest {
             HttpStatusCode.Unauthorized,
             client.get("/me") { header(HttpHeaders.Authorization, "Bearer $access2") }.status,
         )
+    }
+
+    @Test fun freeProviderCatalogKeylessOptInAndStaleModels() {
+        val catalog = providerCatalog(emptyMap()).associateBy { it.id }
+        // New free-tier providers with official OpenAI-compatible bases.
+        val expectedBases = mapOf(
+            "zai" to "https://api.z.ai/api/paas/v4",
+            "nvidia" to "https://integrate.api.nvidia.com/v1",
+            "sambanova" to "https://api.sambanova.ai/v1",
+            "kilo" to "https://ai-gateway.kilo.ai/api/v1",
+            "modelscope" to "https://api-inference.modelscope.cn/v1",
+            "siliconflow" to "https://api.siliconflow.cn/v1",
+            "cohere" to "https://api.cohere.com/compatibility/v1",
+            "aion" to "https://api.aionlabs.ai/v1",
+            "llm7" to "https://api.llm7.io/v1",
+            "scaleway" to "https://api.scaleway.ai/v1",
+            "huggingface" to "https://router.huggingface.co/v1",
+            "pollinations-text" to "https://gen.pollinations.ai/v1",
+            "ovh" to "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+        )
+        for ((id, base) in expectedBases) {
+            val def = catalog[id] ?: error("missing provider $id")
+            assertEquals(base, def.defaultBaseUrl, id)
+            assertTrue(def.models.isNotEmpty(), id)
+            assertTrue(def.keyEnvVars.isNotEmpty(), id)
+            assertTrue(!def.note.isNullOrBlank(), "$id must carry honest free-tier terms")
+            assertTrue(!def.docsUrl.isNullOrBlank(), id)
+        }
+        assertEquals("glm-4.7-flash", catalog["zai"]!!.models["code"])
+        assertEquals("glm-4.6v-flash", catalog["zai"]!!.models["vision"])
+        assertEquals("kilo-auto/free", catalog["kilo"]!!.models["fast"])
+        assertFalse(catalog["kilo"]!!.needsKey)
+        assertFalse(catalog["ovh"]!!.needsKey)
+        // Every routed provider exists, and retired GitHub Models never routes.
+        for ((alias, order) in ALIAS_PROVIDER_ORDER) {
+            assertFalse("github" in order, alias)
+            for (id in order) assertTrue(id in catalog, "$alias -> $id")
+            assertEquals(order.distinct(), order, alias)
+        }
+        for (id in expectedBases.keys) {
+            assertTrue(ALIAS_PROVIDER_ORDER.values.any { id in it }, "$id must be in a fallback chain")
+        }
+        // Stale/retired default models are gone.
+        val allModels = catalog.values.flatMap { it.models.values }.toSet()
+        for (stale in listOf(
+            "llama-3.1-8b-instant", "llama-3.3-70b-versatile", "deepseek-r1-distill-llama-70b",
+            "gemini-2.0-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro",
+            "google/gemini-2.0-flash-exp:free", "deepseek/deepseek-r1:free",
+            "pixtral-12b-2409", "llama3.1-8b", "llama-3.3-70b", "qwen-3-32b",
+        )) assertFalse(stale in allModels, stale)
+        assertEquals("openai/gpt-oss-20b", catalog["groq"]!!.models["fast"])
+        assertEquals("gemini-3.5-flash-lite", catalog["gemini"]!!.models["fast"])
+
+        // Nothing is configured by default: no fake/shared keys, and the
+        // official keyless tiers need explicit operator opt-in.
+        val empty = ProviderPool(emptyMap())
+        assertTrue(empty.configuredProviders().isEmpty())
+        assertTrue(empty.availableAliases().isEmpty())
+
+        // Keyless opt-in configures Kilo/OVHcloud with a null key candidate.
+        val keyless = ProviderPool(mapOf("KILO_KEYLESS_ENABLED" to "true", "OVH_KEYLESS_ENABLED" to "1"))
+        assertEquals(setOf("kilo", "ovh"), keyless.configuredProviders().map { it.def.id }.toSet())
+        val fast = keyless.candidatesFor("fast", emptyMap())
+        assertEquals(listOf("kilo", "ovh"), fast.map { it.providerId })
+        assertTrue(fast.all { it.key == null && !it.ownKey })
+
+        // Env keys configure the new providers; own connected key goes first.
+        val pool = ProviderPool(mapOf(
+            "ZAI_API_KEY" to "z1", "NVIDIA_API_KEY" to "n1", "SAMBANOVA_API_KEYS" to "s1,s2",
+            "COHERE_API_KEY" to "c1", "MODELSCOPE_ACCESS_TOKEN" to "m1",
+        ))
+        assertEquals(
+            setOf("zai", "nvidia", "sambanova", "cohere", "modelscope"),
+            pool.configuredProviders().map { it.def.id }.toSet(),
+        )
+        assertEquals(2, pool.provider("sambanova")!!.keys.size)
+        val ownFirst = pool.candidatesFor("vision", mapOf("cohere" to OwnProviderKey("my-cohere")))
+        assertEquals("cohere", ownFirst.first().providerId)
+        assertTrue(ownFirst.first().ownKey)
+        // Direct addressing works for a new provider.
+        assertEquals(
+            "zai",
+            pool.candidatesForModel("zai:glm-4.7-flash", emptyMap()).first().providerId,
+        )
+        // Model/base overrides use underscore env prefixes for hyphenated ids.
+        val overridden = providerCatalog(mapOf(
+            "POLLINATIONS_TEXT_BASE_URL" to "https://example.test/v1/",
+            "POLLINATIONS_TEXT_MODEL_FAST" to "custom-model",
+        )).first { it.id == "pollinations-text" }
+        assertEquals("https://example.test/v1", overridden.defaultBaseUrl)
+        assertEquals("custom-model", overridden.models["fast"])
+
+        // Connect AI catalog mirrors the pool with honest notes/auth methods.
+        val connect = connectCatalog(testConfig()).associateBy { it.id }
+        for (id in expectedBases.keys) assertTrue(id in connect, id)
+        assertEquals(listOf("none", "api_key"), connect["kilo"]!!.authMethods)
+        assertFalse(connect["kilo"]!!.needsKey)
+        assertTrue(connect["cohere"]!!.note!!.contains("not production"))
+        assertTrue(connect["huggingface"]!!.note!!.contains("No free credits"))
+        assertTrue(connect["github"]!!.note!!.contains("retired"))
+        assertEquals("glm-4.7-flash", connect["zai"]!!.defaultModel)
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -100,8 +101,14 @@ fun HealthDot(color: Color, description: String? = null, size: Int = 8) {
  * capability tags are quiet outlines. Mono, tabular, small radius.
  */
 @Composable
-fun StatusChip(text: String, filled: Boolean = false, color: Color? = null) {
+fun StatusChip(
+    text: String,
+    filled: Boolean = false,
+    color: Color? = null,
+    showCheck: Boolean = false,
+) {
     val chipColor = color ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val fg = if (filled) OnAccentLime else chipColor
     Surface(
         color = if (filled) AccentLime else Color.Transparent,
         shape = RoundedCornerShape(4.dp),
@@ -110,13 +117,24 @@ fun StatusChip(text: String, filled: Boolean = false, color: Color? = null) {
             1.dp, color ?: MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp),
         ),
     ) {
-        Text(
-            text,
-            style = statStyle(10f, FontWeight.Bold),
-            color = if (filled) OnAccentLime else chipColor,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            maxLines = 1,
-        )
+        ) {
+            if (showCheck) {
+                Icon(
+                    Icons.Filled.Check, contentDescription = null,
+                    modifier = Modifier.size(11.dp), tint = fg,
+                )
+            }
+            Text(
+                text,
+                style = statStyle(10f, FontWeight.Bold),
+                color = fg,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -689,7 +707,12 @@ fun MessageBubble(message: ChatMessage, lang: String, fallbackRouteModel: String
                 AttachmentThumbs(message.attachments, lang, generatedFullWidth = true)
                 if (message.content.isNotBlank()) MarkdownText(message.content, lang)
                 if (message.streaming) {
-                    Text("▌", color = MaterialTheme.colorScheme.primary)
+                    // Streaming caret: a drawn block, same as the web .caret.
+                    Box(
+                        modifier = Modifier.padding(top = 4.dp)
+                            .size(width = 7.dp, height = 14.dp)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
                 }
             }
             if (message.routeModel != null || fallbackRouteModel != null) {

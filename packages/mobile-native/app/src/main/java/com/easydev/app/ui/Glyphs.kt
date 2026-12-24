@@ -30,6 +30,86 @@ enum class Glyph {
     MIC, ATTACH, IMAGE, FOLDER, TERMINAL, GIT, CHAT, PLUG, VOLUME, COPY,
     ROBOT, KEY, CHECKLIST, CODE, STOP, FILE, BOLT, CLOUD, SPEAKER_OFF, HOME,
     SPARKLE, WRENCH, PUZZLE, SERVER, SHARE, DOWNLOAD,
+    PLAY, PAUSE, COMPASS, SEARCH, PEN, MAIL, HASH, USERS, LAYERS, SHIELD, CPU,
+}
+
+/**
+ * Team avatar icons are stored as short keys (the legacy `emoji` field) and
+ * rendered as line glyphs — never as emoji. Values saved by older versions
+ * (actual emoji) map to the closest glyph; anything unknown falls back to
+ * the bot glyph so no emoji can reach the UI.
+ */
+val TEAM_ICON_KEYS = listOf(
+    "bot", "compass", "code", "search", "pen", "mail",
+    "chat", "git", "terminal", "shield", "zap", "puzzle",
+)
+
+fun teamIconGlyph(value: String): Glyph = when (value.trim().lowercase()) {
+    "bot", "robot" -> Glyph.ROBOT
+    "compass" -> Glyph.COMPASS
+    "code" -> Glyph.CODE
+    "search" -> Glyph.SEARCH
+    "pen", "pencil", "writer" -> Glyph.PEN
+    "mail", "email" -> Glyph.MAIL
+    "chat", "msg", "message" -> Glyph.CHAT
+    "git", "github" -> Glyph.GIT
+    "file", "doc" -> Glyph.FILE
+    "layers" -> Glyph.LAYERS
+    "plug", "mcp" -> Glyph.PLUG
+    "puzzle" -> Glyph.PUZZLE
+    "terminal" -> Glyph.TERMINAL
+    "cpu", "engine" -> Glyph.CPU
+    "shield" -> Glyph.SHIELD
+    "zap", "bolt" -> Glyph.BOLT
+    "users", "team" -> Glyph.USERS
+    "hash", "channel", "#" -> Glyph.HASH
+    "wrench", "tool" -> Glyph.WRENCH
+    "key" -> Glyph.KEY
+    "sparkle" -> Glyph.SPARKLE
+    "home" -> Glyph.HOME
+    "cloud" -> Glyph.CLOUD
+    "mic" -> Glyph.MIC
+    "image" -> Glyph.IMAGE
+    "folder" -> Glyph.FOLDER
+    "checklist" -> Glyph.CHECKLIST
+    "share" -> Glyph.SHARE
+    "download" -> Glyph.DOWNLOAD
+    // Legacy emoji values written before the icon picker existed.
+    "\uD83E\uDD16" -> Glyph.ROBOT
+    "\uD83E\uDDED" -> Glyph.COMPASS
+    "\uD83D\uDCBB" -> Glyph.CODE
+    "\uD83D\uDD0E", "\uD83D\uDD0D" -> Glyph.SEARCH
+    "\u270D\uFE0F", "\u270D" -> Glyph.PEN
+    "\uD83D\uDCE7", "\u2709\uFE0F", "\u2709" -> Glyph.MAIL
+    "\uD83D\uDCAC" -> Glyph.CHAT
+    "\uD83D\uDC19" -> Glyph.GIT
+    "\uD83D\uDCDD" -> Glyph.FILE
+    "\uD83D\uDCD0" -> Glyph.LAYERS
+    "\uD83E\uDDE9" -> Glyph.PUZZLE
+    "\uD83D\uDD0C" -> Glyph.PLUG
+    "\uD83D\uDEE0\uFE0F", "\uD83D\uDEE0" -> Glyph.WRENCH
+    "\u26A1" -> Glyph.BOLT
+    "\uD83D\uDEE1\uFE0F", "\uD83D\uDEE1" -> Glyph.SHIELD
+    else -> Glyph.ROBOT
+}
+
+/** Normalize a stored avatar value to a known icon key for the picker. */
+fun teamIconKey(value: String): String {
+    val v = value.trim().lowercase()
+    return if (v in TEAM_ICON_KEYS) v else when (teamIconGlyph(value)) {
+        Glyph.COMPASS -> "compass"
+        Glyph.CODE -> "code"
+        Glyph.SEARCH -> "search"
+        Glyph.PEN -> "pen"
+        Glyph.MAIL -> "mail"
+        Glyph.CHAT -> "chat"
+        Glyph.GIT -> "git"
+        Glyph.TERMINAL -> "terminal"
+        Glyph.SHIELD -> "shield"
+        Glyph.BOLT -> "zap"
+        Glyph.PUZZLE -> "puzzle"
+        else -> "bot"
+    }
 }
 
 @Composable
@@ -70,6 +150,10 @@ fun GlyphIcon(
         }
         fun Path.m(x: Float, y: Float) = moveTo(x * u, y * u)
         fun Path.l(x: Float, y: Float) = lineTo(x * u, y * u)
+        fun fillPath(block: Path.() -> Unit) {
+            val path = Path().apply { block(); close() }
+            drawPath(path, tint)
+        }
 
         when (glyph) {
             Glyph.MIC -> {
@@ -228,6 +312,62 @@ fun GlyphIcon(
                 quadraticBezierTo(20.5f * u, 12f * u, 20.5f * u, 15f * u)
                 quadraticBezierTo(20.5f * u, 18.5f * u, 17f * u, 18.5f * u)
                 l(7f, 18.5f)
+            }
+            Glyph.PLAY -> fillPath { m(8f, 5f); l(19f, 12f); l(8f, 19f) }
+            Glyph.PAUSE -> {
+                fillRect(6.5f, 5f, 3.5f, 14f)
+                fillRect(14f, 5f, 3.5f, 14f)
+            }
+            Glyph.COMPASS -> {
+                circle(12f, 12f, 9f)
+                path(close = true) { m(15.5f, 8.5f); l(13.5f, 13.5f); l(8.5f, 15.5f); l(10.5f, 10.5f) }
+                circle(12f, 12f, 0.9f, filled = true)
+            }
+            Glyph.SEARCH -> {
+                circle(11f, 11f, 6.5f)
+                line(15.8f, 15.8f, 20.5f, 20.5f)
+            }
+            Glyph.PEN -> {
+                path(close = true) { m(17f, 3.5f); l(20.5f, 7f); l(8f, 19.5f); l(3.5f, 20.5f); l(4.5f, 16f) }
+                line(14.5f, 6f, 18f, 9.5f)
+            }
+            Glyph.MAIL -> {
+                rect(3f, 5.5f, 18f, 13f, radius = 2f)
+                path { m(3.5f, 7f); l(12f, 13f); l(20.5f, 7f) }
+            }
+            Glyph.HASH -> {
+                line(9.5f, 3.5f, 7.5f, 20.5f)
+                line(16.5f, 3.5f, 14.5f, 20.5f)
+                line(4f, 8.5f, 20.5f, 8.5f)
+                line(3.5f, 15.5f, 20f, 15.5f)
+            }
+            Glyph.USERS -> {
+                circle(9f, 8f, 3.5f)
+                path { m(3f, 20f); quadraticBezierTo(3f * u, 14.5f * u, 9f * u, 14.5f * u); quadraticBezierTo(15f * u, 14.5f * u, 15f * u, 20f * u) }
+                path { m(15.5f, 5.2f); quadraticBezierTo(18.5f * u, 7f * u, 15.5f * u, 11f * u) }
+                path { m(17.5f, 15f); quadraticBezierTo(20.5f * u, 16f * u, 21f * u, 20f * u) }
+            }
+            Glyph.LAYERS -> {
+                path(close = true) { m(12f, 3.5f); l(21f, 8.5f); l(12f, 13.5f); l(3f, 8.5f) }
+                path { m(3.5f, 13f); l(12f, 17.5f); l(20.5f, 13f) }
+                path { m(3.5f, 17f); l(12f, 21.5f); l(20.5f, 17f) }
+            }
+            Glyph.SHIELD -> {
+                path(close = true) {
+                    m(12f, 3f); l(19.5f, 5.5f); l(19.5f, 11.5f)
+                    quadraticBezierTo(19.5f * u, 18f * u, 12f * u, 21f * u)
+                    quadraticBezierTo(4.5f * u, 18f * u, 4.5f * u, 11.5f * u)
+                    l(4.5f, 5.5f)
+                }
+                path { m(9f, 11.5f); l(11.2f, 13.8f); l(15.2f, 9.5f) }
+            }
+            Glyph.CPU -> {
+                rect(6f, 6f, 12f, 12f, radius = 2f)
+                rect(9.5f, 9.5f, 5f, 5f, radius = 1f)
+                line(9f, 3f, 9f, 6f); line(15f, 3f, 15f, 6f)
+                line(9f, 18f, 9f, 21f); line(15f, 18f, 15f, 21f)
+                line(3f, 9f, 6f, 9f); line(3f, 15f, 6f, 15f)
+                line(18f, 9f, 21f, 9f); line(18f, 15f, 21f, 15f)
             }
         }
     }

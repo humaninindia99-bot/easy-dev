@@ -91,8 +91,8 @@ async function pickEngineWorkspace() {
 async function showDetectedEngines() {
   const { engines, workspace } = await engineBridge.detectEngines(true);
   const lines = engines.map((e) => e.available
-    ? `\u2713 ${e.label} — ${e.command}${e.version ? ' (' + e.version + ')' : ''}`
-    : `\u2717 ${e.label} — not found on PATH`);
+    ? `Available — ${e.label} (${e.command})${e.version ? ' ' + e.version : ''}`
+    : `Not found — ${e.label} (not on PATH)`);
   dialog.showMessageBox(mainWindow, {
     message: 'Local agent engines',
     detail: lines.join('\n') + '\n\nWorkspace: ' + workspace,

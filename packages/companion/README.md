@@ -70,8 +70,8 @@ easydev port (4096) to the internet**:
   `connectable:false`); the official routes are an OpenAI/Anthropic API key
   or OpenRouter OAuth. OAuth connect: OpenRouter PKCE (no secret needed),
   Google (links the Google identity; does **not** grant a Gemini API key)
-  and GitHub (links the account + stores the token as a GitHub Models
-  connection). Unconfigured OAuth (env client id/secret missing) -> honest
+  and GitHub (links the account identity; GitHub Models inference was
+  retired 2026-07-30, so it never routes chat). Unconfigured OAuth (env client id/secret missing) -> honest
   `501` naming the env vars; API-key connect keeps working.
 - **Google/GitHub sign-in**: `POST /auth/google` verifies the ID token
   against Google JWKS (RS256, issuer, audience=`GOOGLE_CLIENT_ID`, expiry,
@@ -168,8 +168,12 @@ Requires JDK 17+ for `./run.sh` (Gradle wrapper downloads Gradle 8.2.1).
 | `ZEN_QUOTA_TOKENS_PER_DAY` | `200000` | per-user Zen quota (UTC day); premium accounts (admin panel) are exempt |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | `admin` / — | website admin-panel login; password stored only as a bcrypt hash |
 | `GROQ_API_KEYS` / `GEMINI_API_KEYS` / `OPENROUTER_API_KEYS` / `MISTRAL_API_KEYS` / `CEREBRAS_API_KEYS` | unset | comma-separated provider keys for the Zen pool (singular `*_API_KEY` also works) |
-| `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | unset | Cloudflare Workers AI pool entry |
-| `GITHUB_MODELS_TOKEN` | unset | GitHub Models pool entry |
+| `ZAI_API_KEY` / `NVIDIA_API_KEY` / `SAMBANOVA_API_KEY` / `COHERE_API_KEY` / `AION_LABS_API_KEY` / `LLM7_API_KEY` / `SCALEWAY_API_KEY` / `HF_TOKEN` | unset | free/trial-tier provider keys for the Zen pool (plural `*_API_KEYS` also works; terms in the provider table below) |
+| `MODELSCOPE_ACCESS_TOKEN` / `SILICONFLOW_API_KEY` | unset | ModelScope / SiliconFlow (China) pool entries; both need real-name-verified accounts |
+| `POLLINATIONS_TEXT_API_KEY` | unset | Pollinations text pool entry (spends Pollen/Quest balance; image `POLLINATIONS_TOKEN` is separate and not reused) |
+| `KILO_API_KEY` / `KILO_KEYLESS_ENABLED` | unset | Kilo free models: key raises limits, or `KILO_KEYLESS_ENABLED=true` opts into official anonymous access (per-IP limits, prompts may be logged/used for improvement) |
+| `OVH_API_KEY` / `OVH_KEYLESS_ENABLED` | unset | OVHcloud AI Endpoints: `OVH_KEYLESS_ENABLED=true` opts into the official anonymous 2 req/min/IP/model tier; a key makes chat models billed per token |
+| `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | unset | Cloudflare Workers AI pool entry (10,000 free Neurons/day) |
 | `OLLAMA_BASE_URL` | unset | e.g. `http://127.0.0.1:11434` (local Ollama pool entry) |
 | `PACKET_API_KEY` / `COARENA_API_KEY` | unset | DeepSeek code/fast fallback entries; override endpoint/model with `PACKET_BASE_URL`, `PACKET_MODEL_CODE`, … |
 | `<PROVIDER>_BASE_URL`, `<PROVIDER>_MODEL_FAST/CODE/VISION/REASONING` | unset | per-provider endpoint/model overrides |
@@ -185,6 +189,42 @@ Requires JDK 17+ for `./run.sh` (Gradle wrapper downloads Gradle 8.2.1).
 | `WHISPER_URL` | `http://127.0.0.1:18098/transcribe` | host whisper service for local transcription fallback (POST raw audio -> `{text,language}`); `off` disables |
 | `WHISPER_TOKEN` / `WHISPER_CMD` / `WHISPER_MODEL` / `WHISPER_TIMEOUT_MS` | unset / unset / `base` / `300000` | bearer token for the whisper service; local whisper command (audio path as last arg, text or JSON out); faster-whisper model; local transcription timeout |
 | `TERMINAL_ENABLED` / `TERMINAL_BASE_DIR` / `TERMINAL_TIMEOUT_MS` | `true` / `/tmp/easydev-terminal` / `30000` | terminal kill switch, sandbox base dir, timeout cap (max 30s) |
+
+### Zen free-provider pool (verified Dec 2026)
+
+Providers join the pool only when their key env var is set (keyless tiers
+only with explicit `*_KEYLESS_ENABLED=true`); nothing is connected by
+default, no shared keys are used, and each Connect AI catalog entry carries
+the same terms note. Fallback order per alias is in `ALIAS_PROVIDER_ORDER`
+(Zen.kt); a user's own connected key always goes first, local Ollama last.
+Default models can be overridden per provider/alias
+(`<PROVIDER>_MODEL_FAST/CODE/VISION/REASONING`, `<PROVIDER>_BASE_URL`).
+
+| Provider | Base URL | Free terms / caveat |
+|---|---|---|
+| Groq | `api.groq.com/openai/v1` | Free plan, per-model daily limits. Defaults now `openai/gpt-oss-20b/120b` (Llama 3.1/3.3 shut down 2026-08-16); no free vision model. |
+| Google Gemini | `generativelanguage.googleapis.com/v1beta/openai` | AI Studio free tier, rate/region limits. Defaults `gemini-3.5-flash-lite` / `gemini-3.8-flash` (2.0/2.5 left the free tier). |
+| OpenRouter | `openrouter.ai/api/v1` | `:free` models $0, ~20/min and 50/day until $10 lifetime credit; lineup rotates. |
+| Cloudflare Workers AI | `api.cloudflare.com/client/v4/accounts/<id>/ai/v1` | 10,000 Neurons/day free, shared across models. |
+| Z.ai (GLM) | `api.z.ai/api/paas/v4` | `glm-4.5-flash`/`glm-4.7-flash`/`glm-4.6v-flash` priced Free; other GLM models billed. Concurrency-limited. |
+| NVIDIA NIM | `integrate.api.nvidia.com/v1` | Free Endpoint models for prototyping under trial terms; region limits, no confidential data. |
+| SambaNova | `api.sambanova.ai/v1` | Free tier 20 req/day + 200k tokens/day per model; Preview/evaluation-only models. |
+| Kilo AI Gateway | `ai-gateway.kilo.ai/api/v1` | Official anonymous free models (per-IP limits) or keyed; free routes may log prompts and use them for improvement. Keyless pooling is opt-in. |
+| ModelScope | `api-inference.modelscope.cn/v1` | Free API-Inference with daily caps; Alibaba Cloud binding + real-name verification, dev/testing positioning, no SLA. |
+| SiliconFlow | `api.siliconflow.cn/v1` | Zero-priced small models on the China platform after real-name verification; roster rotates. International endpoint is pay-as-you-go. |
+| Cohere | `api.cohere.com/compatibility/v1` | Trial key 1,000 calls/month; evaluation/personal use only, not production/commercial. |
+| Aion Labs | `api.aionlabs.ai/v1` | Small daily free allowance (~20k tokens/day); card verification required to activate API keys. |
+| LLM7.io | `api.llm7.io/v1` | Small unpublished free allowance on a few models, rest pay-as-you-go; expect 429s. Deliberately not keyless here. |
+| Scaleway | `api.scaleway.ai/v1` | One-time 1M free tokens, then billing; payment method required. |
+| Hugging Face | `router.huggingface.co/v1` | No free credits for free accounts; needs bought/PRO credits. Included as BYOK, late fallback. |
+| Pollinations (text) | `gen.pollinations.ai/v1` | Spends Pollen/Quest balance, pricing varies; not guaranteed free. |
+| OVHcloud | `oai.endpoints.kepler.ai.cloud.ovh.net/v1` | Official anonymous 2 req/min/IP/model; keyed chat is billed. Keyless pooling is opt-in. |
+| Mistral / Cerebras | `api.mistral.ai/v1` / `api.cerebras.ai/v1` | No permanent free API tier any more (Mistral Free is browser-only; Cerebras is a $5/30-day trial after adding a card). Kept as BYOK/late fallback with current model ids. |
+| GitHub Models | — | Retired 2026-07-30; removed from inference routing. GitHub OAuth only links identity. |
+
+Excluded on purpose: OpenCode Zen/Console free models (only usable inside
+OpenCode, 403 elsewhere), and any directory entry whose free terms, base
+URL or model ids could not be verified on official pages.
 
 Missing `JWT_SECRET` / `ENCRYPTION_KEY` are generated on first run and
 persisted to `secrets.properties` next to the database (owner-only).

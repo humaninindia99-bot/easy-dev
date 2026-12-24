@@ -489,7 +489,7 @@ internal class TeamViewModel(private val appVm: AppViewModel) : ViewModel() {
                 if (result.stdout.isNotBlank()) lines += result.stdout.trimEnd()
                 if (result.stderr.isNotBlank()) lines += result.stderr.trimEnd()
                 result.exitCode?.let { code -> if (code != 0) lines += "[exit $code]" }
-                if (lines.isEmpty()) lines += "✓"
+                if (lines.isEmpty()) lines += "[ok]"
                 _state.update { it.copy(terminalLog = it.terminalLog + lines) }
             } catch (e: Exception) {
                 _state.update {
@@ -548,7 +548,7 @@ fun TeamScreen(state: UiState, vm: AppViewModel) {
                         ?: Strings.t(lang, "team_bot"),
                     subtitle = team.snapshot.bots.firstOrNull { it.id == route.id }
                         ?.let { it.model.ifBlank { it.status } } ?: "",
-                    emoji = team.snapshot.bots.firstOrNull { it.id == route.id }?.emoji ?: "",
+                    icon = team.snapshot.bots.firstOrNull { it.id == route.id }?.emoji ?: "bot",
                     colorHex = team.snapshot.bots.firstOrNull { it.id == route.id }?.color ?: "",
                     onProfile = { route.id?.let { teamVm.go(TeamRoute.botProfile(it)) } },
                 )
@@ -559,7 +559,7 @@ fun TeamScreen(state: UiState, vm: AppViewModel) {
                     subtitle = team.snapshot.channels.firstOrNull { it.id == route.id }
                         ?.let { "${it.memberIds.size} ${Strings.t(lang, "team_members_count")}" }
                         ?: "",
-                    emoji = team.snapshot.channels.firstOrNull { it.id == route.id }?.emoji ?: "",
+                    icon = team.snapshot.channels.firstOrNull { it.id == route.id }?.emoji?.ifBlank { "hash" } ?: "hash",
                     colorHex = "",
                     onProfile = { route.id?.let { teamVm.go(TeamRoute.channelEdit(it)) } },
                 )
@@ -891,7 +891,7 @@ private fun TeamChannelList(lang: String, team: TeamUiState, vm: TeamViewModel) 
         itemsIndexed(channels, key = { i, it -> i.toString() + ":" + it.id }) { _, channel ->
             TeamCard(onClick = { vm.openChannelChat(channel.id) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TeamAvatar(channel.emoji, channel.name, "")
+                    TeamAvatar(channel.emoji.ifBlank { "hash" }, channel.name, "")
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(channel.name, fontWeight = FontWeight.Bold, maxLines = 1,
@@ -1119,7 +1119,7 @@ private fun TeamChat(
     vm: TeamViewModel,
     title: String,
     subtitle: String,
-    emoji: String,
+    icon: String,
     colorHex: String,
     onProfile: () -> Unit,
 ) {
@@ -1142,7 +1142,7 @@ private fun TeamChat(
             IconButton(onClick = { vm.back() }) {
                 Icon(Icons.Filled.ArrowBack, contentDescription = Strings.t(lang, "close"))
             }
-            TeamAvatar(emoji, title, colorHex, size = 36)
+            TeamAvatar(icon, title, colorHex, size = 36)
             Spacer(Modifier.width(10.dp))
             Column(
                 modifier = Modifier.weight(1f).clickable { onProfile() },
@@ -1306,21 +1306,39 @@ internal fun TeamCard(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Team avatar: a line glyph (see [teamIconGlyph]) on a quiet tinted tile —
+ * same rounded-square shape as the web Team list. The stored value is an
+ * icon key; legacy emoji values map to a glyph and never render as emoji.
+ * A single typed letter still shows as an initial.
+ */
 @Composable
-internal fun TeamAvatar(emoji: String, name: String, colorHex: String, size: Int = 44) {
-    val bg = remember(colorHex) {
+internal fun TeamAvatar(icon: String, name: String, colorHex: String, size: Int = 44) {
+    val parsed = remember(colorHex) {
         runCatching { Color(android.graphics.Color.parseColor(colorHex)) }.getOrNull()
-    } ?: MaterialTheme.colorScheme.primaryContainer
+    }
+    val bg = parsed?.copy(alpha = 0.16f) ?: MaterialTheme.colorScheme.primaryContainer
+    val tint = parsed ?: MaterialTheme.colorScheme.onPrimaryContainer
+    val initial = icon.trim().takeIf { it.length == 1 && it[0].isLetterOrDigit() }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(size.dp).background(bg, CircleShape),
+        modifier = Modifier.size(size.dp)
+            .background(bg, RoundedCornerShape((size * 0.3f).dp)),
     ) {
-        Text(
-            emoji.ifBlank { name.trim().firstOrNull()?.uppercase() ?: "?" },
-            fontSize = (size * 0.42f).sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
+        if (initial != null) {
+            Text(
+                initial.uppercase(),
+                fontSize = (size * 0.42f).sp,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+            )
+        } else {
+            GlyphIcon(
+                teamIconGlyph(icon.ifBlank { "bot" }),
+                size = (size * 0.52f).dp,
+                tint = tint,
+            )
+        }
     }
 }
 

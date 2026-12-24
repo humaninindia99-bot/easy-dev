@@ -126,7 +126,7 @@ private fun AttachmentThumb(att: MessageAttachment, lang: String) {
                     modifier = Modifier.size(30.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("▶", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                        GlyphIcon(Glyph.PLAY, size = 14.dp, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

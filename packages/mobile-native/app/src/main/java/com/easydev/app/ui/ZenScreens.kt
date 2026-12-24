@@ -1274,11 +1274,36 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                 } else {
                     Column {
                         state.todos.forEach { todo ->
-                            Text(
-                                "${if (todo.status == "completed") "✓" else "•"} ${todo.content}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(vertical = 3.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            ) {
+                                if (todo.status == "completed") {
+                                    Icon(
+                                        Icons.Filled.Check, contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = LocalStatusColors.current.ok,
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.size(14.dp).border(
+                                            1.5.dp,
+                                            MaterialTheme.colorScheme.outline,
+                                            RoundedCornerShape(50),
+                                        ),
+                                    )
+                                }
+                                Text(
+                                    todo.content,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (todo.status == "completed") {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
                         }
                     }
                 }

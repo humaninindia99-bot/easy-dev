@@ -4,8 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -48,6 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,6 +119,49 @@ internal fun TeamChoiceRow(
     }
 }
 
+/**
+ * Avatar icon picker: line glyphs only (no emoji), 48dp touch targets,
+ * selected state carried by border + tint + semantics, not color alone.
+ */
+@Composable
+internal fun TeamIconPicker(selected: String, onSelect: (String) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        TEAM_ICON_KEYS.forEach { key ->
+            val isSelected = key == selected
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(48.dp)
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        RoundedCornerShape(14.dp),
+                    )
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .clickable(role = Role.RadioButton) { onSelect(key) }
+                    .semantics {
+                        contentDescription = key
+                        selected = isSelected
+                    },
+            ) {
+                GlyphIcon(
+                    teamIconGlyph(key),
+                    size = 24.dp,
+                    tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun TeamSaveBar(
     lang: String,
@@ -157,7 +209,7 @@ internal fun TeamBotProfile(
     val isNew = botId == null
     // Form state is keyed by bot id so switching bots resets the fields.
     var name by remember(botId) { mutableStateOf(existing?.name ?: "") }
-    var emoji by remember(botId) { mutableStateOf(existing?.emoji ?: "🤖") }
+    var emoji by remember(botId) { mutableStateOf(teamIconKey(existing?.emoji ?: "bot")) }
     var description by remember(botId) { mutableStateOf(existing?.description ?: "") }
     var personality by remember(botId) { mutableStateOf(existing?.personality ?: "") }
     var instructions by remember(botId) { mutableStateOf(existing?.instructions ?: "") }
@@ -175,7 +227,7 @@ internal fun TeamBotProfile(
     // The snapshot may arrive after first composition (deep entry / refresh).
     LaunchedEffect(existing?.id) {
         if (existing != null && name.isBlank()) {
-            name = existing.name; emoji = existing.emoji
+            name = existing.name; emoji = teamIconKey(existing.emoji)
             description = existing.description; personality = existing.personality
             instructions = existing.instructions; model = existing.model
             engineKind = existing.engineKind
@@ -261,7 +313,8 @@ internal fun TeamBotProfile(
 
             SectionTitle(Strings.t(lang, "team_profile"))
             TeamField(Strings.t(lang, "team_name"), name, { name = it })
-            TeamField(Strings.t(lang, "team_emoji"), emoji, { emoji = it })
+            SectionTitle(Strings.t(lang, "team_icon"))
+            TeamIconPicker(selected = emoji, onSelect = { emoji = it })
             TeamField(
                 Strings.t(lang, "team_role"), description,
                 { description = it }, singleLine = false,
@@ -573,7 +626,7 @@ internal fun TeamTriggerEdit(
                 }
             }
             if (existing?.hasWebhookSecret == true) {
-                StatusChip("webhook secret ✓")
+                StatusChip("webhook secret", showCheck = true)
             }
             TeamField(
                 Strings.t(lang, "team_prompt"), prompt,
@@ -726,7 +779,7 @@ internal fun TeamEngineEdit(
             TeamField(Strings.t(lang, "team_model"), model, { model = it })
             TeamField(Strings.t(lang, "team_endpoint"), baseUrl, { baseUrl = it })
             TeamField(Strings.t(lang, "team_api_key"), apiKey, { apiKey = it })
-            if (existing?.hasKey == true) StatusChip("apiKey ✓")
+            if (existing?.hasKey == true) StatusChip("apiKey", showCheck = true)
             TeamSwitchRow(Strings.t(lang, "enabled"), enabled) { enabled = it }
             if (existing != null) {
                 val availability = when (existing.available) {

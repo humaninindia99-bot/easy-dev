@@ -142,14 +142,14 @@ fun ConnectScreen(state: UiState, vm: AppViewModel) {
         testResult?.let { result ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HealthDot(
-                    color = if (result.startsWith("✓")) LocalStatusColors.current.ok
+                    color = if (result.startsWith("ok:")) LocalStatusColors.current.ok
                     else MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.width(7.dp))
                 Text(
-                    result.removePrefix("✓ "),
+                    result.removePrefix("ok:"),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (result.startsWith("✓")) {
+                    color = if (result.startsWith("ok:")) {
                         MaterialTheme.colorScheme.primary
                     } else MaterialTheme.colorScheme.error,
                 )
@@ -166,7 +166,7 @@ fun ConnectScreen(state: UiState, vm: AppViewModel) {
                         testing = false
                         testResult = result.fold(
                             onSuccess = { version ->
-                                "✓ " + Strings.t(lang, "connected") +
+                                "ok:" + Strings.t(lang, "connected") +
                                     (version?.let { " · ${Strings.t(lang, "version")} $it" } ?: "")
                             },
                             onFailure = { e -> e.message ?: "Error" },

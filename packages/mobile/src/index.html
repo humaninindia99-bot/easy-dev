@@ -45,13 +45,24 @@ header button{padding:6px 10px}
 .check{flex-direction:row!important;align-items:center;gap:8px!important;font-size:14px!important;color:var(--text)!important}
 #permTarget{background:#0a0e14;border:1px solid var(--amber);border-radius:10px;padding:12px;word-break:break-all;direction:ltr;text-align:left}
 .logo{font-size:34px;font-weight:800}.logo span{color:var(--accent)}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
+header button{min-width:44px;min-height:44px;display:inline-grid;place-items:center}
+button,input,select,textarea{min-height:44px}
+.sessionItem button{min-width:44px;min-height:44px;display:inline-grid;place-items:center}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.msg.system{display:flex;gap:7px;align-items:center}
+.msg.system.err{color:var(--red)}
+.tool summary{display:flex;gap:7px;align-items:center;min-height:40px}
+.sheet h2{display:flex;gap:8px;align-items:center}
+.sheet h2 svg.ic{color:var(--amber);width:20px;height:20px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <header>
-  <button id="menuBtn" aria-label="sessions">☰</button>
+  <button id="menuBtn" aria-label="sessions"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div id="dot"></div>
   <div class="title" id="headTitle">Easy Dev</div>
-  <button id="diffBtn" aria-label="diff">±</button>
-  <button id="settingsBtn" aria-label="settings">⚙</button>
+  <button id="diffBtn" aria-label="diff"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14M5 19h6"/></svg></button>
+  <button id="settingsBtn" aria-label="settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
 </header>
 <div id="log"></div>
 <div id="composer">
@@ -93,7 +104,7 @@ header button{padding:6px 10px}
 </div></div>
 
 <div class="overlay" id="permView"><div class="sheet">
-  <h2>⚠ <span data-i18n="permission"></span></h2>
+  <h2><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18.4-8-14A2 2 0 0 0 12 3.4a2 2 0 0 0-1.7 1l-8 14A2 2 0 0 0 4 21.5h16a2 2 0 0 0 1.7-3.1z"/><path d="M12 9v4M12 17h.01"/></svg><span data-i18n="permission"></span></h2>
   <div id="permTarget"></div>
   <div class="actions">
     <button id="permReject" style="color:var(--red)" data-i18n="reject"></button>
@@ -147,8 +158,14 @@ async function testConnection(url,pass){const base=normalizeUrl(url);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function md(s){let h=esc(s);h=h.replace(/```(\w*)\n([\s\S]*?)```/g,(m,l,c)=>"<pre>"+c+"</pre>");
  h=h.replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g,"<b>$1</b>");return h;}
+const IC={check:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+ alert:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18.4-8-14A2 2 0 0 0 12 3.4a2 2 0 0 0-1.7 1l-8 14A2 2 0 0 0 4 21.5h16a2 2 0 0 0 1.7-3.1z"/><path d="M12 9v4M12 17h.01"/></svg>',
+ wrench:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3z"/></svg>',
+ x:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'};
 function addMsg(text,cls){const d=document.createElement("div");d.className="msg "+cls;
- if(cls==="assistant")d.innerHTML=md(text);else d.textContent=text;$("log").appendChild(d);
+ if(cls==="assistant")d.innerHTML=md(text);
+ else if(cls.startsWith("system"))d.innerHTML=(cls.includes("err")?IC.alert:IC.check)+"<span>"+esc(text)+"</span>";
+ else d.textContent=text;$("log").appendChild(d);
  $("log").scrollTop=$("log").scrollHeight;return d;}
 
 async function connect(url,pass){
@@ -171,7 +188,7 @@ async function refreshSessions(){sessions=await api("/session");renderSessions()
 function renderSessions(){const list=$("sessionList");list.innerHTML="";
  sessions.forEach(s=>{const d=document.createElement("div");d.className="sessionItem"+(s.id===sessionID?" active":"");
   d.innerHTML=`<div class="grow"><div class="t">${esc(s.title)}</div><div class="meta">${esc(s.agent)}${s.model?" · "+esc(s.model):""} · ${t("cost")} $${(s.cost||0).toFixed(4)}</div></div>`;
-  const del=document.createElement("button");del.textContent="✕";
+  const del=document.createElement("button");del.innerHTML=IC.x;del.setAttribute("aria-label","delete session");
   del.onclick=async e=>{e.stopPropagation();await api("/session/"+s.id,{method:"DELETE"});
    if(sessionID===s.id){sessionID=null;$("log").innerHTML="";}await refreshSessions();};
   d.appendChild(del);d.onclick=()=>{openSession(s.id);$("drawer").classList.remove("open");};
@@ -184,7 +201,7 @@ async function openSession(id){sessionID=id;$("log").innerHTML="";toolEls={};
   else if(m.role==="tool")addTool(m.toolCalls&&m.toolCalls.name||"tool",m.content);});
  renderSessions();}
 function addTool(name,output){const d=document.createElement("details");d.className="tool";
- d.innerHTML=`<summary>⚙ ${esc(name)}</summary><pre>${esc(output||"")}</pre>`;
+ d.innerHTML=`<summary>${IC.wrench}<span>${esc(name)}</span></summary><pre>${esc(output||"")}</pre>`;
  $("log").appendChild(d);$("log").scrollTop=$("log").scrollHeight;return d;}
 
 function startEvents(){if(esAbort)esAbort.abort();esAbort=new AbortController();
@@ -226,7 +243,7 @@ async function send(){const text=$("prompt").value.trim();if(!text||sending)retu
   const r=await api("/session/"+sessionID+"/message",{method:"POST",body:JSON.stringify(body)});
   if(!streamEl.dataset.raw){streamEl.innerHTML=md(r.content||"");}
   streamEl=null;await refreshSessions();
- }catch(e){addMsg("⚠ "+e.message,"system");streamEl=null;}
+ }catch(e){addMsg(e.message,"system err");streamEl=null;}
  sending=false;$("sendBtn").disabled=false;}
 $("sendBtn").onclick=send;
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
@@ -250,12 +267,12 @@ $("diffBtn").onclick=async()=>{if(!sessionID)return;
   $("diffBody").innerHTML=diff?diff.split("\n").map(l=>{
    const cls=l.startsWith("diff --git")?"file":l.startsWith("+")&&!l.startsWith("+++")?"add":l.startsWith("-")&&!l.startsWith("---")?"del":"";
    return `<span class="${cls}">${esc(l)}</span>`;}).join("\n"):esc(t("noDiff"));
- }catch(e){$("diffBody").textContent="⚠ "+e.message;}
+ }catch(e){$("diffBody").textContent=e.message;}
  $("diffView").classList.add("open");};
 $("diffClose").onclick=()=>$("diffView").classList.remove("open");
 $("connectBtn").onclick=async()=>{$("setupErr").textContent="";
  try{await connect($("setupUrl").value,$("setupPass").value);$("setup").classList.remove("open");
-  addMsg("✓ "+t("connected"),"system");}
+  addMsg(t("connected"),"system");}
  catch(e){$("setupErr").textContent=t("connectFail")+" ("+e.message+")";}};
 document.querySelectorAll(".overlay").forEach(o=>o.addEventListener("click",e=>{
  if(e.target===o&&o.id!=="setup"&&o.id!=="permView")o.classList.remove("open");}));

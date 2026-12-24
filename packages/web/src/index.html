@@ -2,21 +2,51 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Easy Dev</title>
 <style>
-body{font-family:ui-monospace,monospace;background:#0d1117;color:#e6edf3;margin:0;display:flex;height:100vh}
-#side{width:240px;border-right:1px solid #30363d;padding:12px;overflow:auto}
-#main{flex:1;display:flex;flex-direction:column}
-#log{flex:1;overflow:auto;padding:16px;white-space:pre-wrap}
-#bar{display:flex;gap:8px;padding:12px;border-top:1px solid #30363d}
-input,select,button{background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px}
-#prompt{flex:1}.user{color:#58a6ff}.tool{color:#8b949e;font-size:12px}
+:root{--bg:#0d1117;--panel:#161b22;--border:#30363d;--text:#e6edf3;--muted:#9aa7b4;
+ --accent:#58a6ff;--err:#f85149}
+*{box-sizing:border-box}
+body{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);
+ color:var(--text);margin:0;display:flex;height:100dvh;line-height:1.6}
+#side{width:240px;flex:none;border-right:1px solid var(--border);padding:16px;overflow:auto}
+#side h3{margin:0 0 14px;font-size:16px;letter-spacing:-.01em}
+#main{flex:1;min-width:0;display:flex;flex-direction:column}
+#log{flex:1;overflow:auto;padding:16px;white-space:pre-wrap;word-break:break-word}
+#log>div{margin-bottom:10px}
+#bar{display:flex;gap:8px;padding:12px;border-top:1px solid var(--border);background:var(--panel)}
+input,select,button{background:var(--panel);color:var(--text);border:1px solid var(--border);
+ border-radius:8px;padding:9px 12px;min-height:42px;font:inherit;font-size:14px}
+button{cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+button:hover{border-color:var(--muted)}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#prompt{flex:1;min-width:0}
+#prompt::placeholder{color:var(--muted)}
+.user{color:var(--accent)}
+.tool,.error{color:var(--muted);font-size:12px;display:flex;gap:7px;align-items:flex-start}
+.error{color:var(--err)}
+svg.ic{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;
+ stroke-linecap:round;stroke-linejoin:round;margin-top:2px}
+#sessions{margin-top:14px;display:grid;gap:4px}
+#sessions a{color:var(--accent);text-decoration:none;padding:7px 9px;border-radius:6px;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sessions a:hover{background:var(--panel);text-decoration:underline;text-underline-offset:3px}
+@media (max-width:640px){#side{display:none}#bar{flex-wrap:wrap}#prompt{flex-basis:100%}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
-<div id="side"><h3>Easy Dev</h3><button id="new">+ New session</button><div id="sessions"></div></div>
-<div id="main"><div id="log"></div>
-<div id="bar"><select id="agent"><option>build</option><option>plan</option></select>
-<input id="prompt" placeholder="Ask Easy Dev… (Enter to send)"><button id="send">Send</button></div></div>
+<div id="side"><h3>Easy Dev</h3><button id="new" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New session</button><div id="sessions"></div></div>
+<div id="main"><div id="log" role="log" aria-label="Conversation"></div>
+<div id="bar"><select id="agent" aria-label="Agent"><option>build</option><option>plan</option></select>
+<input id="prompt" placeholder="Ask Easy Dev… (Enter to send)" aria-label="Prompt" autocomplete="off"><button id="send" type="button">Send</button></div></div>
 <script>
 let sessionID=null;const log=document.getElementById('log');
-const add=(text,cls='')=>{const d=document.createElement('div');d.className=cls;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const IC={alert:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.7 18.4-8-14A2 2 0 0 0 12 3.4a2 2 0 0 0-1.7 1l-8 14A2 2 0 0 0 4 21.5h16a2 2 0 0 0 1.7-3.1z"/><path d="M12 9v4M12 17h.01"/></svg>',
+ wrench:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3z"/></svg>'};
+const add=(text,cls='')=>{const d=document.createElement('div');d.className=cls;
+ if(cls==='tool')d.innerHTML=IC.wrench+'<span>'+esc(text)+'</span>';
+ else if(cls==='error')d.innerHTML=IC.alert+'<span>'+esc(text)+'</span>';
+ else d.textContent=text;
+ log.appendChild(d);log.scrollTop=log.scrollHeight;return d};
 const NOT_API="This address is not an Easy Dev API (got HTML). Check the URL and port.";
 async function api(path,init={}){const r=await fetch(path,{...init,headers:{'content-type':'application/json',accept:'application/json',...(init.headers||{})}});
  if(!(r.headers.get('content-type')||'').includes('application/json')){await r.text().catch(()=> '');throw new Error(NOT_API);}
@@ -34,22 +64,22 @@ async function testConnection(){for(const path of ['/health','/global/health']){
   return data;}
  throw new Error(NOT_API);}
 async function refresh(){const s=await api('/session');
- document.getElementById('sessions').innerHTML=s.map(x=>`<div><a href="#" data-id="${x.id}" style="color:#58a6ff">${x.title}</a></div>`).join('');
+ document.getElementById('sessions').innerHTML=s.map(x=>`<a href="#" data-id="${esc(x.id)}">${esc(x.title)}</a>`).join('');
  document.querySelectorAll('#sessions a').forEach(a=>a.onclick=async e=>{e.preventDefault();sessionID=a.dataset.id;log.innerHTML='';
   const msgs=await api(`/session/${sessionID}/message`);msgs.forEach(m=>add(m.content,m.role));});}
-document.getElementById('new').onclick=async()=>{try{const s=await api('/session',{method:'POST',body:'{}'});sessionID=s.id;log.innerHTML='';refresh();}catch(e){add('⚠ '+e.message,'tool');}};
+document.getElementById('new').onclick=async()=>{try{const s=await api('/session',{method:'POST',body:'{}'});sessionID=s.id;log.innerHTML='';refresh();}catch(e){add(e.message,'error');}};
 const events=new EventSource('/event');
 events.addEventListener('message.token',e=>{const d=JSON.parse(e.data);const last=log.lastChild;if(last&&last.dataset.stream)last.textContent+=d.data.token;});
-events.addEventListener('tool.called',e=>{const d=JSON.parse(e.data);add('⚙ '+d.data.name,'tool');});
+events.addEventListener('tool.called',e=>{const d=JSON.parse(e.data);add(d.data.name,'tool');});
 async function send(){const input=document.getElementById('prompt');const text=input.value.trim();if(!text)return;input.value='';
  try{
  if(!sessionID)await document.getElementById('new').onclick();
- add('› '+text,'user');const stream=add('');stream.dataset.stream=1;
+ add(text,'user');const stream=add('');stream.dataset.stream=1;
  const r=await api(`/session/${sessionID}/message`,{method:'POST',
   body:JSON.stringify({text,agent:document.getElementById('agent').value})});
  if(!stream.textContent)stream.textContent=r.content||r.error||'';delete stream.dataset.stream;refresh();
- }catch(e){add('⚠ '+e.message,'tool');}}
+ }catch(e){add(e.message,'error');}}
 document.getElementById('send').onclick=send;
 document.getElementById('prompt').addEventListener('keydown',e=>{if(e.key==='Enter')send();});
-testConnection().then(()=>refresh()).catch(e=>add('⚠ '+e.message+'\nRun: easydev serve --hostname 0.0.0.0 --port 4096','tool'));
+testConnection().then(()=>refresh()).catch(e=>add(e.message+'\nRun: easydev serve --hostname 0.0.0.0 --port 4096','error'));
 </script></body></html>

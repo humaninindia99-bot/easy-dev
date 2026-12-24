@@ -91,7 +91,7 @@ internal fun teamMigrate(conn: Connection) {
             """CREATE TABLE IF NOT EXISTS team_bots(
                 id TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                name TEXT NOT NULL, emoji TEXT NOT NULL DEFAULT '🤖',
+                name TEXT NOT NULL, emoji TEXT NOT NULL DEFAULT 'bot',
                 role TEXT NOT NULL DEFAULT '', personality TEXT NOT NULL DEFAULT '',
                 instructions TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT 'auto',
                 engine TEXT NOT NULL DEFAULT 'zen', engine_id TEXT,
@@ -798,10 +798,10 @@ private class TeamService(private val deps: ZenDeps) {
         if (store.bots(userId).isNotEmpty()) return
         val now = System.currentTimeMillis()
         val seeds = listOf(
-            Triple("Chief of Staff", "🧭", "هماهنگ‌کننده و مدیر کارها"),
-            Triple("Coder", "💻", "برنامه‌نویس و رفع باگ"),
-            Triple("Researcher", "🔎", "تحقیق و جمع‌بندی منابع"),
-            Triple("Writer", "✍️", "نویسنده و ویراستار"),
+            Triple("Chief of Staff", "compass", "هماهنگ‌کننده و مدیر کارها"),
+            Triple("Coder", "code", "برنامه‌نویس و رفع باگ"),
+            Triple("Researcher", "search", "تحقیق و جمع‌بندی منابع"),
+            Triple("Writer", "pen", "نویسنده و ویراستار"),
         )
         val instructions = mapOf(
             "Chief of Staff" to "کارها را اولویت‌بندی کن، برنامه‌ی قدم‌به‌قدم بده و اگر لازم بود بگو کدام عضو تیم بهتر انجامش می‌دهد. کوتاه و عملی جواب بده.",
@@ -1080,7 +1080,7 @@ private class TeamService(private val deps: ZenDeps) {
                     target.parentFile?.mkdirs()
                     target.writeBytes(bytes)
                 }
-                "✅ فایل `${target.relativeTo(sandbox).path}` نوشته شد (${bytes.size} بایت)."
+                "فایل `${target.relativeTo(sandbox).path}` نوشته شد (${bytes.size} بایت)."
             }
             else -> { // run | terminal
                 val command = approval.command?.takeIf { it.isNotBlank() }
@@ -1140,7 +1140,7 @@ private class TeamService(private val deps: ZenDeps) {
                 }
                 is TeamCompletion.Err -> {
                     io {
-                        newMessage(user.id, bot.id, null, "assistant", "⚠️ ${completion.message}", authorBotId = bot.id)
+                        newMessage(user.id, bot.id, null, "assistant", "خطا: ${completion.message}", authorBotId = bot.id)
                         store.touchBot(user.id, bot.id, unreadDelta = 1)
                         store.finishRun(run.id, "failed", null, completion.message)
                     }
@@ -1160,13 +1160,13 @@ private data class TeamAppDef(
     val authType: String, val oauthProvider: String? = null,
 )
 private val TEAM_APPS = listOf(
-    TeamAppDef("gmail", "Gmail", "📧", "خواندن و ارسال ایمیل با حساب گوگل", "oauth", "google"),
-    TeamAppDef("slack", "Slack", "💬", "پیام و کانال‌های Slack با Bot Token", "api_key"),
-    TeamAppDef("github", "GitHub", "🐙", "ریپو، ایشو و PR با OAuth یا توکن", "oauth", "github"),
-    TeamAppDef("notion", "Notion", "📝", "صفحه‌ها و دیتابیس‌های Notion با Integration Token", "api_key"),
-    TeamAppDef("linear", "Linear", "📐", "ایشوها و پروژه‌های Linear با API Key", "api_key"),
-    TeamAppDef("composio", "Composio", "🧩", "اتصال به ابزارهای Composio با API Key", "api_key"),
-    TeamAppDef("mcp", "MCP", "🔌", "سرور MCP سفارشی (URL یا دستور)", "url"),
+    TeamAppDef("gmail", "Gmail", "mail", "خواندن و ارسال ایمیل با حساب گوگل", "oauth", "google"),
+    TeamAppDef("slack", "Slack", "chat", "پیام و کانال‌های Slack با Bot Token", "api_key"),
+    TeamAppDef("github", "GitHub", "git", "ریپو، ایشو و PR با OAuth یا توکن", "oauth", "github"),
+    TeamAppDef("notion", "Notion", "file", "صفحه‌ها و دیتابیس‌های Notion با Integration Token", "api_key"),
+    TeamAppDef("linear", "Linear", "layers", "ایشوها و پروژه‌های Linear با API Key", "api_key"),
+    TeamAppDef("composio", "Composio", "puzzle", "اتصال به ابزارهای Composio با API Key", "api_key"),
+    TeamAppDef("mcp", "MCP", "plug", "سرور MCP سفارشی (URL یا دستور)", "url"),
 )
 
 private fun teamAppsJson(deps: ZenDeps, service: TeamService, user: UserRow): List<JsonObject> {
@@ -1225,7 +1225,7 @@ private fun botFromBody(
     if (unread !in 0..100_000) throw TeamValidation("unread out of range")
     return TeamBotRow(
         id = existing?.id ?: UUID.randomUUID().toString(), userId = userId, name = name,
-        emoji = str("emoji", existing?.emoji ?: "🤖", 16).ifBlank { "🤖" },
+        emoji = str("emoji", existing?.emoji ?: "bot", 16).ifBlank { "bot" },
         role = str("role", existing?.role ?: "", 200),
         personality = str("personality", existing?.personality ?: "", 8000),
         instructions = str("instructions", existing?.instructions ?: "", 8000),
@@ -1434,7 +1434,7 @@ private fun teamExportMarkdown(service: TeamService, userId: Long): String {
         for (bot in bots) {
             appendLine()
             appendLine("## Bot: ${bot.name}")
-            appendLine("- emoji: ${bot.emoji}")
+            appendLine("- icon: ${bot.emoji}")
             appendLine("- role: ${bot.role}")
             appendLine("- model: ${bot.model}")
             appendLine("- engine: ${bot.engine}")
@@ -1689,7 +1689,7 @@ fun Route.teamRoutes(deps: ZenDeps) {
             )
             if (bot.approvalLevel == "full") {
                 val result = runCatching { service.executeApproval(user, bot, approval) }
-                    .getOrElse { "⚠️ اجرا نشد: ${it.message}" }
+                    .getOrElse { "اجرا نشد: ${it.message}" }
                 val done = approval.copy(status = "executed", result = result, decidedAt = System.currentTimeMillis())
                 val assistant = io {
                     store.insertApproval(done)
@@ -1704,7 +1704,7 @@ fun Route.teamRoutes(deps: ZenDeps) {
                 store.insertApproval(approval)
                 service.newMessage(
                     user.id, bot.id, null, "assistant",
-                    "🛡️ برای اجرا نیاز به تأیید توست: " +
+                    "برای اجرا نیاز به تأیید توست: " +
                         if (kind == "run") "`${arg?.take(200)}`" else "نوشتن فایل `${arg}`",
                     authorBotId = bot.id,
                 )
@@ -1719,7 +1719,7 @@ fun Route.teamRoutes(deps: ZenDeps) {
         val completion = service.complete(user, bot, null, history, content)
         val (text, error) = when (completion) {
             is TeamCompletion.Ok -> completion.text to null
-            is TeamCompletion.Err -> "⚠️ ${completion.message}" to completion.message
+            is TeamCompletion.Err -> "خطا: ${completion.message}" to completion.message
         }
         val assistant = io {
             val m = service.newMessage(user.id, bot.id, null, "assistant", text, authorBotId = bot.id)
@@ -2018,7 +2018,7 @@ fun Route.teamRoutes(deps: ZenDeps) {
             val completion = service.complete(user, responder, extra, history, content)
             val (text, error) = when (completion) {
                 is TeamCompletion.Ok -> completion.text to null
-                is TeamCompletion.Err -> "⚠️ ${completion.message}" to completion.message
+                is TeamCompletion.Err -> "خطا: ${completion.message}" to completion.message
             }
             val assistant = io {
                 service.newMessage(user.id, null, channel.id, "assistant", text, authorBotId = responder.id)
@@ -2146,7 +2146,7 @@ fun Route.teamRoutes(deps: ZenDeps) {
                 return@post call.respondError(HttpStatusCode.Conflict, "approval_decided", "approval already decided")
             val outcome = runCatching { service.executeApproval(user, bot, approval) }
             val status = if (outcome.isSuccess) "executed" else "failed"
-            val result = outcome.getOrElse { "⚠️ اجرا نشد: ${it.message}" }
+            val result = outcome.getOrElse { "اجرا نشد: ${it.message}" }
             val message = io {
                 store.finishApproval(user.id, approval.id, status, result)
                 store.touchBot(user.id, bot.id, unreadDelta = 1)
@@ -2356,7 +2356,7 @@ fun Route.teamRoutes(deps: ZenDeps) {
                         if (name.lowercase() in existingNames) name = "$name (واردشده)".take(80)
                         val json = buildJsonObject {
                             put("name", name)
-                            f["emoji"]?.let { put("emoji", it) }
+                            (f["icon"] ?: f["emoji"])?.let { put("emoji", it) }
                             f["role"]?.let { put("role", it) }
                             put("personality", section.blocks["personality"] ?: f["personality"] ?: "")
                             put("instructions", section.blocks["instructions"] ?: f["instructions"] ?: "")
