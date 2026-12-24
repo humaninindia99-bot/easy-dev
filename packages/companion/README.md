@@ -173,6 +173,11 @@ Requires JDK 17+ for `./run.sh` (Gradle wrapper downloads Gradle 8.2.1).
 | `POLLINATIONS_TEXT_API_KEY` | unset | Pollinations text pool entry (spends Pollen/Quest balance; image `POLLINATIONS_TOKEN` is separate and not reused) |
 | `KILO_API_KEY` / `KILO_KEYLESS_ENABLED` | unset | Kilo free models: key raises limits, or `KILO_KEYLESS_ENABLED=true` opts into official anonymous access (per-IP limits, prompts may be logged/used for improvement) |
 | `OVH_API_KEY` / `OVH_KEYLESS_ENABLED` | unset | OVHcloud AI Endpoints: `OVH_KEYLESS_ENABLED=true` opts into the official anonymous 2 req/min/IP/model tier; a key makes chat models billed per token |
+| `AIHUBMIX_API_KEY` / `OLLAMA_CLOUD_API_KEY` / `GONKA_API_KEY` | unset | AIHubMix `*-free` models / Ollama Cloud free plan / Gonka broker free tier pool entries (plural `*_API_KEYS` also works) |
+| `VERCEL_AI_GATEWAY_API_KEY` (or `AI_GATEWAY_API_KEY`) | unset | Vercel AI Gateway free models; a payment card on file is required, usage past the free allowance is billed |
+| `AMD_TOKENLAB_API_KEY` / `FIREWORKS_API_KEY` / `BASETEN_API_KEY` | unset | AMD Token Lab free allowance / Fireworks / Baseten trial-credit pool entries (Fireworks/Baseten bill per token after credits) |
+| `DASHSCOPE_API_KEY` | unset | Alibaba DashScope (Qwen, international endpoint); free quota rolls into pay-as-you-go billing — set spend limits first. Sits late in every fallback chain |
+| `AIHORDE_API_KEY` / `AIHORDE_KEYLESS_ENABLED` | unset | AI Horde community inference: `AIHORDE_KEYLESS_ENABLED=true` opts into keyless volunteer-worker access (low priority, prompts go to volunteers); a registered key raises priority |
 | `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | unset | Cloudflare Workers AI pool entry (10,000 free Neurons/day) |
 | `OLLAMA_BASE_URL` | unset | e.g. `http://127.0.0.1:11434` (local Ollama pool entry) |
 | `PACKET_API_KEY` / `COARENA_API_KEY` | unset | DeepSeek code/fast fallback entries; override endpoint/model with `PACKET_BASE_URL`, `PACKET_MODEL_CODE`, … |
@@ -219,12 +224,23 @@ Default models can be overridden per provider/alias
 | Hugging Face | `router.huggingface.co/v1` | No free credits for free accounts; needs bought/PRO credits. Included as BYOK, late fallback. |
 | Pollinations (text) | `gen.pollinations.ai/v1` | Spends Pollen/Quest balance, pricing varies; not guaranteed free. |
 | OVHcloud | `oai.endpoints.kepler.ai.cloud.ovh.net/v1` | Official anonymous 2 req/min/IP/model; keyed chat is billed. Keyless pooling is opt-in. |
+| AIHubMix | `aihubmix.com/v1` | Only `*-free` models are $0 (`glm-4.7-flash-free`, `coding-minimax-m3-free`, `gemma-4-31b-it-free`, `coding-glm-5.4-free`); lineup rotates, other models billed. |
+| Ollama Cloud | `ollama.com/v1` | Free plan with usage limits (`gpt-oss:20b`, `deepseek-v4-pro:0813`, `gemma4:31b`); separate from local Ollama. |
+| Gonka Broker | `proxy.gonkabroker.com/v1` | Free tier via broker proxy (`zai-org/GLM-5.3-Flash`, `deepseek-ai/DeepSeek-V4-Flash-0731`, `MiniMaxAI/MiniMax-M2.7`); quotas/lineup vary. |
+| Vercel AI Gateway | `ai-gateway.vercel.sh/v1` | Free models (`nvidia/nemotron-3.5-lightning-free`, `recursive/flint-v1.1`) require a payment card on file; past the free allowance is billed. |
+| AMD Token Lab | `api.tokenlab.amd.com/v1` | Free evaluation token allowance (`DeepSeek-V4-Flash`, `DeepSeek-V4.1-Flash`); limits/lineup can change. |
+| Fireworks AI | `api.fireworks.ai/inference/v1` | Trial credits only, then per-token billing; no permanent free tier. |
+| Baseten | `inference.baseten.co/v1` | Trial credits only, then per-token billing; no permanent free tier. |
+| AI Horde | `oai.aihorde.net/v1` | Keyless community inference on volunteer workers (`koboldcpp/Meta-Llama-3.1-8B-Instruct`); anonymous is low-priority/slow, no confidential data. Keyless pooling is opt-in. |
+| Alibaba DashScope | `dashscope-intl.aliyuncs.com/compatible-mode/v1` | **Billing warning:** free quota rolls into pay-as-you-go billing. Late in every chain; set spend limits before pooling a key. |
+| OpenCode Zen | `opencode.ai/zen/v1` | **BYOK only:** never pooled (no env key); routes only with a user's own connected key. Free models (`big-pickle`, `north-mini-code-free`, `nemotron-3-ultra-free`) and their terms are OpenCode-controlled. |
 | Mistral / Cerebras | `api.mistral.ai/v1` / `api.cerebras.ai/v1` | No permanent free API tier any more (Mistral Free is browser-only; Cerebras is a $5/30-day trial after adding a card). Kept as BYOK/late fallback with current model ids. |
 | GitHub Models | — | Retired 2026-07-30; removed from inference routing. GitHub OAuth only links identity. |
 
-Excluded on purpose: OpenCode Zen/Console free models (only usable inside
-OpenCode, 403 elsewhere), and any directory entry whose free terms, base
-URL or model ids could not be verified on official pages.
+Excluded on purpose: any directory entry whose free terms, base URL or
+model ids could not be verified on official pages. OpenCode Zen free
+models are included as BYOK only (own connected key, never pooled),
+since their terms may restrict use to OpenCode clients.
 
 Missing `JWT_SECRET` / `ENCRYPTION_KEY` are generated on first run and
 persisted to `secrets.properties` next to the database (owner-only).

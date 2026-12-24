@@ -23,21 +23,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -57,7 +50,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -213,138 +205,24 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
         return
     }
 
-    // Offline mode (cached data) keeps the full UI reachable read-only.
-    // Assistant mode only needs an account; Coding needs a server.
-    val assistant = state.appMode == AppMode.ASSISTANT
-    val showNav = when {
-        state.screen == Screen.AUTH || state.screen == Screen.CONNECT -> false
-        // Team only needs the account, like Assistant mode.
-        state.screen == Screen.TEAM -> state.accountEmail != null
-        assistant -> state.accountEmail != null
-        else -> state.connected || state.offline
-    }
-    val showModeSwitch = state.accountEmail != null &&
-        state.screen != Screen.AUTH && state.screen != Screen.CONNECT &&
-        state.screen != Screen.CONNECT_AI
+    // Unified single chat (see UnifiedChat.kt): Assistant, Coding agent
+    // and Team are chat targets on one surface; sessions/files/terminal/
+    // git/tools/skills/MCP/models/Connect/settings open as panels over
+    // the chat. Auth is the only pre-chat gate. Windows gets the same
+    // unified chat through the web UI its Electron shell loads.
+    val coding = state.appMode == AppMode.CODING
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (showNav) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    val items: List<Triple<Screen, String, @Composable () -> Unit>> =
-                        if (assistant) listOf(
-                            Triple(Screen.ASSISTANT, Strings.t(lang, "chat")) {
-                                Icon(
-                                    Icons.Filled.Star,
-                                    contentDescription = Strings.t(lang, "chat"),
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            },
-                            Triple(Screen.TEAM, Strings.t(lang, "team")) {
-                                GlyphIcon(
-                                    Glyph.ROBOT, size = 21.dp,
-                                    description = Strings.t(lang, "team"),
-                                )
-                            },
-                            Triple(Screen.TERMINAL, Strings.t(lang, "terminal")) {
-                                GlyphIcon(
-                                    Glyph.TERMINAL, size = 21.dp,
-                                    description = Strings.t(lang, "terminal"),
-                                )
-                            },
-                            Triple(Screen.CONNECT_AI, Strings.t(lang, "connect_ai")) {
-                                GlyphIcon(
-                                    Glyph.PLUG, size = 21.dp,
-                                    description = Strings.t(lang, "connect_ai"),
-                                )
-                            },
-                            Triple(Screen.SETTINGS, Strings.t(lang, "settings")) {
-                                Icon(
-                                    Icons.Filled.Settings,
-                                    contentDescription = Strings.t(lang, "settings"),
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            },
-                        ) else listOf(
-                            Triple(Screen.CHAT, Strings.t(lang, "chat")) {
-                                GlyphIcon(
-                                    Glyph.CHAT, size = 21.dp,
-                                    description = Strings.t(lang, "chat"),
-                                )
-                            },
-                            Triple(Screen.TEAM, Strings.t(lang, "team")) {
-                                GlyphIcon(
-                                    Glyph.ROBOT, size = 21.dp,
-                                    description = Strings.t(lang, "team"),
-                                )
-                            },
-                            Triple(Screen.SESSIONS, Strings.t(lang, "sessions")) {
-                                Icon(
-                                    Icons.Filled.List,
-                                    contentDescription = Strings.t(lang, "sessions"),
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            },
-                            Triple(Screen.FILES, Strings.t(lang, "files")) {
-                                GlyphIcon(
-                                    Glyph.FOLDER, size = 21.dp,
-                                    description = Strings.t(lang, "files"),
-                                )
-                            },
-                            Triple(Screen.TERMINAL, Strings.t(lang, "terminal")) {
-                                GlyphIcon(
-                                    Glyph.TERMINAL, size = 21.dp,
-                                    description = Strings.t(lang, "terminal"),
-                                )
-                            },
-                            Triple(Screen.GIT, Strings.t(lang, "git")) {
-                                GlyphIcon(
-                                    Glyph.GIT, size = 21.dp,
-                                    description = Strings.t(lang, "git"),
-                                )
-                            },
-                            Triple(Screen.SETTINGS, Strings.t(lang, "settings")) {
-                                Icon(
-                                    Icons.Filled.Settings,
-                                    contentDescription = Strings.t(lang, "settings"),
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            },
-                        )
-                    items.forEach { (screen, label, icon) ->
-                        NavigationBarItem(
-                            selected = state.screen == screen,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                vm.go(screen)
-                            },
-                            icon = icon,
-                            label = { Text(label, fontSize = 10.sp, maxLines = 1) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor =
-                                    MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor =
-                                    MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        )
-                    }
-                }
-            }
-        },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (showModeSwitch) ModeSwitch(state, vm)
-            if (state.reconnecting && !assistant) {
+            if (state.reconnecting && coding) {
                 ErrorBanner(
                     "${Strings.t(lang, "reconnecting")} (${state.reconnectAttempt})",
                     lang = lang,
                     retryLabel = Strings.t(lang, "retry"),
                     onRetry = { vm.retryError() },
                 )
-            } else if (state.offline && !state.connected && !assistant) {
+            } else if (state.offline && !state.connected && coding) {
                 ErrorBanner(
                     Strings.t(lang, "offline_cached"),
                     lang = lang,
@@ -362,21 +240,10 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                 )
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    state.screen == Screen.AUTH -> AuthScreen(state, vm)
-                    state.screen == Screen.CONNECT_AI -> ConnectAiScreen(state, vm)
-                    state.screen == Screen.ASSISTANT -> AssistantScreen(state, vm)
-                    state.screen == Screen.TEAM -> TeamScreen(state, vm)
-                    state.screen == Screen.CONNECT ||
-                        (!state.connected && !state.offline && !assistant) ->
-                        ConnectScreen(state, vm)
-                    state.screen == Screen.TOOLS -> ToolsScreen(state, vm)
-                    state.screen == Screen.CHAT -> ChatScreen(state, vm)
-                    state.screen == Screen.SESSIONS -> SessionsScreen(state, vm)
-                    state.screen == Screen.FILES -> FilesScreen(state, vm)
-                    state.screen == Screen.TERMINAL -> TerminalScreen(state, vm)
-                    state.screen == Screen.GIT -> GitScreen(state, vm)
-                    state.screen == Screen.SETTINGS -> SettingsScreen(state, vm) { enable ->
+                if (state.screen == Screen.AUTH) {
+                    AuthScreen(state, vm)
+                } else {
+                    UnifiedChatScreen(state, vm) { enable ->
                         if (enable) {
                             activity.authenticate(
                                 title = Strings.t(lang, "biometric"),

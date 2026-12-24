@@ -82,7 +82,8 @@ import com.easydev.app.domain.Zen
 import com.easydev.app.domain.ZenModel
 import com.easydev.app.domain.ZenProvider
 
-/** Assistant | Coding agent segmented switch, shown under the app bar area. */
+/** Assistant | Coding agent segmented switch (Settings panel; the chat
+ * itself switches targets from the unified target row / drawer). */
 @Composable
 fun ModeSwitch(state: UiState, vm: AppViewModel) {
     val lang = state.settings.language
@@ -909,7 +910,7 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Header: just the model pill and quiet actions. Connect AI and
-        // Terminal live in the bottom nav — no duplicate rows here.
+        // Terminal open as panels from the unified chat tools sheet.
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

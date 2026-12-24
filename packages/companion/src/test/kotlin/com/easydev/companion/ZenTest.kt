@@ -609,4 +609,131 @@ class ZenTest {
         assertTrue(connect["github"]!!.note!!.contains("retired"))
         assertEquals("glm-4.7-flash", connect["zai"]!!.defaultModel)
     }
+
+    @Test fun missingFreeProvidersKeylessOptInAndByokOnly() {
+        val catalog = providerCatalog(emptyMap()).associateBy { it.id }
+        val expectedBases = mapOf(
+            "aihubmix" to "https://aihubmix.com/v1",
+            "ollama-cloud" to "https://ollama.com/v1",
+            "vercel" to "https://ai-gateway.vercel.sh/v1",
+            "gonka" to "https://proxy.gonkabroker.com/v1",
+            "dashscope" to "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            "amd-tokenlab" to "https://api.tokenlab.amd.com/v1",
+            "fireworks" to "https://api.fireworks.ai/inference/v1",
+            "baseten" to "https://inference.baseten.co/v1",
+            "aihorde" to "https://oai.aihorde.net/v1",
+            "opencode-zen" to "https://opencode.ai/zen/v1",
+        )
+        for ((id, base) in expectedBases) {
+            val def = catalog[id] ?: error("missing provider $id")
+            assertEquals(base, def.defaultBaseUrl, id)
+            assertTrue(def.models.isNotEmpty(), id)
+            assertTrue(!def.note.isNullOrBlank(), "$id must carry honest free-tier terms")
+            assertTrue(!def.docsUrl.isNullOrBlank(), id)
+            assertTrue(ALIAS_PROVIDER_ORDER.values.any { id in it }, "$id must be in a fallback chain")
+            // Only in chains for aliases the provider actually serves.
+            for ((alias, order) in ALIAS_PROVIDER_ORDER) {
+                if (id in order) assertTrue(alias in def.models, "$alias -> $id has no model")
+            }
+        }
+        // Default models from the audit.
+        assertEquals("glm-4.7-flash-free", catalog["aihubmix"]!!.models["fast"])
+        assertEquals("coding-minimax-m3-free", catalog["aihubmix"]!!.models["code"])
+        assertEquals("gemma-4-31b-it-free", catalog["aihubmix"]!!.models["vision"])
+        assertEquals("coding-glm-5.4-free", catalog["aihubmix"]!!.models["reasoning"])
+        assertEquals("gpt-oss:20b", catalog["ollama-cloud"]!!.models["fast"])
+        assertEquals("deepseek-v4-pro:0813", catalog["ollama-cloud"]!!.models["code"])
+        assertEquals("gemma4:31b", catalog["ollama-cloud"]!!.models["vision"])
+        assertEquals("nvidia/nemotron-3.5-lightning-free", catalog["vercel"]!!.models["fast"])
+        assertEquals("recursive/flint-v1.1", catalog["vercel"]!!.models["code"])
+        assertEquals("zai-org/GLM-5.3-Flash", catalog["gonka"]!!.models["code"])
+        assertEquals("deepseek-ai/DeepSeek-V4-Flash-0731", catalog["gonka"]!!.models["fast"])
+        assertEquals("MiniMaxAI/MiniMax-M2.7", catalog["gonka"]!!.models["reasoning"])
+        assertEquals("qwen3.8-flash", catalog["dashscope"]!!.models["fast"])
+        assertEquals("qwen3-coder-flash", catalog["dashscope"]!!.models["code"])
+        assertEquals("qwen3-vl-plus", catalog["dashscope"]!!.models["vision"])
+        assertEquals("qwen3.8-max", catalog["dashscope"]!!.models["reasoning"])
+        assertEquals("DeepSeek-V4-Flash", catalog["amd-tokenlab"]!!.models["fast"])
+        assertEquals("DeepSeek-V4.1-Flash", catalog["amd-tokenlab"]!!.models["code"])
+        assertEquals(
+            "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+            catalog["fireworks"]!!.models["fast"],
+        )
+        assertEquals("accounts/fireworks/models/glm-5p3-flash", catalog["fireworks"]!!.models["code"])
+        assertEquals("accounts/fireworks/models/gpt-oss-120b", catalog["fireworks"]!!.models["reasoning"])
+        assertEquals("zai-org/GLM-5.3-Flash", catalog["baseten"]!!.models["code"])
+        assertEquals("deepseek-ai/DeepSeek-V4.1-Flash", catalog["baseten"]!!.models["fast"])
+        assertEquals("koboldcpp/Meta-Llama-3.1-8B-Instruct", catalog["aihorde"]!!.models["fast"])
+        assertEquals("big-pickle", catalog["opencode-zen"]!!.models["fast"])
+        assertEquals("north-mini-code-free", catalog["opencode-zen"]!!.models["code"])
+        assertEquals("nemotron-3-ultra-free", catalog["opencode-zen"]!!.models["reasoning"])
+        // Honest caveats ride along in the notes.
+        assertTrue(catalog["vercel"]!!.note!!.contains("payment card"))
+        assertTrue(catalog["dashscope"]!!.note!!.contains("Billing warning"))
+        assertTrue(catalog["aihorde"]!!.note!!.contains("AIHORDE_KEYLESS_ENABLED=true"))
+        assertTrue(catalog["opencode-zen"]!!.note!!.contains("BYOK only"))
+        // DashScope (billing rollover) sits late in every chain it serves.
+        for ((alias, order) in ALIAS_PROVIDER_ORDER) {
+            if ("dashscope" in order) {
+                assertTrue(order.indexOf("dashscope") > order.indexOf("mistral"), alias)
+                assertTrue(order.indexOf("dashscope") > order.indexOf("ovh"), alias)
+            }
+        }
+        // AI Horde is keyless opt-in; OpenCode Zen has no pool key vars at all.
+        assertFalse(catalog["aihorde"]!!.needsKey)
+        assertTrue(catalog["opencode-zen"]!!.needsKey)
+        assertTrue(catalog["opencode-zen"]!!.keyEnvVars.isEmpty())
+        for (id in expectedBases.keys - "opencode-zen") {
+            assertTrue(catalog[id]!!.keyEnvVars.isNotEmpty(), id)
+        }
+        // Nothing configured by default, and no env var can pool OpenCode Zen.
+        assertTrue(ProviderPool(emptyMap()).configuredProviders().isEmpty())
+        val attemptedPool = ProviderPool(mapOf(
+            "OPENCODE_ZEN_API_KEY" to "should-not-pool",
+            "OPENCODE_ZEN_KEYLESS_ENABLED" to "true",
+        ))
+        assertFalse(attemptedPool.provider("opencode-zen")!!.configured)
+        assertTrue(attemptedPool.configuredProviders().isEmpty())
+        // AI Horde joins only on explicit keyless opt-in (or a key).
+        val horde = ProviderPool(mapOf("AIHORDE_KEYLESS_ENABLED" to "true"))
+        assertEquals(setOf("aihorde"), horde.configuredProviders().map { it.def.id }.toSet())
+        val hordeFast = horde.candidatesFor("fast", emptyMap())
+        assertEquals(listOf("aihorde"), hordeFast.map { it.providerId })
+        assertTrue(hordeFast.all { it.key == null && !it.ownKey })
+        // Env keys configure the new keyed providers.
+        val pool = ProviderPool(mapOf(
+            "AIHUBMIX_API_KEY" to "a1", "OLLAMA_CLOUD_API_KEY" to "o1",
+            "AI_GATEWAY_API_KEY" to "v1", "GONKA_API_KEY" to "g1",
+            "DASHSCOPE_API_KEY" to "d1", "AMD_TOKENLAB_API_KEY" to "t1",
+            "FIREWORKS_API_KEY" to "f1", "BASETEN_API_KEY" to "b1",
+        ))
+        assertEquals(
+            setOf("aihubmix", "ollama-cloud", "vercel", "gonka", "dashscope",
+                "amd-tokenlab", "fireworks", "baseten"),
+            pool.configuredProviders().map { it.def.id }.toSet(),
+        )
+        assertEquals(
+            "dashscope",
+            pool.candidatesForModel("dashscope:qwen3-coder-flash", emptyMap()).first().providerId,
+        )
+        // OpenCode Zen routes only with the user's own connected key (BYOK).
+        val byok = ProviderPool(emptyMap())
+            .candidatesFor("code", mapOf("opencode-zen" to OwnProviderKey("my-zen-key")))
+        assertEquals(listOf("opencode-zen"), byok.map { it.providerId })
+        assertTrue(byok.first().ownKey)
+        assertEquals("north-mini-code-free", byok.first().model)
+        assertTrue(
+            ProviderPool(emptyMap()).candidatesFor("code", emptyMap())
+                .none { it.providerId == "opencode-zen" },
+        )
+        // Connect AI mirrors them with the right auth methods/notes.
+        val connect = connectCatalog(testConfig()).associateBy { it.id }
+        for (id in expectedBases.keys) assertTrue(id in connect, id)
+        assertEquals(listOf("none", "api_key"), connect["aihorde"]!!.authMethods)
+        assertFalse(connect["aihorde"]!!.needsKey)
+        assertEquals(listOf("api_key"), connect["opencode-zen"]!!.authMethods)
+        assertTrue(connect["opencode-zen"]!!.note!!.contains("BYOK only"))
+        assertTrue(connect["vercel"]!!.note!!.contains("payment card"))
+        assertTrue(connect["dashscope"]!!.note!!.contains("Billing warning"))
+    }
 }

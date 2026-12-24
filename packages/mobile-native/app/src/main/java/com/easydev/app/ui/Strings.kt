@@ -418,6 +418,15 @@ object Strings {
         "team_app_url" to "URL (optional)",
         "team_approval_needed_terminal" to "Approval needed — see Approvals tab.",
         "team_engine_kind" to "Engine kind",
+        "conversations" to "Conversations",
+        "open_conversations" to "Open conversations",
+        "chat_tools" to "Chat tools",
+        "back_to_chat" to "Back to chat",
+        "connect_server" to "Connect server",
+        "tool_group_workspace" to "Workspace",
+        "tool_group_agent" to "Agent",
+        "tool_group_media" to "Media",
+        "tool_group_account" to "Account",
     )
 
     private val fa = mapOf(
@@ -836,6 +845,15 @@ object Strings {
         "team_app_url" to "آدرس (اختیاری)",
         "team_approval_needed_terminal" to "نیاز به تأیید داره — تب تأییدها رو ببین.",
         "team_engine_kind" to "نوع موتور",
+        "conversations" to "گفتگوها",
+        "open_conversations" to "باز کردن گفتگوها",
+        "chat_tools" to "ابزارهای چت",
+        "back_to_chat" to "برگشت به چت",
+        "connect_server" to "اتصال سرور",
+        "tool_group_workspace" to "فضای کاری",
+        "tool_group_agent" to "ایجنت",
+        "tool_group_media" to "مدیا",
+        "tool_group_account" to "حساب",
     )
 
     fun t(lang: String, key: String): String =

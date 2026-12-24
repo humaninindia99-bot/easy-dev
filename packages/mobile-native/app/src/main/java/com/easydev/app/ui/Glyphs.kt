@@ -31,6 +31,7 @@ enum class Glyph {
     ROBOT, KEY, CHECKLIST, CODE, STOP, FILE, BOLT, CLOUD, SPEAKER_OFF, HOME,
     SPARKLE, WRENCH, PUZZLE, SERVER, SHARE, DOWNLOAD,
     PLAY, PAUSE, COMPASS, SEARCH, PEN, MAIL, HASH, USERS, LAYERS, SHIELD, CPU,
+    MENU, PLUS,
 }
 
 /**
@@ -360,6 +361,15 @@ fun GlyphIcon(
                     l(4.5f, 5.5f)
                 }
                 path { m(9f, 11.5f); l(11.2f, 13.8f); l(15.2f, 9.5f) }
+            }
+            Glyph.MENU -> {
+                line(4f, 6.5f, 20f, 6.5f)
+                line(4f, 12f, 20f, 12f)
+                line(4f, 17.5f, 20f, 17.5f)
+            }
+            Glyph.PLUS -> {
+                line(12f, 5f, 12f, 19f)
+                line(5f, 12f, 19f, 12f)
             }
             Glyph.CPU -> {
                 rect(6f, 6f, 12f, 12f, radius = 2f)

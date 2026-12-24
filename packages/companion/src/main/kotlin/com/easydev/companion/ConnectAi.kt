@@ -80,7 +80,7 @@ fun connectCatalog(config: AppConfig): List<ProviderCatalogEntry> {
             authMethods = buildList {
                 when {
                     def.id == "ollama" -> add("local")
-                    // Official keyless tiers (Kilo/OVHcloud): a key is
+                    // Official keyless tiers (Kilo/OVHcloud/AI Horde): a key is
                     // optional and only raises limits / changes billing.
                     !def.needsKey -> { add("none"); add("api_key") }
                     else -> add("api_key")

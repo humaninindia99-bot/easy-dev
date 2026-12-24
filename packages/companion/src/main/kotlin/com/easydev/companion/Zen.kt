@@ -108,8 +108,10 @@ val ALIAS_META: Map<String, Triple<String, List<String>, List<String>>> = mapOf(
 /**
  * Fallback order of providers per alias. Packet is a late fallback.
  * Trial/evaluation-only and tiny-quota providers sit late; keyless
- * anonymous tiers (Kilo/OVHcloud, opt-in via *_KEYLESS_ENABLED) sit before
- * paid BYOK providers but after keyed free tiers. GitHub Models was retired
+ * anonymous tiers (Kilo/OVHcloud/AI Horde, opt-in via *_KEYLESS_ENABLED)
+ * sit before paid BYOK providers but after keyed free tiers. DashScope
+ * sits late (free quota rolls into pay-as-you-go billing) and OpenCode
+ * Zen is BYOK-only (never pooled). GitHub Models was retired
  * 2026-07-30, so "github" is deliberately absent: it stays in the catalog
  * only for GitHub OAuth identity linking, never for inference routing.
  */
@@ -120,26 +122,32 @@ val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
     // answers in ~1s through it); Packet is a late fallback (403-prone).
     "fast" to listOf(
         "coarena", "groq", "gemini", "zai", "cloudflare", "openrouter", "cerebras",
-        "sambanova", "nvidia", "kilo", "modelscope", "siliconflow", "cohere", "aion",
-        "llm7", "scaleway", "huggingface", "pollinations-text", "ovh", "mistral",
-        "openai", "anthropic", "deepseek", "xai", "packet", "ollama",
+        "sambanova", "aihubmix", "ollama-cloud", "gonka", "nvidia", "kilo", "modelscope",
+        "siliconflow", "cohere", "aion", "llm7", "amd-tokenlab", "scaleway", "vercel",
+        "fireworks", "baseten", "huggingface", "pollinations-text", "ovh", "aihorde",
+        "mistral", "dashscope", "openai", "anthropic", "deepseek", "xai", "opencode-zen",
+        "packet", "ollama",
     ),
     "code" to listOf(
-        "coarena", "groq", "gemini", "zai", "openrouter", "kilo", "nvidia", "modelscope",
-        "cloudflare", "cerebras", "sambanova", "siliconflow", "cohere", "scaleway",
-        "huggingface", "llm7", "aion", "pollinations-text", "ovh", "mistral",
-        "openai", "anthropic", "deepseek", "xai", "packet", "ollama",
+        "coarena", "groq", "gemini", "zai", "openrouter", "kilo", "nvidia", "aihubmix",
+        "ollama-cloud", "gonka", "modelscope", "cloudflare", "cerebras", "sambanova",
+        "siliconflow", "cohere", "scaleway", "amd-tokenlab", "vercel", "fireworks",
+        "baseten", "huggingface", "llm7", "aion", "pollinations-text", "ovh", "aihorde",
+        "mistral", "dashscope", "openai", "anthropic", "deepseek", "xai", "opencode-zen",
+        "packet", "ollama",
     ),
     "vision" to listOf(
-        "gemini", "zai", "openrouter", "kilo", "nvidia", "sambanova", "cloudflare",
-        "cerebras", "modelscope", "cohere", "scaleway", "ovh", "mistral",
-        "openai", "anthropic", "xai", "ollama",
+        "gemini", "zai", "openrouter", "kilo", "nvidia", "sambanova", "aihubmix",
+        "ollama-cloud", "cloudflare", "cerebras", "modelscope", "cohere", "scaleway",
+        "ovh", "mistral", "dashscope", "openai", "anthropic", "xai", "ollama",
     ),
     "reasoning" to listOf(
         "openrouter", "gemini", "groq", "nvidia", "kilo", "zai", "cloudflare", "cerebras",
-        "sambanova", "modelscope", "cohere", "siliconflow", "aion", "scaleway",
-        "huggingface", "llm7", "pollinations-text", "ovh", "mistral",
-        "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama",
+        "sambanova", "aihubmix", "ollama-cloud", "gonka", "modelscope", "cohere",
+        "siliconflow", "aion", "llm7", "amd-tokenlab", "scaleway", "vercel", "fireworks",
+        "baseten", "huggingface", "pollinations-text", "ovh", "aihorde", "mistral",
+        "dashscope", "openai", "anthropic", "deepseek", "xai", "opencode-zen", "packet",
+        "coarena", "ollama",
     ),
 )
 
@@ -224,7 +232,7 @@ fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
         // ---- additional free-tier providers (verified Dec 2026 against
         // provider docs/directories; see packages/companion/README.md).
         // A provider only joins the pool when its key env var is set (or,
-        // for the two official keyless tiers, *_KEYLESS_ENABLED=true), so
+        // for the official keyless tiers, *_KEYLESS_ENABLED=true), so
         // nothing here is "connected" by default or uses shared keys.
         def("zai", "Z.ai (GLM)", "https://api.z.ai/api/paas/v4",
             listOf("ZAI_API_KEYS", "ZAI_API_KEY", "Z_AI_API_KEY"),
@@ -303,6 +311,73 @@ fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
             docs = "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started",
             note = "Official anonymous tier: 2 requests/min per IP per model. With an API key, chat models are billed per token (key needs a Public Cloud project with payment method). " +
                 "Pooled keyless use is opt-in: set OVH_KEYLESS_ENABLED=true."),
+        def("aihubmix", "AIHubMix (free models)", "https://aihubmix.com/v1",
+            listOf("AIHUBMIX_API_KEYS", "AIHUBMIX_API_KEY"),
+            "glm-4.7-flash-free", "coding-minimax-m3-free", "gemma-4-31b-it-free",
+            "coding-glm-5.4-free",
+            docs = "https://aihubmix.com",
+            note = "Only the *-free models are $0 (rate-limited, lineup rotates); other models on the same key are billed from account balance."),
+        def("ollama-cloud", "Ollama Cloud", "https://ollama.com/v1",
+            listOf("OLLAMA_CLOUD_API_KEYS", "OLLAMA_CLOUD_API_KEY"),
+            "gpt-oss:20b", "deepseek-v4-pro:0813", "gemma4:31b", "deepseek-v4-pro:0813",
+            docs = "https://ollama.com",
+            note = "Ollama Cloud free plan with usage limits (heavier models consume more); paid plans raise them. Separate from local Ollama (OLLAMA_BASE_URL)."),
+        def("gonka", "Gonka Broker", "https://proxy.gonkabroker.com/v1",
+            listOf("GONKA_API_KEYS", "GONKA_API_KEY"),
+            "deepseek-ai/DeepSeek-V4-Flash-0731", "zai-org/GLM-5.3-Flash", null,
+            "MiniMaxAI/MiniMax-M2.7",
+            docs = "https://proxy.gonkabroker.com",
+            note = "Free-tier access via the Gonka broker proxy; quotas, model lineup and availability vary and can change or end without notice."),
+        def("vercel", "Vercel AI Gateway (free models)", "https://ai-gateway.vercel.sh/v1",
+            listOf("VERCEL_AI_GATEWAY_API_KEYS", "VERCEL_AI_GATEWAY_API_KEY", "AI_GATEWAY_API_KEY"),
+            "nvidia/nemotron-3.5-lightning-free", "recursive/flint-v1.1", null,
+            "recursive/flint-v1.1",
+            docs = "https://vercel.com/ai-gateway",
+            note = "Free models on Vercel AI Gateway require a payment card on file on the Vercel account; usage beyond the free allowance is billed."),
+        def("amd-tokenlab", "AMD Token Lab", "https://api.tokenlab.amd.com/v1",
+            listOf("AMD_TOKENLAB_API_KEYS", "AMD_TOKENLAB_API_KEY", "TOKENLAB_API_KEY"),
+            "DeepSeek-V4-Flash", "DeepSeek-V4.1-Flash", null, "DeepSeek-V4.1-Flash",
+            docs = "https://api.tokenlab.amd.com",
+            note = "AMD Token Lab free token allowance for evaluation; limits and model lineup can change, and access may end when the allowance is used up."),
+        def("fireworks", "Fireworks AI", "https://api.fireworks.ai/inference/v1",
+            listOf("FIREWORKS_API_KEYS", "FIREWORKS_API_KEY"),
+            "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+            "accounts/fireworks/models/glm-5p3-flash", null,
+            "accounts/fireworks/models/gpt-oss-120b",
+            docs = "https://fireworks.ai",
+            note = "Trial credits only, then per-token billing; there is no permanent free tier. Watch account billing once credits run out."),
+        def("baseten", "Baseten", "https://inference.baseten.co/v1",
+            listOf("BASETEN_API_KEYS", "BASETEN_API_KEY"),
+            "deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash", null,
+            "zai-org/GLM-5.3-Flash",
+            docs = "https://www.baseten.co",
+            note = "Trial credits only, then per-token billing; there is no permanent free tier. Watch account billing once credits run out."),
+        def("aihorde", "AI Horde (keyless)", "https://oai.aihorde.net/v1",
+            listOf("AIHORDE_API_KEYS", "AIHORDE_API_KEY"),
+            "koboldcpp/Meta-Llama-3.1-8B-Instruct", "koboldcpp/Meta-Llama-3.1-8B-Instruct",
+            null, "koboldcpp/Meta-Llama-3.1-8B-Instruct",
+            needsKey = false, docs = "https://aihorde.net",
+            note = "Keyless community inference: prompts are served by volunteer workers, so never send personal/confidential data. " +
+                "Anonymous use is low-priority and can be slow or unavailable; a registered AI Horde key raises priority (kudos). " +
+                "Pooled keyless use is opt-in: set AIHORDE_KEYLESS_ENABLED=true."),
+        // DashScope sits late in every chain on purpose: its free quota
+        // rolls into pay-as-you-go billing, so it must not silently become
+        // a primary route.
+        def("dashscope", "Alibaba DashScope (Qwen)", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            listOf("DASHSCOPE_API_KEYS", "DASHSCOPE_API_KEY"),
+            "qwen3.8-flash", "qwen3-coder-flash", "qwen3-vl-plus", "qwen3.8-max",
+            docs = "https://dashscope.console.aliyun.com",
+            note = "Billing warning: free quota/trial on the international endpoint rolls into pay-as-you-go billing once exhausted. " +
+                "Set spend limits/alerts on the Alibaba Cloud account before pooling a key."),
+        // OpenCode Zen is BYOK-only: no key env vars, so it never joins
+        // the pooled pool; it only routes with a user's own connected key
+        // (Connect AI). Free-model terms/availability are OpenCode's call.
+        def("opencode-zen", "OpenCode Zen (BYOK only)", "https://opencode.ai/zen/v1",
+            emptyList(),
+            "big-pickle", "north-mini-code-free", null, "nemotron-3-ultra-free",
+            docs = "https://opencode.ai/zen",
+            note = "BYOK only: connect your own OpenCode Zen API key in Connect AI; this provider is never pooled or shared. " +
+                "Free models and their terms are controlled by OpenCode and may be restricted to OpenCode clients."),
         // Premium API-key providers. Official APIs only: a ChatGPT Plus or
         // Claude Pro *subscription* cannot be connected directly (no official
         // OAuth/API for third-party apps) — users connect an OpenAI/Anthropic
@@ -380,7 +455,7 @@ class ProviderPool(env: Map<String, String>) {
         val configured = when {
             def.id == "ollama" -> env["OLLAMA_BASE_URL"]?.isNotBlank() == true
             def.id == "cloudflare" -> keys.isNotEmpty() && env["CLOUDFLARE_ACCOUNT_ID"]?.isNotBlank() == true
-            // Official keyless tiers (Kilo/OVHcloud) join the pool only
+            // Official keyless tiers (Kilo/OVHcloud/AI Horde) join the pool only
             // when the operator opts in or supplies a key: anonymous
             // quotas are per-IP and some routes log prompts, so this is
             // never silently on. No shared/fake keys are ever sent.
