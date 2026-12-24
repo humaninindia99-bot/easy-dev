@@ -410,6 +410,14 @@ pre.code{max-width:100%}
  .toast{width:calc(100vw - 32px);text-align:center;overflow-wrap:anywhere}
 }
 @media (min-width:961px){#menuBtn{display:none}}
+
+body.home-mode{overflow-x:clip}
+body.home-mode .banner{position:static}
+body.home-mode .wordmark .tick{filter:grayscale(1)}
+.home-hero>*,.home-sec-head>*,.home-download>*,.home-grid>*,.home-steps>*,.guide>*{min-width:0;max-width:100%}
+.home-hero .panel,.home-code,.tbl-wrap{max-width:100%;min-width:0}
+#demoAnswer{unicode-bidi:plaintext;text-align:start!important;overflow-wrap:anywhere}
+body.uni-mode{overflow-x:clip}
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
  html{scroll-behavior:auto}
@@ -1194,6 +1202,72 @@ body.cyrus-on #cyrusSlot .cyrus-band{display:block}
  .tm-main{padding:0 12px}
  .cyrus-band canvas{height:340px}
 }
+
+/* ===== Home + terminal guide: same black/white system ===== */
+body.home-mode header.top,body.home-mode footer.site{display:block!important}
+body.home-mode #app.wrap,body.home-mode header.top .wrap,body.home-mode footer.site .wrap{max-width:1120px;padding-inline:24px}
+body.home-mode #app.wrap{padding-bottom:0}
+.home-hero{display:grid;grid-template-columns:1.02fr .98fr;gap:56px;align-items:start;padding:64px 0 52px;border-bottom:1px solid var(--border-strong)}
+.home-hero h1{font-size:clamp(36px,5vw,58px);line-height:1.3;font-weight:800}
+.home-hero .lede{color:var(--muted);font-size:18px;line-height:1.9;margin-top:16px;max-width:34em}
+.home-kicker{font-family:var(--mono);font-size:12px;letter-spacing:.16em;color:var(--muted);margin-bottom:18px}
+.home-cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}
+.home-cta .btn{text-decoration:none;padding-inline:18px}
+.home-stats{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-top:30px}
+.home-stats div{padding:14px 16px;border-inline-end:1px solid var(--border)}
+.home-stats div:last-child{border-inline-end:0}
+.home-stats b{display:block;font-family:var(--mono);font-size:21px}
+.home-stats span{font-size:12px;color:var(--muted)}
+.home-sec{padding:44px 0;border-bottom:1px solid var(--border)}
+.home-sec-head{display:grid;grid-template-columns:1fr 1.4fr;gap:40px;margin-bottom:24px;align-items:start}
+.home-sec-head h2{font-size:28px;line-height:1.45}
+.home-sec-head p{color:var(--muted);line-height:1.9}
+.home-grid{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--border);border-inline-start:1px solid var(--border)}
+.home-card{padding:20px;border-bottom:1px solid var(--border);border-inline-end:1px solid var(--border);min-height:150px}
+.home-card svg.ic{color:var(--muted);margin-bottom:14px}
+.home-card h3{font-size:16px;margin-bottom:7px}
+.home-card p{color:var(--muted);font-size:14px;line-height:1.85}
+.home-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.home-step{padding:20px;border-inline-end:1px solid var(--border)}
+.home-step:last-child{border-inline-end:0}
+.home-step .idx{font-family:var(--mono);color:var(--muted);font-size:12px}
+.home-step h3{font-size:16px;margin:10px 0 6px}
+.home-step p{color:var(--muted);font-size:14px;line-height:1.85}
+.home-download{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start}
+.home-download h2{font-size:26px;margin-bottom:10px}
+.home-download p{color:var(--muted);line-height:1.9}
+.home-code{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:16px;overflow-x:auto;direction:ltr;text-align:left;font-family:var(--mono);font-size:13px;line-height:1.8;white-space:pre}
+.home-credits{display:flex;gap:12px 28px;flex-wrap:wrap;color:var(--muted);font-size:13px;padding:22px 0}
+.home-credits b{color:var(--text)}
+#homeCyrus .cyrus-band{display:block;border-top:1px solid var(--border)}
+#homeCyrus .cyrus-band canvas{height:clamp(340px,44vw,560px)}
+.guide{max-width:860px;margin:0 auto;padding:52px 0 64px}
+.guide-kicker{font-family:var(--mono);font-size:12px;letter-spacing:.16em;color:var(--muted)}
+.guide h1{font-size:clamp(32px,5vw,48px);line-height:1.35;margin:14px 0 12px}
+.guide .lede{color:var(--muted);font-size:17px;line-height:1.9;max-width:40em}
+.guide-sec{padding:30px 0;border-bottom:1px solid var(--border)}
+.guide-sec h2{font-size:21px;margin-bottom:10px;display:flex;align-items:center;gap:9px}
+.guide-sec h2 svg.ic{color:var(--muted)}
+.guide-sec p,.guide-sec li{color:var(--muted);line-height:1.9}
+.guide-sec ul,.guide-sec ol{padding-inline-start:22px;margin:8px 0}
+.guide .home-code{margin:14px 0}
+.guide-note{border:1px solid var(--border-strong);border-radius:6px;padding:14px 16px;color:var(--muted);line-height:1.85;margin:16px 0}
+.guide-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.guide-actions .btn{text-decoration:none}
+.uni-home-link{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px;color:var(--muted);text-decoration:none;border-radius:6px;font-size:14px}
+.uni-home-link:hover{background:var(--bg);color:var(--text)}
+@media(max-width:900px){.home-hero,.home-sec-head,.home-download{grid-template-columns:1fr;gap:32px}.home-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){
+ body.home-mode #app.wrap,body.home-mode header.top .wrap,body.home-mode footer.site .wrap{padding-inline:16px}
+ .home-hero{padding:34px 0 36px;gap:28px}.home-hero h1{font-size:33px}.home-hero .lede{font-size:16px}
+ .home-cta{display:grid;grid-template-columns:1fr 1fr}.home-cta .btn{justify-content:center;padding-inline:8px}.home-cta .primary{grid-column:1/-1}
+ .home-stats div{padding:11px 9px}.home-stats b{font-size:17px}
+ .home-sec{padding:32px 0}.home-sec-head{gap:10px;margin-bottom:18px}.home-sec-head h2{font-size:23px}
+ .home-grid,.home-steps{grid-template-columns:1fr}.home-card{min-height:0;padding:16px}
+ .home-step{border-inline-end:0;border-bottom:1px solid var(--border)}.home-step:last-child{border-bottom:0}
+ #homeCyrus .cyrus-band canvas{height:340px}.guide{padding:34px 0 44px}.guide-sec{padding:24px 0}
+}
+
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
@@ -1603,33 +1677,41 @@ function aliasRows(models,pub){
   <td class="muted">${esc(a.replace("easydev-free-",""))}</td>
   <td class="muted">${esc(t("modelsSignIn"))}</td><td></td></tr>`).join("");
 }
+function preserveCyrus(){const b=document.querySelector(".cyrus-band");if(b&&$("app").contains(b))document.body.appendChild(b);}
 function viewLanding(){
+ preserveCyrus();
  const pub=window._pub;
  const providers=(pub&&pub.zenProviders)||[];
+ const caps=[
+  ["msg",P("یک چت برای همه‌چیز","One chat for everything"),P("دستیار، کدنویس، عکس، فایل و تیم؛ بدون جابه‌جایی بین صفحه‌ها.","Assistant, coding, images, files and team — no page switching.")],
+  ["code",P("ایجنت کدنویسی","Coding agent"),P("کد می‌نویسد، فایل و گیت را می‌خواند و دستور را فقط با تأیید تو اجرا می‌کند.","Writes code, reads files and git, runs commands only with your approval.")],
+  ["image",P("عکس، ویدیو و ویس","Image, video and voice"),P("عکس بساز یا فایل پیوست کن تا تحلیل و متن‌اش را بگیری.","Generate images or attach files for analysis and transcription.")],
+  ["users",P("تیم ربات‌ها","Bot team"),P("ربات و کانال بساز، با @ و # صدا بزن و برایشان روتین و وبهوک بگذار.","Create bots and channels, call them with @ and #, add routines and webhooks.")],
+  ["route",P("مدل رایگان، مسیر شفاف","Free models, visible route"),P("اول کلید خودت، بعد مدل‌های رایگان و در آخر مدل لوکال؛ زیر هر جواب مسیرش مشخص است.","Your key first, free models next, local last — the route is shown under every answer.")],
+  ["smartphone",P("همه‌جا","Everywhere"),P("وب، اندروید، ویندوز و ترمینال با یک حساب.","Web, Android, Windows and terminal with one account.")]];
  $("app").innerHTML=`
- <section class="hero">
+ <section class="home-hero">
   <div>
-   <div class="kicker">${esc(t("kicker"))}</div>
-   <h1>${esc(t("heroTitleA"))}<span class="hl">${esc(t("heroTitleB"))}</span>${esc(t("heroTitleC"))}</h1>
-   <p class="lede">${esc(t("heroLede"))}</p>
-   <svg class="hero-hairline" viewBox="0 0 640 92" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M0 78 H640"/><path d="M238 78 h164 M254 66 h132 M270 54 h100 M286 42 h68"/><path d="M302 42 V22 l18-10 18 10 v20 M316 42 V30 h8 v12"/><circle cx="540" cy="24" r="11"/><path class="acc" d="M18 78 C150 58 210 70 300 34" stroke-dasharray="2 5"/><circle class="acc" cx="18" cy="78" r="2.5"/><circle class="acc" cx="300" cy="34" r="2.5"/><path d="M72 34 h34 M92 44 h22 M452 58 h30"/></svg>
-   <div class="hero-cta">
-    <a class="btn primary" href="${loggedIn()?"#/chat":"#/signin"}">${icon("zap")}${esc(t("ctaStart"))}</a>
-    <a class="btn" href="/download/apk">${icon("download")}${esc(t("ctaApk"))}</a>
-    <a class="btn ghost" href="#/models">${esc(t("ctaModels"))}</a>
+   <div class="home-kicker">EASY_DEV / ZEN</div>
+   <h1>${P("هوش مصنوعی رایگان،","Free AI,")}<br>${P("بدون ستاپ.","zero setup.")}</h1>
+   <p class="lede">${P("ثبت‌نام کن و شروع کن. چت، کدنویسی، ساخت عکس، تحلیل فایل و تیم ربات‌ها همه داخل یک گفتگوست.","Sign up and start. Chat, coding, image generation, file analysis and a bot team — all in one conversation.")}</p>
+   <div class="home-cta">
+    <a class="btn primary" href="${loggedIn()?"#/chat":"#/signin"}">${icon("zap")}${loggedIn()?P("رفتن به چت","Open chat"):P("رایگان شروع کن","Start free")}</a>
+    <a class="btn" href="/download/apk">${icon("download")}${P("دانلود اپ","Download app")}</a>
+    <a class="btn ghost" href="#/terminal-guide">${icon("terminal")}${P("نصب ترمینال","Terminal install")}</a>
    </div>
-   <div class="hero-meta">
-    <div><b>${fmtN(((pub&&pub.zenAliases)||[1,2,3,4,5]).length)}</b><span>${esc(t("statAliases"))}</span></div>
-    <div><b>${providers.length?fmtN(providers.length):"—"}</b><span>${esc(t("statProviders"))}</span></div>
-    <div><b>${esc(t("statSetupV"))}</b><span>${esc(t("statSetup"))}</span></div>
+   <div class="home-stats">
+    <div><b>${fmtN(((pub&&pub.zenAliases)||[1,2,3,4,5]).length)}</b><span>${P("مدل آماده","ready models")}</span></div>
+    <div><b>${providers.length?fmtN(providers.length):"—"}</b><span>${P("ارائه‌دهنده","providers")}</span></div>
+    <div><b>0</b><span>${P("ستاپ لازم","setup needed")}</span></div>
    </div>
   </div>
   <div class="panel" aria-label="demo">
    <div class="panel-bar"><span class="dots"><i></i><i></i><i></i></span>
-    <span>${esc(t("demoTitle"))}</span><span style="margin-inline-start:auto" class="badge dim">${esc(t("demoSample"))}</span></div>
+    <span>easy_dev — ${P("چت","chat")}</span><span style="margin-inline-start:auto" class="badge dim">${esc(t("demoSample"))}</span></div>
    <div class="panel-body">
     <div class="msg user"><div class="who">${esc(t("you"))}</div><div class="body">${esc(t("demoQ"))}</div></div>
-    <div class="msg"><div class="who">${esc(t("assistant"))}</div>
+    <div class="msg"><div class="who">easy_dev</div>
      <div class="body mono" dir="ltr" style="text-align:left;font-size:13.5px" id="demoAnswer"></div>
      <div id="demoStrip"></div></div>
     <div class="demo-controls">
@@ -1639,39 +1721,53 @@ function viewLanding(){
       <button type="button" data-demo="local" aria-pressed="false">${esc(t("demoLocal"))}</button>
      </div>
      <button class="btn sm ghost" type="button" id="demoReplay">${icon("refresh","sm")}${esc(t("demoReplay"))}</button>
-     <span class="demo-note mono" dir="ltr">X-EasyDev-Model · X-EasyDev-Hops</span>
     </div>
    </div>
   </div>
  </section>
 
- <section class="block">
-  <div class="block-head"><h2>${esc(t("howTitle"))}</h2><p>${esc(t("howLede"))}</p></div>
-  ${[["route","spec1t","spec1"],["key","spec2t","spec2"],["cpu","spec3t","spec3"],["server","spec4t","spec4"],
-     ["shield","spec5t","spec5"],["layers","spec6t","spec6"],["zap","spec7t","spec7"]]
-   .map((s,i)=>`<div class="spec-row"><span class="idx">0${i+1}</span>
-    <h3>${icon(s[0])}${esc(t(s[1]))}</h3><p>${esc(t(s[2]))}</p></div>`).join("")}
+ <section class="home-sec" id="homeCaps">
+  <div class="home-sec-head"><h2>${P("چه کارهایی می‌کند؟","What can it do?")}</h2>
+   <p>${P("همه قابلیت‌ها از همان چت در دسترس‌اند؛ لازم نیست بین بخش‌های جدا بچرخی.","Every capability is available from the same chat — no separate sections to hunt through.")}</p></div>
+  <div class="home-grid">${caps.map(c=>`<article class="home-card">${icon(c[0])}<h3>${esc(c[1])}</h3><p>${esc(c[2])}</p></article>`).join("")}</div>
  </section>
 
- <section class="block" id="landingModels">
-  <div class="block-head"><h2>${esc(t("modelsTitle"))}</h2><p>${esc(t("modelsLede"))}
-   ${providers.length?`<br><span class="mono small" dir="ltr">${esc(providers.join(" · "))}</span>`:""}</p></div>
+ <section class="home-sec">
+  <div class="home-sec-head"><h2>${P("شروع در سه قدم","Start in three steps")}</h2>
+   <p>${P("کلید API لازم نیست. اگر خواستی، بعداً کلید خودت را وصل کن تا اولویت با تو باشد.","No API key needed. Connect your own later if you want priority.")}</p></div>
+  <div class="home-steps">
+   <div class="home-step"><span class="idx">01</span><h3>${P("حساب بساز","Create an account")}</h3><p>${P("با ایمیل یا گوگل، در چند ثانیه.","With email or Google, in seconds.")}</p></div>
+   <div class="home-step"><span class="idx">02</span><h3>${P("بنویس","Write")}</h3><p>${P("سؤال، کد، عکس یا فایل؛ مدل خودکار انتخاب می‌شود.","Ask, code, generate or attach — the model is picked automatically.")}</p></div>
+   <div class="home-step"><span class="idx">03</span><h3>${P("مسیر را ببین","See the route")}</h3><p>${P("زیر هر جواب معلوم است کدام مدل و با چه سرعتی جواب داده.","Every answer shows which model replied and how fast.")}</p></div>
+  </div>
+ </section>
+
+ <section class="home-sec" id="landingModels">
+  <div class="home-sec-head"><h2>${P("مدل‌ها","Models")}</h2>
+   <p>${P("مدل‌های آماده Zen و زنجیره فالبکشان، مستقیم از سرور.","Ready Zen models and their fallback chains, read from the server.")}${providers.length?`<br><span class="mono small" dir="ltr">${esc(providers.join(" · "))}</span>`:""}</p></div>
   <div class="tbl-wrap"><table class="tbl"><thead><tr>
    <th>${esc(t("colModel"))}</th><th>${esc(t("colBadges"))}</th><th>${esc(t("colCaps"))}</th>
    <th>${esc(t("colResolves"))}</th><th>${esc(t("colChain"))}</th></tr></thead>
    <tbody id="landingModelRows">${aliasRows(window._models,pub)}</tbody></table></div>
-  <p style="margin-top:var(--sp-4)"><a href="#/models">${esc(t("ctaModels"))} ←</a></p>
  </section>
 
- <section class="block"><div class="split">
-  <div><h2 style="font-size:var(--fs-28);margin-bottom:var(--sp-3)">${icon("smartphone")} ${esc(t("apkTitle"))}</h2>
-   <p class="muted" style="max-width:36em">${esc(t("apkText"))}</p>
-   <p style="margin-top:var(--sp-5)"><a class="btn primary" href="https://github.com/humaninindia99-bot/easy-dev-release/releases/tag/v1.0.3" target="_blank" rel="noopener noreferrer">${icon("download")}${esc(t("ctaApk"))}</a></p></div>
-  <div><h3 style="font-size:var(--fs-18);margin-bottom:var(--sp-2)">${icon("terminal")} ${esc(t("cliTitle"))}</h3>
-   <p class="muted small" style="margin-bottom:var(--sp-3)">${esc(t("cliText"))}</p>
-   <pre class="code" id="installCmd">curl -fsSL https://easy-dev.aivern.online/install.sh | bash</pre>
-   <p style="margin-top:var(--sp-3)"><button class="btn sm" type="button" id="copyInstall">${icon("copy","sm")}${esc(t("copyInstall"))}</button></p></div>
- </div></section>`;
+ <section class="home-sec"><div class="home-download">
+  <div><h2>${icon("smartphone")} ${P("اپ اندروید و ویندوز","Android and Windows apps")}</h2>
+   <p>${P("نسخه رسمی را دانلود کن، وارد شو و همان چت یکپارچه را داشته باش.","Download the official release, sign in, and get the same unified chat.")}</p>
+   <p style="margin-top:18px"><a class="btn primary" href="https://github.com/humaninindia99-bot/easy-dev-release/releases/tag/v1.0.3" target="_blank" rel="noopener noreferrer">${icon("download")}${P("دانلود از ریلیز رسمی","Download official release")}</a></p></div>
+  <div><h2>${icon("terminal")} ${P("ترمینال","Terminal")}</h2>
+   <p>${P("یک دستور برای لینوکس، مک و Termux. راهنمای کامل و رفع اشکال در صفحه نصب است.","One command for Linux, macOS and Termux. Full guide and troubleshooting on the install page.")}</p>
+   <pre class="home-code">curl -fsSL https://easy-dev.aivern.online/install.sh | bash
+easydev</pre>
+   <p style="margin-top:14px"><a class="btn" href="#/terminal-guide">${P("راهنمای نصب ترمینال","Terminal install guide")}</a>
+   <button class="btn ghost" type="button" id="copyInstall">${icon("copy","sm")}${esc(t("copyInstall"))}</button></p></div>
+ </div></section>
+
+ <div class="home-credits"><span><b>Sponser</b> <a href="https://t.me/TirexNet" target="_blank" rel="noopener noreferrer">@TirexNet</a></span>
+  <span><b>Developer</b> @HRMPMADEUA · @Amirali_Kiaee · @ARAD_ALUCARD</span></div>
+ <div id="homeCyrus"></div>`;
+ const band=document.querySelector(".cyrus-band");
+ if(band){$("homeCyrus").appendChild(band);band.style.display="";}
  const ci=$("copyInstall");
  if(ci)ci.onclick=async()=>{
   const cmd="curl -fsSL https://easy-dev.aivern.online/install.sh | bash";
@@ -1684,6 +1780,79 @@ function viewLanding(){
  document.querySelectorAll("[data-demo]").forEach(b=>b.addEventListener("click",()=>cur=b.dataset.demo));
  $("demoReplay").onclick=()=>runDemo(cur);
  runDemo("direct");
+}
+function viewTerminalGuide(){
+ preserveCyrus();
+ const cmd="curl -fsSL https://easy-dev.aivern.online/install.sh | bash";
+ $("app").innerHTML=`<article class="guide">
+  <div class="guide-kicker">EASY_DEV / TERMINAL</div>
+  <h1>${P("نصب Easy Dev در ترمینال","Install Easy Dev in your terminal")}</h1>
+  <p class="lede">${P("برای لینوکس، مک و Termux اندروید. نصب‌کننده Node لازم را خودش آماده می‌کند و دو دستور easydev و ed می‌سازد.","For Linux, macOS and Android Termux. The installer prepares the required Node and creates the easydev and ed commands.")}</p>
+  <div class="guide-actions">
+   <button class="btn primary" type="button" id="copyInstallGuide">${icon("copy")}${P("کپی دستور نصب","Copy install command")}</button>
+   <a class="btn" href="#/chat">${icon("msg")}${P("رفتن به چت","Open chat")}</a>
+   <a class="btn ghost" href="#/">${P("برگشت به خانه","Back home")}</a>
+  </div>
+
+  <section class="guide-sec"><h2>${icon("terminal")} ${P("۱. نصب با یک دستور","1. Install with one command")}</h2>
+   <p>${P("ترمینال را باز کن و این را اجرا کن:","Open a terminal and run:")}</p>
+   <pre class="home-code">${cmd}</pre>
+   <p>${P("برای به‌روزرسانی هم بعداً همین دستور را دوباره بزن.","Run the same command again later to update.")}</p>
+  </section>
+
+  <section class="guide-sec"><h2>${icon("smartphone")} ${P("۲. Termux در اندروید","2. Termux on Android")}</h2>
+   <ol>
+    <li>${P("Termux را باز کن.","Open Termux.")}</li>
+    <li>${P("اگر curl نبود، نصب‌کننده خودش آن را با pkg می‌گیرد؛ Node هم با pkg نصب می‌شود.","If curl is missing, the installer gets it with pkg; Node is installed with pkg too.")}</li>
+    <li>${P("همان دستور نصب بالا را اجرا کن، بعد بنویس easydev.","Run the install command above, then type easydev.")}</li>
+   </ol>
+   <div class="guide-note">${P("داخل Termux مسیر /tmp وجود ندارد؛ نصب‌کننده برای همین محیط ساخته شده و از پوشه خانه کار می‌کند.","Termux has no /tmp; the installer is built for that and works from your home folder.")}</div>
+  </section>
+
+  <section class="guide-sec"><h2>${icon("zap")} ${P("۳. اولین اجرا","3. First run")}</h2>
+   <pre class="home-code">easydev
+# ${P("یا کوتاه‌تر","or shorter")}
+ed</pre>
+   <p>${P("رابط ترمینال باز می‌شود. سؤال یا کار کدنویسی را بنویس؛ مدل رایگان خودکار انتخاب می‌شود. برای اجرای یک‌باره هم:","The terminal UI opens. Type a question or coding task; a free model is picked automatically. For a one-off run:")}</p>
+   <pre class="home-code">easydev run "${P("این پروژه را بررسی کن و خطاهایش را بگو","Review this project and list its errors")}"</pre>
+  </section>
+
+  <section class="guide-sec"><h2>${icon("key")} ${P("۴. مدل رایگان یا کلید خودت","4. Free models or your own key")}</h2>
+   <p>${P("بدون کلید هم مدل‌های رایگان کار می‌کنند. فهرستشان:","Free models work without a key. List them:")}</p>
+   <pre class="home-code">easydev models --free</pre>
+   <p>${P("برای استفاده از سهمیه حساب Easy Dev خودت، از تنظیمات سایت کلید Zen بساز و وصل کن:","To use your own Easy Dev account quota, create a Zen key in site settings and connect it:")}</p>
+   <pre class="home-code">easydev auth login easydev
+# ${P("کلید edz_ خودت را همان‌جا وارد کن؛ در چت نفرست","paste your edz_ key there; never send it in chat")}</pre>
+  </section>
+
+  <section class="guide-sec"><h2>${icon("settings")} ${P("۵. دستورهای پرکاربرد","5. Useful commands")}</h2>
+   <pre class="home-code">easydev --help
+easydev --version
+easydev models --free
+easydev run "..."
+ed</pre>
+   <p>${P("داخل رابط، / منوی دستورها و @ انتخاب فایل یا ربات است. Esc اجرا را متوقف می‌کند.","Inside the UI, / opens commands and @ picks files or bots. Esc stops a run.")}</p>
+  </section>
+
+  <section class="guide-sec"><h2>${icon("shield")} ${P("رفع اشکال کوتاه","Quick troubleshooting")}</h2>
+   <ul>
+    <li><b>easydev: command not found</b> — ${P("ترمینال تازه باز کن. اگر باز هم نبود، مسیر نصب را اضافه کن:","open a new terminal. If it persists, add the install path:")}</li>
+   </ul>
+   <pre class="home-code">export PATH="$HOME/.local/bin:$PATH"
+easydev --version</pre>
+   <ul>
+    <li><b>Node</b> — ${P("نسخه لازم 22.5 یا بالاتر است؛ نصب‌کننده در لینوکس و مک آن را داخل ~/.easydev آماده می‌کند و در Termux با pkg می‌گیرد.","22.5 or newer is required; the installer prepares it under ~/.easydev on Linux/macOS and via pkg on Termux.")}</li>
+    <li><b>curl</b> — ${P("در لینوکس و مک باید از قبل باشد؛ در Termux نصب‌کننده خودش می‌گیردش.","must already exist on Linux/macOS; on Termux the installer fetches it.")}</li>
+    <li>${P("اگر دانلود نیمه‌کاره ماند، همان دستور نصب را دوباره اجرا کن.","If a download stops halfway, run the install command again.")}</li>
+   </ul>
+  </section>
+ </article>`;
+ const b=$("copyInstallGuide");
+ if(b)b.onclick=async()=>{
+  try{await navigator.clipboard.writeText(cmd);}
+  catch(e){const ta=document.createElement("textarea");ta.value=cmd;document.body.appendChild(ta);
+   ta.select();document.execCommand("copy");ta.remove();}
+  toast(t("copied"));};
 }
 
 /* ================= views: auth ================= */
@@ -2201,7 +2370,8 @@ async function openTeamDrawer(tab){
 function uniRailHtml(){
  const me=window._me;
  const userLabel=me?(me.name||me.email):P("ورود","Sign in");
- return `<button class="btn primary uni-new" type="button" id="uniNew">${icon("plus","sm")}${P("گفتگوی تازه","New chat")}</button>
+ return `<a class="uni-home-link" href="#/">${icon("compass","sm")}${P("خانه","Home")}</a>
+ <button class="btn primary uni-new" type="button" id="uniNew">${icon("plus","sm")}${P("گفتگوی تازه","New chat")}</button>
  <div class="uni-search">${icon("search")}<input id="uniSearch" type="search" placeholder="${P("جست‌وجو","Search")}" aria-label="${P("جست‌وجو","Search")}"></div>
  <div class="uni-scroll" id="uniScroll">
   <div id="uniSessBox"></div>
@@ -2337,6 +2507,7 @@ function uniEmptyHtml(){
  </div>`;
 }
 function viewChat(){
+ document.body.classList.remove("home-mode");
  document.body.classList.add("uni-mode");
  window._panelRoot=null;
  const items=allPickerItems();
@@ -4080,12 +4251,13 @@ function tmDispatch(ds){
 }
 
 function navItems(){
+ const guide=["#/terminal-guide",null,P("نصب ترمینال","Terminal")];
  if(loggedIn()){
-  const items=[["#/chat",null,P("چت","Chat")],["#/","navHome"],["#/docs","navDocs"]];
+  const items=[["#/","navHome"],["#/chat",null,P("چت","Chat")],guide,["#/docs","navDocs"]];
   if(window._me&&window._me.role==="admin")items.push(["#/admin","navAdmin"]);
   return items;
  }
- return [["#/","navHome"],["#/models","navModels"],["#/features","navFeatures"],["#/docs","navDocs"],["#/admin","navAdmin"]];
+ return [["#/","navHome"],["#/chat",null,P("چت","Chat")],guide,["#/models","navModels"],["#/docs","navDocs"]];
 }
 function renderNav(){
  const cur=location.hash||"#/";
@@ -4095,8 +4267,8 @@ function renderNav(){
    ?`<a href="#" id="navLogout">${esc(t("signOut"))}</a>`
    :`<a href="#/signin" ${cur==="#/signin"?'aria-current="page"':""}><b>${esc(t("signIn"))}</b></a>`);
  const lo=$("navLogout");if(lo)lo.onclick=e=>{e.preventDefault();doLogout();};
- $("footNav").innerHTML=[["#/models","navModels"],["#/docs","navDocs"],["#/privacy","navPrivacy"]]
-  .map(([href,key])=>`<a href="${href}">${esc(t(key))}</a>`).join("")+
+ $("footNav").innerHTML=[["#/","navHome"],["#/chat",null,P("چت","Chat")],["#/terminal-guide",null,P("نصب ترمینال","Terminal")],["#/models","navModels"],["#/docs","navDocs"],["#/privacy","navPrivacy"]]
+  .map(([href,key,label])=>`<a href="${href}">${esc(label||t(key))}</a>`).join("")+
   `<a href="/download/apk">${esc(t("ctaApk"))}</a><span>${esc(t("footNote"))}</span>`;
 }
 function renderChrome(){
@@ -4132,8 +4304,12 @@ async function route(){
  demoTimers.forEach(clearTimeout);demoTimers=[];
  closeModal();
  const hash=location.hash||"#/";
- document.body.classList.add("uni-mode");
- document.body.dataset.route=(hash.replace("#/","")||"chat");
+ const isHome=hash==="#/"||hash==="#/home"||hash==="#/terminal-guide";
+ document.body.classList.toggle("home-mode",isHome);
+ document.body.classList.toggle("uni-mode",!isHome);
+ if(!isHome)document.body.classList.remove("cyrus-on");
+ document.body.dataset.route=(hash.replace("#/","")||"home");
+ renderNav();
  if(loggedIn()&&!window._me){
   try{await loadAccount();}
   catch(e){clearTokens();}
@@ -4141,6 +4317,8 @@ async function route(){
  /* every old address lands in the one conversation; the relevant
     surface opens on top of it */
  const toChat=()=>{if(location.hash!=="#/chat")history.replaceState(null,"","#/chat");};
+ if(hash==="#/"||hash==="#/home"){viewLanding();window.scrollTo(0,0);return;}
+ if(hash==="#/terminal-guide"){viewTerminalGuide();window.scrollTo(0,0);return;}
  if(hash==="#/signin"){
   viewChat();
   if(loggedIn()){toChat();}
@@ -4177,6 +4355,7 @@ async function route(){
 async function loadPublic(){
  try{const r=await fetch("/config/public");if(r.ok)window._pub=await r.json();}catch(e){}
  renderChrome();
+ if((location.hash||"#/")==="#/"||location.hash==="#/home")viewLanding();
 }
 $("langBtn").onclick=()=>setLang(lang==="fa"?"en":"fa");
 $("themeBtn").onclick=()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");

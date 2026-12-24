@@ -18,6 +18,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Generate Easy Dev logo icons
+        shell: bash
+        run: |
+          python3 -m pip install --quiet Pillow || python -m pip install --quiet Pillow
+          python3 scripts/generate-logo.py || python scripts/generate-logo.py
       - uses: oven-sh/setup-bun@v2
       - run: bun install
       - if: matrix.target != 'bun-windows-x64'
@@ -43,6 +48,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate Easy Dev logo icons
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 scripts/generate-logo.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -88,10 +97,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate Easy Dev logo icons
+        shell: pwsh
+        run: |
+          python -m pip install --quiet Pillow
+          python scripts/generate-logo.py
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Use sample-11 logo icon if present
+      - name: Use generated Easy Dev logo icon
         shell: pwsh
         run: |
           if (Test-Path packaging/icon.ico) { Copy-Item packaging/icon.ico packages/desktop/build/icon.ico -Force }

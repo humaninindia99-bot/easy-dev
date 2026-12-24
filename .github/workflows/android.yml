@@ -6,6 +6,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate Easy Dev logo icons
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 scripts/generate-logo.py
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-java@v5
         with:
