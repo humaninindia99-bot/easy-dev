@@ -86,7 +86,8 @@ object SlashCommands {
         val trimmed = input.trim()
         if (!trimmed.startsWith("/") || trimmed.length < 2) return null
         val name = trimmed.drop(1).takeWhile { !it.isWhitespace() }.lowercase()
-        val command = ALL.firstOrNull { it.name == name || name in it.aliases }
+        val command = ALL.firstOrNull { it.name == name }
+            ?: ALL.firstOrNull { name in it.aliases }
             ?: return null
         val argument = trimmed.drop(1 + name.length).trim()
         return command to argument
