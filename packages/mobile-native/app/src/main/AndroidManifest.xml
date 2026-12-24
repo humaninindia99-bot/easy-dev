@@ -51,6 +51,24 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="easydev" android:host="auth" />
             </intent-filter>
+            <!-- Share text / files into the chat (spec section 9) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
             <!-- easydev://connect?url=http://host:4096&token=... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

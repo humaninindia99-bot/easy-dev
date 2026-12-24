@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="fa" dir="rtl" data-theme="dark"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#FCFCFB">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101217">
 <title>easy_dev — AI Developer Tool</title>
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -23,7 +25,7 @@
 <meta name="description" content="کدنویسی با AI، رایگان و بدون ستاپ">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Vazirmatn:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <script>/* theme before paint: no flash */
 try{var th=localStorage.getItem("edc.theme");if(!th)th=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=th;
 var lg=localStorage.getItem("edc.lang")||"fa";document.documentElement.lang=lg;document.documentElement.dir=lg==="fa"?"rtl":"ltr";}catch(e){}
@@ -908,6 +910,293 @@ body[data-route="signin"] .auth-side h1::before{content:"EASY_DEV / ACCOUNT";dis
  section.block{padding:32px 0}
  .spec-row{padding:13px 2px}
 }
+
+/* ===== WEB stage (sections 0-8): one conversation, black and white =====
+   Tokens mirror /design-tokens.json and DESIGN.md. This block is last in
+   the cascade on purpose: it replaces the previous warm/lime/editorial
+   systems without touching capability code. */
+:root{--r-1:6px;--r-2:6px;--r-3:6px;--wrap:720px;
+ --shadow:0 12px 32px rgba(0,0,0,.18)}
+html[data-theme="light"]{--bg:#FCFCFB;--surface:#F2F3F4;--surface-2:#F2F3F4;--inset:#F2F3F4;
+ --border:#E2E4E7;--border-strong:#C9CCD1;--text:#16181D;--muted:#666B73;--faint:#666B73;
+ --accent:#16181D;--accent-hover:#16181D;--accent-strong:#16181D;--accent-strong-hover:#16181D;
+ --on-accent:#FCFCFB;--accent-text:#16181D;--accent-wash:#F2F3F4;
+ --ok:#666B73;--warn:#666B73;--err:#B3261E;--info:#666B73;--cyrus-dot:40,44,52}
+html[data-theme="dark"]{--bg:#101217;--surface:#191C23;--surface-2:#191C23;--inset:#191C23;
+ --border:#282C35;--border-strong:#3A3F4A;--text:#E9EAEE;--muted:#9A9FA9;--faint:#9A9FA9;
+ --accent:#E9EAEE;--accent-hover:#E9EAEE;--accent-strong:#E9EAEE;--accent-strong-hover:#E9EAEE;
+ --on-accent:#101217;--accent-text:#E9EAEE;--accent-wash:#191C23;
+ --ok:#9A9FA9;--warn:#9A9FA9;--err:#F2B8B5;--info:#9A9FA9;--cyrus-dot:214,218,230}
+html{scroll-behavior:auto}
+body{background:var(--bg);background-image:none;color:var(--text);font-size:16px}
+h1,h2,h3{font-family:var(--font);font-weight:700;letter-spacing:0}
+a{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+::selection{background:var(--text);color:var(--bg)}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:6px}
+header.top,footer.site{display:none!important}
+.btn,.icon-btn,input[type=text],input[type=email],input[type=password],input[type=url],select,textarea,
+.card,.panel,.state,.tbl-wrap,.feat-card,.seg,.badge,.hop,.file-chip,.picker-pop,.picker-item,
+.uni-item,.uni-ava,.uni-chip,.uni-model-btn,.uni-new,.uni-search input,.tm-contact,.tm-ava,
+.tm-msg .bubble,.tm-menu,.tm-approval,.gen-img,pre.code,.route{border-radius:6px!important}
+.btn{background:var(--bg);border-color:var(--border-strong);color:var(--text);box-shadow:none!important;min-height:44px}
+.btn.primary{background:var(--text);border-color:var(--text);color:var(--bg)}
+.btn.primary:hover{background:var(--text);border-color:var(--text)}
+.btn.danger{color:var(--err)}
+.icon-btn{min-width:44px;min-height:44px;border-color:transparent;color:var(--muted)}
+.icon-btn:hover{color:var(--text);border-color:var(--border)}
+input[type=text],input[type=email],input[type=password],input[type=url],select,textarea{
+ background:var(--bg);border-color:var(--border);color:var(--text);min-height:44px}
+input:focus,select:focus,textarea:focus{border-color:var(--text);box-shadow:none;outline:2px solid var(--text);outline-offset:0}
+label.fl{font-family:var(--font);font-size:13px;letter-spacing:0;text-transform:none;color:var(--muted)}
+.seg{background:var(--surface)}
+.seg button{min-height:44px}
+.seg button[aria-pressed="true"]{background:var(--bg);color:var(--text);box-shadow:inset 0 0 0 1px var(--border-strong)}
+.banner{position:fixed;top:0;inset-inline:0;z-index:90;background:var(--bg);color:var(--text);
+ border-bottom:1px solid var(--border);font-family:var(--font)}
+.banner.offline{background:var(--err);color:var(--bg)}
+.skel{background:var(--surface);animation:none}
+.skel::after{display:none}
+.view{animation:none;padding:0}
+.view-head{border:0;padding:0;margin-bottom:16px}
+.view-head h1{font-size:20px}
+.view-head h1::before,.auth-side h1::before{content:none!important}
+.card{background:var(--bg);border:1px solid var(--border);box-shadow:none;padding:16px;margin-bottom:12px}
+.card>h2,.card>h3{font-size:16px}
+.card>h2 svg.ic,.card>h3 svg.ic,.spec-row h3 svg.ic,.uni-panel-head svg.ic{color:var(--muted)}
+.stat{background:var(--bg)}
+.stat b{font-family:var(--font)}
+.meter{background:var(--surface);border-radius:6px}
+.meter>i,.meter.hot>i{background:var(--text)}
+.feat-grid{background:var(--border)}
+.feat-card{background:var(--bg)}
+.tbl th{font-family:var(--font);letter-spacing:0;text-transform:none;background:var(--surface);color:var(--muted)}
+pre.code{background:var(--surface);border-color:var(--border)}
+.toast{background:var(--text);color:var(--bg);border-radius:6px;box-shadow:var(--shadow);z-index:120}
+.caret{background:var(--text)}
+/* shell: sidebar 264 right (RTL first column), conversation, composer */
+body.uni-mode #app.wrap{max-width:none;padding:0}
+.uni{display:grid;grid-template-columns:264px minmax(0,1fr);height:100dvh;min-height:0;background:var(--bg)}
+.uni.has-panel{grid-template-columns:264px minmax(0,1fr)}
+.uni-rail{background:var(--surface);border-inline-end:1px solid var(--border);padding:12px;gap:10px}
+.uni-new{width:100%;justify-content:flex-start;background:var(--text);color:var(--bg);border-color:var(--text)}
+.uni-new:hover{background:var(--text);color:var(--bg)}
+.uni-search input{background:var(--bg);padding-inline-start:34px}
+.uni-sec{font-family:var(--font);font-size:12px;letter-spacing:0;text-transform:none;color:var(--muted);
+ margin:14px 4px 4px;font-weight:500}
+.uni-sec::after{content:none}
+.uni-sec .spacer{display:inline-flex;margin-inline-start:auto}
+.uni-item{border:0;border-bottom:0;padding:8px;min-height:44px;background:transparent}
+.uni-item:hover{background:var(--bg)}
+.uni-item:hover .nm{color:var(--text)}
+.uni-item[aria-current="true"]{background:var(--bg);box-shadow:inset 0 0 0 1px var(--border)}
+.uni-item[aria-current="true"]::before{content:none}
+.uni-ava{width:32px;height:32px;background:var(--bg);border:1px solid var(--border);color:var(--muted)}
+.uni-item[aria-current="true"] .uni-ava{color:var(--text);border-color:var(--border-strong)}
+.uni-unread{background:var(--text);color:var(--bg)}
+.uni-approve{background:var(--bg);border:1px solid var(--border-strong);color:var(--text)}
+.uni-user{border-top:1px solid var(--border);padding-top:8px}
+.uni-user-btn{display:flex;align-items:center;gap:9px;flex:1;min-width:0;min-height:44px;border:0;
+ background:transparent;color:var(--text);font:inherit;text-align:start;cursor:pointer;padding:4px;border-radius:6px}
+.uni-user-btn:hover{background:var(--bg)}
+.uni-newrow{display:flex;gap:6px}
+.uni-newrow .btn{flex:1;min-height:44px;font-size:13px;padding:6px}
+.uni-sess-row{display:flex;align-items:center;gap:2px}
+.uni-sess-row .uni-item{flex:1;min-width:0}
+.uni-sess-del{flex:none;width:36px;height:44px;border:0;background:transparent;color:var(--muted);
+ cursor:pointer;border-radius:6px;display:inline-flex;align-items:center;justify-content:center}
+.uni-sess-del:hover{color:var(--err)}
+.uni-center{display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto;background:var(--bg)}
+.uni-head{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;min-height:52px;
+ padding:4px 12px;background:var(--bg);border-bottom:1px solid var(--border)}
+.uni-head h1{font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.uni-head .grow{flex:1;min-width:0}
+.uni-rail-btn{display:none}
+.uni-log{flex:1 0 auto;min-height:0;overflow:visible;padding:24px 16px 12px}
+.uni-log-in{max-width:720px;margin:0 auto;display:flex;flex-direction:column}
+.uni-log .msg{margin-bottom:20px;max-width:100%}
+.uni-log .msg .who{display:none}
+.uni-log .msg.user{align-self:flex-end;background:var(--surface);border:0;border-radius:6px;
+ padding:10px 14px;max-width:min(85%,560px)}
+.uni-log .msg:not(.user){align-self:stretch;width:100%;background:transparent;border:0;padding:0}
+.uni-log .msg .body{white-space:normal;overflow-wrap:anywhere}
+.uni-log .msg.user .body{white-space:pre-wrap}
+.msg .body p{margin:0 0 10px}
+.msg .body ul,.msg .body ol{margin:0 0 10px;padding-inline-start:22px}
+.msg .body h3,.msg .body h4{margin:14px 0 6px;font-size:16px}
+.code-block{border:1px solid var(--border);border-radius:6px;margin:10px 0;overflow:hidden;background:var(--surface)}
+.code-bar{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid var(--border);
+ font-family:var(--mono);font-size:12px;color:var(--muted);direction:ltr}
+.code-bar .spacer{flex:1}
+.code-bar button{border:0;background:transparent;color:var(--muted);font:inherit;cursor:pointer;
+ min-height:36px;padding:4px 8px;border-radius:6px;display:inline-flex;gap:5px;align-items:center}
+.code-bar button:hover{color:var(--text);background:var(--bg)}
+.code-block code{background:none;border:0;padding:0;font:inherit}
+.code-block pre{margin:0;padding:12px;overflow-x:auto;direction:ltr;text-align:left;
+ font-family:var(--mono);font-size:13px;line-height:1.65}
+.route-line{margin-top:8px;font-size:12px;color:var(--muted)}
+.route-line summary{cursor:pointer;list-style:none;display:inline-flex;gap:8px;flex-wrap:wrap;
+ direction:ltr;unicode-bidi:isolate;min-height:32px;align-items:center}
+.route-line summary::-webkit-details-marker{display:none}
+.route-line .r-model{font-family:var(--mono);color:var(--muted)}
+.route-line .route-detail{margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;direction:ltr}
+.hop{border-color:var(--border);background:transparent;color:var(--muted)}
+.hop.ok{color:var(--text)}
+.hop .dot,.dot.ok,.dot.warn,.dot.info{background:var(--muted)}
+.hop.fail .dot,.dot.err{background:var(--err)}
+.hop .hop-why{color:var(--err)}
+.badge{border-color:var(--border-strong);color:var(--muted);background:transparent}
+.badge.free,.badge.local,.badge.own{border-color:var(--border-strong);color:var(--muted)}
+.err-card{border:1px solid var(--err);border-radius:6px;padding:12px;margin-top:8px;color:var(--text)}
+.err-card .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.run-card{border:1px solid var(--border-strong);border-radius:6px;padding:14px;margin:4px 0 20px;background:var(--bg)}
+.run-card h3{font-size:15px;margin-bottom:8px;display:flex;gap:8px;align-items:center}
+.run-card pre{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px;
+ overflow-x:auto;direction:ltr;text-align:left;font-family:var(--mono);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.run-card .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.run-out{margin-top:10px}
+.run-out .lbl{font-size:12px;color:var(--muted);margin:8px 0 4px}
+.uni-empty{max-width:720px;margin:8dvh auto 0;text-align:start;padding:0}
+.uni-empty h2{font-size:26px;font-weight:700;line-height:1.5}
+.uni-empty p{color:var(--muted);margin:8px 0 20px;max-width:36em}
+.uni-sugs{display:block;border-top:1px solid var(--border)}
+.uni-sug{display:flex;flex-direction:row;align-items:center;gap:12px;width:100%;min-height:52px;background:transparent;
+ border:0;border-bottom:1px solid var(--border);border-radius:0;padding:10px 4px;text-align:start;
+ font:inherit;color:var(--text);cursor:pointer}
+.uni-sug:hover{background:var(--surface)}
+.uni-sug:hover .uni-sug-t{color:var(--text)}
+.uni-sug svg.ic{color:var(--muted);flex:none}
+.uni-sug .uni-sug-t{font-weight:500;font-size:15px;display:block}
+.uni-sug .uni-sug-s{display:block;font-size:13px;color:var(--muted);font-weight:400}
+.uni-composer{position:sticky;bottom:0;z-index:20;padding:8px 16px calc(12px + env(safe-area-inset-bottom));
+ background:var(--bg)}
+.uni-composer-in{position:relative;max-width:720px;margin:0 auto;background:var(--bg);
+ border:1px solid var(--border-strong);border-radius:6px;box-shadow:none;padding:8px}
+.uni-composer-in:focus-within{border-color:var(--text)}
+.uni-composer textarea{border:0;background:transparent;resize:none;min-height:44px;max-height:180px;
+ padding:8px;font-size:16px;width:100%}
+.uni-composer textarea:focus{box-shadow:none;border:0;outline:none}
+.uni-comp-bar{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.uni-comp-bar .spacer{margin-inline-start:auto;display:flex;gap:4px;align-items:center}
+.uni-chip{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);
+ min-height:44px;padding:6px 10px;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.uni-chip:hover{color:var(--text);background:var(--surface)}
+.uni-model{position:relative;min-width:0}
+.uni-model-btn{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);
+ min-height:44px;padding:6px 8px;font:inherit;font-size:13px;cursor:pointer;max-width:200px}
+.uni-model-btn:hover{color:var(--text);background:var(--surface)}
+.uni-model-btn .m-name{font-family:var(--mono);font-size:12px;direction:ltr;white-space:nowrap;
+ overflow:hidden;text-overflow:ellipsis}
+.uni-model .picker-pop{position:absolute;bottom:calc(100% + 8px);top:auto;inset-inline-start:0;inset-inline-end:auto;
+ width:min(340px,86vw);max-height:52dvh;overflow-y:auto;background:var(--bg);border:1px solid var(--border);
+ box-shadow:var(--shadow);z-index:60;padding:6px}
+.picker-group{font-size:12px;color:var(--muted);padding:8px}
+.picker-item{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;border:0;background:transparent;
+ color:var(--text);font:inherit;text-align:start;cursor:pointer;padding:8px}
+.picker-item:hover{background:var(--surface)}
+.picker-item .grow{flex:1;min-width:0}
+.picker-item .m-name{font-family:var(--mono);font-size:13px;direction:ltr;display:block;overflow-wrap:anywhere}
+.picker-item .m-sub{font-size:12px;color:var(--muted);display:block;overflow-wrap:anywhere}
+.uni-send{width:44px;height:44px;flex:none;padding:0;background:var(--text);color:var(--bg);border-color:var(--text)}
+.uni-send:hover{background:var(--text);color:var(--bg)}
+.uni-send[disabled]{opacity:.4}
+#chatErr:empty{display:none}
+.uni-composer textarea{line-height:1.6}
+.uni-hint{max-width:720px;margin:6px auto 0;text-align:center;font-size:12px;color:var(--muted)}
+.file-chip{background:var(--surface);border-color:var(--border);color:var(--text);min-height:36px;padding:4px 10px}
+.uni-menu{position:absolute;bottom:calc(100% + 8px);inset-inline-start:0;z-index:60;min-width:220px;
+ background:var(--bg);border:1px solid var(--border);box-shadow:var(--shadow);border-radius:6px;padding:6px}
+.uni-menu button{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;border:0;background:transparent;
+ color:var(--text);font:inherit;font-size:14px;text-align:start;cursor:pointer;padding:8px;border-radius:6px}
+.uni-menu button:hover{background:var(--surface)}
+.uni-menu-wrap{position:relative}
+.head-menu{position:absolute;top:calc(100% + 6px);inset-inline-end:0;bottom:auto}
+.mention-pop{position:absolute;bottom:calc(100% + 8px);inset-inline:0;z-index:60;background:var(--bg);
+ border:1px solid var(--border);box-shadow:var(--shadow);border-radius:6px;padding:6px;max-height:280px;overflow-y:auto}
+.mention-pop button{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;border:0;background:transparent;
+ color:var(--text);font:inherit;text-align:start;cursor:pointer;padding:8px;border-radius:6px}
+.mention-pop button:hover,.mention-pop button[aria-selected="true"]{background:var(--surface)}
+/* Cyrus: empty conversation only, below the composer, scroll to reach */
+#cyrusSlot{display:none}
+body.cyrus-on #cyrusSlot{display:block}
+body.cyrus-on #cyrusSlot .cyrus-band{display:block}
+.cyrus-band{border-top:1px solid var(--border);overflow:hidden;background:var(--bg)}
+.cyrus-band canvas{width:100%;height:clamp(360px,52vw,640px);display:block}
+.cyrus-cap{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 26px;font-size:13px;
+ color:var(--muted);padding:6px 20px 26px;font-family:var(--font);letter-spacing:0}
+/* settings + sign-in modal */
+.modal-scrim{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.45);display:flex;
+ align-items:flex-start;justify-content:center;padding:24px 12px;overflow-y:auto}
+.modal-box{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;
+ box-shadow:var(--shadow);width:min(760px,100%);max-height:calc(100dvh - 48px);display:flex;flex-direction:column}
+.modal-head{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border)}
+.modal-head h2{font-size:17px;flex:1}
+.modal-body{overflow-y:auto;padding:8px 16px 20px;min-height:0}
+.modal-body .view-head{display:none}
+.set-sec{border-bottom:1px solid var(--border)}
+.set-sec>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:9px;min-height:52px;
+ font-weight:500;padding:6px 2px}
+.set-sec>summary::-webkit-details-marker{display:none}
+.set-sec>summary svg.ic{color:var(--muted)}
+.set-sec>summary .chev{margin-inline-start:auto;color:var(--muted);transition:transform .15s}
+.set-sec[open]>summary .chev{transform:rotate(180deg)}
+.set-sec-body{padding:4px 0 18px}
+.set-links{display:flex;gap:18px;padding:16px 2px 4px;font-size:13px}
+.set-links button{border:0;background:transparent;color:var(--muted);font:inherit;cursor:pointer;
+ min-height:44px;padding:4px;text-decoration:underline;text-underline-offset:3px}
+.set-links button:hover{color:var(--text)}
+.auth-grid{grid-template-columns:1fr;gap:16px;padding-top:8px}
+.auth-side h1{font-size:22px}
+.auth-side ul{display:none}
+.google-off{border:1px solid var(--border);border-radius:6px;padding:10px;color:var(--muted);font-size:13px}
+/* team inside the same conversation */
+.uni-team-wrap{flex:1 0 auto;min-height:0;display:flex;flex-direction:column}
+.uni-team-wrap #tmRoot{flex:1;min-height:0;display:flex;flex-direction:column}
+.tm-shell{display:grid;grid-template-columns:minmax(0,1fr);height:auto;min-height:0;border:0;
+ border-radius:0;box-shadow:none;background:var(--bg)}
+.tm-side{display:none!important}
+.tm-main{display:flex;flex-direction:column;min-height:0;max-width:720px;width:100%;margin:0 auto;padding:0 16px}
+.tm-chat-head{display:none!important}
+.tm-log{flex:1;overflow:visible;padding:24px 0 12px;display:flex;flex-direction:column;gap:20px}
+.tm-msg{display:flex;gap:0;max-width:100%}
+.tm-msg .tm-ava{display:none}
+.tm-msg .bubble{background:transparent;border:0;border-radius:6px;padding:0;box-shadow:none}
+.tm-msg.me{align-self:flex-end;background:var(--surface);border-radius:6px;padding:10px 14px;max-width:min(85%,560px)}
+.tm-msg.me .bubble{background:transparent;border:0;padding:0}
+.tm-msg .who{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;margin-bottom:2px}
+.tm-msg.me .who{display:none}
+.tm-msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
+.tm-composer{display:none!important}
+.tm-detail{display:none}
+.tm-shell[data-pane="detail"] .tm-detail{display:flex;flex-direction:column;position:fixed;top:0;bottom:0;
+ inset-inline-end:0;width:min(420px,94vw);z-index:95;background:var(--bg);border-inline-start:1px solid var(--border);
+ box-shadow:var(--shadow);overflow-y:auto;padding:16px}
+.tm-approval{border:1px solid var(--border-strong);border-radius:6px;padding:14px;background:var(--bg);max-width:100%}
+.tm-approval .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.tm-menu{background:var(--bg);border:1px solid var(--border);box-shadow:var(--shadow)}
+.tm-secret{border-color:var(--border-strong);background:var(--surface)}
+.uni-scrim{display:none}
+@media (max-width:760px){
+ .uni{grid-template-columns:minmax(0,1fr);height:100dvh}
+ .uni-rail{position:fixed;top:0;bottom:0;inset-inline-start:0;width:min(264px,86vw);z-index:96;
+  transform:translateX(105%);transition:transform .18s ease;box-shadow:var(--shadow)}
+ [dir="ltr"] .uni-rail{transform:translateX(-105%)}
+ .uni.rail-open .uni-rail{transform:none}
+ .uni.rail-open .uni-scrim{display:block;position:fixed;inset:0;z-index:94;background:rgba(0,0,0,.45);border:0;cursor:pointer}
+ .uni-rail-btn{display:inline-flex}
+ .uni-log{padding:18px 12px 10px}
+ .uni-composer{padding:6px 10px calc(10px + env(safe-area-inset-bottom))}
+ .uni-hint{display:none}
+ .uni-empty{margin-top:4dvh}
+ .uni-empty h2{font-size:23px}
+ .uni-model-btn{max-width:118px}
+ .modal-scrim{padding:0}
+ .modal-box{width:100%;max-height:100dvh;height:100dvh;border:0;border-radius:0}
+ .tm-main{padding:0 12px}
+ .cyrus-band canvas{height:340px}
+}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
 </style></head>
 <body>
 <!-- Lucide-style icons: one stroke width (1.5), no emoji -->
@@ -1020,7 +1309,7 @@ modelsSignIn:"برای جدول زنده کامل وارد شو.",refresh:"تا�
 apkTitle:"دانلود اپ",apkText:"نسخه v1.0.3 برای اندروید و ویندوز آماده‌ست؛ فایل نصبی رو از ریلیز رسمی دانلود کن، فقط ثبت‌نام کن و شروع کن.",
 cliTitle:"نصب CLI از ترمینال",cliText:"یه دستور، همه‌چیز: Bun و easydev نصب می‌شن و دستورهای easydev و ed آماده‌ان (لینوکس/مک). برای آپدیت دوباره همونو بزن:",copyInstall:"کپی دستور نصب",
 docsTitle:"مستندات",privacyTitle:"حریم خصوصی",
-privacyText:"رمزها با bcrypt هش می‌شن. کلید ارائه‌دهنده‌ها و توکن سرورها با AES-GCM رمزنگاری می‌شن و هیچ‌وقت به مرورگر برگردونده نمی‌شن. کلیدهای Zen فقط به‌صورت هش ذخیره می‌شن. فایل‌های آپلودی بعد از مدت نگهداری خودکار پاک می‌شن. حذف حساب، همه داده‌ها رو پاک می‌کنه.",
+privacyText:"رمزها با bcrypt هش می‌شن. کلید ارائه‌دهنده‌ها و توکن سرورها با AES-GCM رمزنگاری می‌شن و هیچ‌وقت به مرورگر برگردونده نمی‌شن. کلیدهای Zen فقط به‌صورت هش ذخیره می‌شن. فایل‌های آپلودی بعد از مدت نگهداری خودکار پاک می‌شن. حذف حساب، همه داده‌ها رو پاک می‌کنه. بعضی مسیرهای رایگان بدون کلید، سهمیه رو بر اساس IP حساب می‌کنن و ممکنه متن درخواست رو ثبت کنن.",
 zenDocsTitle:"استفاده از Zen با هر کلاینتی",zenDocsText:"مدل‌ها: easydev-free-fast / code / vision / reasoning و auto. سهمیه هر کاربر: درخواست در دقیقه و توکن در روز. Tool calling پاس داده می‌شه و خطای یک ارائه‌دهنده خودکار می‌ره سراغ بعدی — و توی هدرهای X-EasyDev-Model و X-EasyDev-Hops گزارش می‌شه.",
 apiTitle:"مرجع API",
 authTitle:"شروع کن",authLede:"یه حساب، همه‌چیز: مدل رایگان، اپ، کلید API و سرورهای خودت.",
@@ -1098,7 +1387,7 @@ modelsSignIn:"Sign in for the full live table.",refresh:"Refresh",loading:"Loadi
 apkTitle:"Download the app",apkText:"Version v1.0.3 is ready for Android and Windows. Get the installer from the official release, register, and start.",
 cliTitle:"Install the CLI",cliText:"One command installs Bun and easydev, with easydev / ed shims in ~/.local/bin (Linux/macOS). Re-run it to update:",copyInstall:"Copy install command",
 docsTitle:"Docs",privacyTitle:"Privacy",
-privacyText:"Passwords are bcrypt-hashed. Provider keys and server tokens are AES-GCM encrypted and never returned to the browser. Zen API keys are stored hashed only. Uploaded media is auto-deleted after the retention window. Deleting your account removes all your data.",
+privacyText:"Passwords are bcrypt-hashed. Provider keys and server tokens are AES-GCM encrypted and never returned to the browser. Zen API keys are stored hashed only. Uploaded media is auto-deleted after the retention window. Deleting your account removes all your data. Some keyless free routes quota by IP and may log request text.",
 zenDocsTitle:"Use Zen from any client",zenDocsText:"Models: easydev-free-fast / code / vision / reasoning and auto. Per-user quotas: requests/minute and tokens/day. Tool calling is passed through and a provider failure falls back automatically — reported in the X-EasyDev-Model and X-EasyDev-Hops headers.",
 apiTitle:"API reference",
 authTitle:"Sign in, start building",authLede:"One account: free models, a Zen key, your own servers and the mobile app — same login.",
@@ -1213,22 +1502,23 @@ function hopsHtml(hops){
   (h.why?`<span class="hop-why">${esc(h.why)}</span>`:"")+
   (h.ms!=null?`<span>${fmtMs(h.ms)}</span>`:"")+`</span>`).join("")+`</span>`;
 }
-/* info: {model,hops,latencyMs,ttftMs,tokens,tokPerSec,badge,pending} */
+/* info: {model,hops,latencyMs,ttftMs,tokens,tokPerSec,badge,pending}
+   One small line under the answer; details expand on tap. Real values only. */
 function routeStripHtml(info){
- const badge=info.badge||badgeFor(info.model,info.hops);
- const badgeLabel=badge==="local"?t("local"):badge==="own"?t("ownKey"):t("free");
- let h=`<div class="route" dir="ltr" role="note" aria-label="route">`;
- h+=`<span class="r-model">${esc(info.model||"…")}</span>`;
- h+=`<span class="badge ${badge}">${esc(badgeLabel)}</span>`;
- if(info.pending)h+=`<span class="r-item">${esc(info.pending)}</span>`;
- if(info.latencyMs!=null)h+=`<span class="r-sep"></span><span class="r-item">${esc(t("latency"))} <b>${fmtMs(info.latencyMs)}</b></span>`;
- if(info.ttftMs!=null)h+=`<span class="r-item">${esc(t("ttft"))} <b>${fmtMs(info.ttftMs)}</b></span>`;
- if(info.tokPerSec!=null)h+=`<span class="r-item"><b>${fmtN(Math.round(info.tokPerSec))}</b> ${esc(t("tokPerSec"))}</span>`;
- if(info.tokens!=null)h+=`<span class="r-item"><b>${fmtN(info.tokens)}</b> ${esc(t("tokens"))}</span>`;
- if(info.hops&&info.hops.length)h+=`<span class="r-sep"></span>`+hopsHtml(info.hops);
- return h+`</div>`;
+ const bits=[];
+ if(info.model)bits.push(`<span class="r-model">${esc(info.model)}</span>`);
+ if(info.pending)bits.push(`<span>${esc(info.pending)}</span>`);
+ if(info.latencyMs!=null)bits.push(`<span>${fmtMs(info.latencyMs)}</span>`);
+ if(info.hops&&info.hops.length)bits.push(`<span>${esc(info.hops.map(h=>h.provider||h.model).join(" → "))}</span>`);
+ if(!bits.length)return"";
+ let detail="";
+ if(info.ttftMs!=null)detail+=`<span>${esc(t("ttft"))} ${fmtMs(info.ttftMs)}</span>`;
+ if(info.tokPerSec!=null)detail+=`<span>${fmtN(Math.round(info.tokPerSec))} ${esc(t("tokPerSec"))}</span>`;
+ if(info.tokens!=null)detail+=`<span>${fmtN(info.tokens)} ${esc(t("tokens"))}</span>`;
+ if(info.hops&&info.hops.length)detail+=hopsHtml(info.hops);
+ return `<details class="route-line"><summary aria-label="route">${bits.join("<span aria-hidden=\"true\">·</span>")}</summary>`+
+  (detail?`<div class="route-detail">${detail}</div>`:"")+`</details>`;
 }
-
 /* ================= api ================= */
 const NOT_API="This address is not an Easy Dev API (got HTML). Check the URL and port.";
 async function api(path,init={},retry=true){
@@ -1710,28 +2000,18 @@ function renderProviders(){
 "use strict";
 /* ================= chat ================= */
 let chatHistory=[],chatModel=null,chatPickName=null,chatBusy=false,chatSessionId=null;
+let chatAbort=null,chatGen=0,pendingFiles=[];
 function modelGroups(){
+ /* The model button shows only what GET /v1/models actually returns. */
  const models=window._models||[];
- const free=models.filter(m=>m.owned_by==="easydev-zen")
-  .map(m=>({id:m.id,sub:(m.description||"")+(m.resolves_to?" → "+m.resolves_to:""),
-   health:m.resolves_to?"ok":"warn",badge:"free"}));
- if(!free.length)((window._pub&&window._pub.zenAliases)||["auto"])
-  .forEach(a=>free.push({id:a,sub:"Zen alias",health:"warn",badge:"free"}));
- const connected=[],local=[];
- const mine=new Set(window._providers.filter(p=>p.status==="connected").map(p=>p.provider));
- models.filter(m=>m.owned_by!=="easydev-zen").forEach(m=>{
+ const mine=new Set((window._providers||[]).filter(p=>p.status==="connected").map(p=>p.provider));
+ const connected=[],free=[],local=[];
+ models.forEach(m=>{
   const isLocal=m.owned_by==="ollama",isMine=mine.has(m.owned_by);
-  const entry={id:m.id,sub:m.owned_by,health:"ok",
+  const entry={id:m.id,sub:(m.description||m.owned_by||"")+(m.resolves_to?" → "+m.resolves_to:""),
+   health:m.resolves_to||m.owned_by!=="easydev-zen"?"ok":"warn",
    badge:isLocal?"local":isMine?"own":"free",provider:m.owned_by};
   (isLocal?local:isMine?connected:free).push(entry);});
- /* connected provider with no addressable model row yet: route via auto,
-    where the user's key has priority in the chain */
- window._providers.forEach(p=>{
-  const list=p.provider==="ollama"?local:connected;
-  if(!list.some(x=>x.provider===p.provider))
-   list.push({id:"auto",name:p.provider,sub:p.provider+" · "+(p.statusDetail||p.status),
-    health:p.status==="connected"?"ok":p.status==="error"?"err":"warn",
-    badge:p.provider==="ollama"?"local":"own",provider:p.provider});});
  return[{key:"grpConnected",items:connected},{key:"grpFree",items:free},{key:"grpLocal",items:local}]
   .filter(g=>g.items.length);
 }
@@ -1758,34 +2038,40 @@ function uniModes(){return[
  {id:"team",icon:"users",name:P("تیم","Team"),sub:P("بات‌ها، کانال‌ها، تریگرها","Bots, channels, triggers")}];}
 function uniCaptureDraft(){const i=$("chatInput");if(i)uniDraft=i.value;}
 function uniSetMode(mode,sel){
- uniCaptureDraft();uniMode=mode;uniRailOpen=false;
- if(sel)uniTeamSel=sel;
- if(mode==="coding"&&allPickerItems().some(i=>(i.name||i.id)==="easydev-free-code"))
-  chatPickName="easydev-free-code";
- if(mode==="assistant"&&chatPickName==="easydev-free-code")chatPickName="auto";
+ uniCaptureDraft();uniRailOpen=false;
+ if(mode==="team"){uniMode="team";if(sel)uniTeamSel=sel;}
+ else{
+  uniMode="assistant";uniTeamSel=null;
+  if(mode==="coding"&&allPickerItems().some(i=>(i.name||i.id)==="easydev-free-code"))
+   chatPickName="easydev-free-code";
+ }
  viewChat();
 }
+/* Old pages live in one Settings modal with collapsible sections.
+   uniOpenPanel keeps its name for internal callers; it no longer opens a
+   side panel. */
+const SETTINGS_SECTIONS=[
+ {id:"account",icon:"user",title:()=>P("حساب و تنظیمات","Account & settings"),fn:()=>viewSettings()},
+ {id:"connect",icon:"key",title:()=>P("اتصال‌ها","Connections"),fn:()=>viewConnect(),team:"apps"},
+ {id:"skills",icon:"puzzle",title:()=>P("مهارت‌ها و MCP","Skills & MCP"),fn:()=>viewSkills()},
+ {id:"models",icon:"cpu",title:()=>t("navModels"),fn:()=>viewModels()},
+ {id:"app",icon:"gauge",title:()=>P("برنامه و مصرف","App & usage"),fn:()=>viewDashboard()},
+ {id:"routines",icon:"clock",title:()=>P("روتین‌ها","Routines"),team:"triggers"},
+ {id:"admin",icon:"shield",title:()=>t("adminTitle"),fn:()=>viewAdmin(),admin:true}];
+let settingsForceAdmin=false;
 function uniOpenPanel(name){
- if(uniPanel===name){uniClosePanel();return;}
- uniPanel=name;uniRailOpen=false;
- if($("uniRoot")){uniSyncLayout();uniRenderPanel();uniMarkTools();}
- else viewChat();
+ const map={dashboard:"app",connect:"connect",skills:"skills",models:"models",
+  settings:"account",features:"help",sessions:"",files:"",git:"",terminal:""};
+ if(name==="files"){const f=$("chatFile");if(f)f.focus();return;}
+ if(name==="terminal"||name==="git"){prefillComposer("/run ");return;}
+ if(name==="sessions"){uniRailOpen=true;uniSyncLayout();const s=$("uniSearch");if(s)s.focus();return;}
+ openSettings(map[name]||"account");
 }
-function uniClosePanel(){
- uniPanel="";window._panelRoot=null;
- if($("uniRoot")){uniSyncLayout();uniMarkTools();}
-}
+function uniClosePanel(){uniPanel="";closeModal();}
 function uniSyncLayout(){
  const root=$("uniRoot");if(!root)return;
- root.classList.toggle("has-panel",!!uniPanel);
  root.classList.toggle("rail-open",uniRailOpen);
- let panel=$("uniPanel"),scrim=$("uniScrim");
- if(uniPanel&&!panel){
-  panel=document.createElement("aside");panel.className="uni-panel";panel.id="uniPanel";
-  panel.setAttribute("aria-label",UNI_PANEL_DEFS[uniPanel].title());
-  root.appendChild(panel);
- }
- if(!uniPanel&&panel)panel.remove();
+ let scrim=$("uniScrim");
  if(uniRailOpen&&!scrim){
   scrim=document.createElement("button");scrim.className="uni-scrim";scrim.id="uniScrim";
   scrim.setAttribute("aria-label",P("بستن","Close"));
@@ -1794,100 +2080,227 @@ function uniSyncLayout(){
  }
  if(!uniRailOpen&&scrim)scrim.remove();
 }
-function uniMarkTools(){
- document.querySelectorAll("[data-uni-panel]").forEach(b=>
-  b.setAttribute("aria-current",String(b.dataset.uniPanel===uniPanel)));
+function uniMarkTools(){}
+function uniRenderPanel(){}
+function prefillComposer(text){
+ uniCaptureDraft();uniDraft=text;
+ if(uniMode==="team"){uniMode="assistant";viewChat();}
+ const inp=$("chatInput");
+ if(inp){inp.value=text;inp.focus();inp.setSelectionRange(text.length,text.length);}
 }
-function uniRenderPanel(){
- const panel=$("uniPanel");if(!panel||!uniPanel)return;
- const def=UNI_PANEL_DEFS[uniPanel];
- panel.innerHTML=`<div class="uni-panel-head">${icon(def.icon)}<h2>${esc(def.title())}</h2>
-  <button class="icon-btn" type="button" id="uniPanelClose" aria-label="${P("بستن پنل","Close panel")}">${icon("x")}</button></div>
-  <div class="uni-panel-body" id="uniPanelBody"></div>`;
- $("uniPanelClose").onclick=uniClosePanel;
- /* existing views render into $("app"); point that at the drawer body so
-    dashboard/models/connect/settings/files/git/terminal/skills/sessions
-    live inside the chat instead of being separate destinations */
- window._panelRoot=$("uniPanelBody");
- try{def.fn();}catch(e){window._panelRoot.innerHTML=errorState(e.message);}
+function closeModal(){
+ const m=$("modalScrim");if(m)m.remove();
+ window._panelRoot=null;
+ document.removeEventListener("keydown",modalKeys,true);
+}
+function modalKeys(e){
+ if(e.key==="Escape"){e.stopPropagation();closeModal();}
+ if(e.key==="Tab"){
+  const box=$("modalBox");if(!box)return;
+  const f=[...box.querySelectorAll("button,a,input,select,textarea,summary,[tabindex]")]
+   .filter(el=>!el.disabled&&el.offsetParent!==null);
+  if(!f.length)return;
+  const first=f[0],last=f[f.length-1];
+  if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+  else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+ }
+}
+function openModal(title,bodyHtml){
+ closeModal();
+ const scrim=document.createElement("div");
+ scrim.className="modal-scrim";scrim.id="modalScrim";
+ scrim.innerHTML=`<div class="modal-box" id="modalBox" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  <div class="modal-head"><h2>${esc(title)}</h2>
+  <button class="icon-btn" type="button" id="modalClose" aria-label="${P("بستن","Close")}">${icon("x")}</button></div>
+  <div class="modal-body" id="modalBody">${bodyHtml}</div></div>`;
+ document.body.appendChild(scrim);
+ $("modalClose").onclick=closeModal;
+ scrim.addEventListener("mousedown",e=>{if(e.target===scrim)closeModal();});
+ document.addEventListener("keydown",modalKeys,true);
+ $("modalClose").focus();
+ return $("modalBody");
+}
+function openSigninModal(){
+ uniCaptureDraft();
+ const body=openModal(t("signIn"),`<div id="signinRoot"></div>`);
+ window._panelRoot=$("signinRoot");
+ viewSignin();
+ return body;
+}
+async function renderTeamStatusSection(el,tab){
+ el.innerHTML=skel(2);
+ try{
+  const d=await api("/team");
+  const rows=tab==="triggers"?(d.triggers||[]):[...(d.apps||[]),...(d.engines||[])];
+  const label=tab==="triggers"?P("روتین‌ها و وبهوک‌ها","Routines & webhooks")
+   :P("اپ‌های متصل و موتورها","Connected apps & engines");
+  el.innerHTML=`<p class="desc muted small">${esc(label)} — ${P("نتیجه روتین‌ها در گفتگوی همان ربات میاد.","Routine results arrive in the bot's conversation.")}</p>`+
+   (rows.length?rows.map(x=>`<div class="list-row"><span class="dot ${/error|fail|down/i.test(x.status||"")?"err":"ok"}"></span>
+     <div class="grow"><span class="title">${esc(tmName(x))}</span>
+     <div class="meta">${esc(x.status||x.kind||x.type||"")}${x.intervalMinutes?" · "+P("هر ","every ")+fmtN(x.intervalMinutes)+P(" دقیقه"," min"):""}</div></div></div>`).join("")
+    :`<p class="muted small">${P("هنوز چیزی ثبت نشده.","Nothing registered yet.")}</p>`)+
+   `<div style="margin-top:12px"><button class="btn sm" type="button" data-team-manage="${tab}">${P("مدیریت","Manage")}</button></div>`;
+  const b=el.querySelector("[data-team-manage]");
+  if(b)b.onclick=()=>{closeModal();openTeamDrawer(tab);};
+ }catch(e){el.innerHTML=errorState(e.message,"teamSecRetry");
+  const b=$("teamSecRetry");if(b)b.onclick=()=>renderTeamStatusSection(el,tab);}
+}
+function openSettings(section){
+ if(!loggedIn()){openSigninModal();return;}
+ const isAdmin=(window._me&&window._me.role==="admin")||!!sessionStorage.getItem("edc.adminToken")||settingsForceAdmin;
+ const secs=SETTINGS_SECTIONS.filter(s=>!s.admin||isAdmin);
+ const body=openModal(P("تنظیمات","Settings"),
+  secs.map(s=>`<details class="set-sec" data-sec="${s.id}" ${s.id===section?"open":""}>
+    <summary>${icon(s.icon)}<span>${esc(s.title())}</span>${icon("chev","sm chev")}</summary>
+    <div class="set-sec-body" id="setBody-${s.id}"></div></details>`).join("")+
+  `<div class="set-links">
+    <button type="button" id="setHelp">${P("راهنما","Help")}</button>
+    <button type="button" id="setPrivacy">${t("navPrivacy")}</button>
+    <a href="/download/apk" style="align-self:center">${esc(t("ctaApk"))}</a>
+   </div>
+   <div id="setExtra"></div>`);
+ const renderSec=s=>{
+  const el=$("setBody-"+s.id);if(!el||el.dataset.done)return;
+  el.dataset.done="1";
+  if(s.fn){
+   window._panelRoot=el;
+   try{const r=s.fn();if(r&&r.catch)r.catch(e=>{el.innerHTML=errorState(e.message);});}
+   catch(e){el.innerHTML=errorState(e.message);}
+   if(s.team){
+    const extra=document.createElement("div");extra.id="setTeam-"+s.id;el.appendChild(extra);
+    renderTeamStatusSection(extra,s.team);
+   }
+  }else if(s.team)renderTeamStatusSection(el,s.team);
+ };
+ secs.forEach(s=>{
+  const det=body.querySelector(`[data-sec="${s.id}"]`);
+  if(det)det.addEventListener("toggle",()=>{if(det.open)renderSec(s);});
+  if(s.id===section)renderSec(s);
+ });
+ const extraView=(fn)=>{
+  const ex=$("setExtra");window._panelRoot=ex;
+  try{const r=fn();if(r&&r.catch)r.catch(()=>{});}catch(e){}
+  ex.scrollIntoView({block:"start"});
+ };
+ $("setHelp").onclick=()=>extraView(()=>{viewDocs();
+  const d=document.createElement("div");$("setExtra").appendChild(d);
+  window._panelRoot=d;viewFeatures();});
+ $("setPrivacy").onclick=()=>extraView(viewPrivacy);
+ if(section==="help")$("setHelp").click();
+ if(section==="privacy")$("setPrivacy").click();
+}
+async function openTeamDrawer(tab){
+ uniMode="team";viewChat();
+ try{
+  if(!TM)TM=tmNewState();
+  await tmRefresh();
+  TM.tab=tab||"profile";TM.pane="detail";TM.creating="";TM.editing=null;
+  tmRender();
+ }catch(e){toast(e.message);}
 }
 function uniRailHtml(){
- const me=window._me,u=window._usage;
- const pct=u?Math.min(100,Math.round(100*u.totalTokensToday/Math.max(1,u.quotaTokensPerDay))):null;
- const tools=[["files","folder",P("فایل‌ها","Files")],["git","git","Git"],
-  ["terminal","terminal",P("ترمینال","Terminal")],["skills","puzzle",P("اسکیل/MCP","Skills")],
-  ["models","cpu",t("navModels")],["connect","key",t("navConnect")],
-  ["dashboard","gauge",t("navDash")],["settings","settings",t("navSettings")]];
- return `<button class="btn primary uni-new" type="button" id="uniNew">${icon("plus","sm")}${P("گفتگوی جدید","New chat")}</button>
- <div class="uni-search">${icon("search")}<input id="uniSearch" type="text" placeholder="${P("جستجو توی بات‌ها و سشن‌ها…","Search bots & sessions…")}" aria-label="${P("جستجو","Search")}"></div>
+ const me=window._me;
+ const userLabel=me?(me.name||me.email):P("ورود","Sign in");
+ return `<button class="btn primary uni-new" type="button" id="uniNew">${icon("plus","sm")}${P("گفتگوی تازه","New chat")}</button>
+ <div class="uni-search">${icon("search")}<input id="uniSearch" type="search" placeholder="${P("جست‌وجو","Search")}" aria-label="${P("جست‌وجو","Search")}"></div>
  <div class="uni-scroll" id="uniScroll">
-  <div class="uni-sec">${P("گفتگو","Chat")}</div>
-  ${uniModes().map(m=>`<button class="uni-item" type="button" data-uni-mode="${m.id}" aria-current="${uniMode===m.id}">
-   <span class="uni-ava">${icon(m.icon)}</span><span class="grow"><span class="nm">${esc(m.name)}</span>
-   <span class="sb">${esc(m.sub)}</span></span></button>`).join("")}
-  <div id="uniTeamBox"></div>
-  <div class="uni-sec">${P("ابزارها","Tools")}</div>
-  <div class="uni-tools">${tools.map(([id,ic,label])=>
-   `<button class="uni-tool" type="button" data-uni-panel="${id}" aria-current="${uniPanel===id}">${icon(ic)}<span>${esc(label)}</span></button>`).join("")}</div>
   <div id="uniSessBox"></div>
+  <div id="uniTeamBox"></div>
  </div>
- <div class="uni-user"><span class="uni-ava">${icon("user")}</span>
-  <span class="grow"><span class="em" dir="ltr">${esc(me?me.email:"")}</span>
-  <span class="us">${pct==null?esc(me?me.role||"user":""):P("مصرف امروز ","Today ")+fmtN(pct)+"٪"}</span></span>
-  <button class="icon-btn" type="button" id="uniLogout" title="${esc(t("signOut"))}" aria-label="${esc(t("signOut"))}">${icon("logout")}</button></div>`;
+ <div class="uni-newrow">
+  <button class="btn" type="button" id="uniNewBot">${icon("bot","sm")}${P("ربات تازه","New bot")}</button>
+  <button class="btn" type="button" id="uniNewChan">${icon("hash","sm")}${P("کانال تازه","New channel")}</button>
+ </div>
+ <div class="uni-user">
+  <button class="uni-user-btn" type="button" id="uniUserBtn" aria-label="${P("تنظیمات","Settings")}">
+   <span class="uni-ava">${icon("user")}</span>
+   <span class="grow"><span class="em" dir="auto">${esc(userLabel)}</span>
+   <span class="us">${P("تنظیمات","Settings")}</span></span>${icon("settings","sm")}
+  </button>
+ </div>`;
 }
 function uniBindRail(){
- $("uniNew").onclick=()=>{chatHistory=[];chatSessionId=null;uniDraft="";uniMode="assistant";viewChat();};
- $("uniLogout").onclick=doLogout;
- document.querySelectorAll("[data-uni-mode]").forEach(b=>b.onclick=()=>uniSetMode(b.dataset.uniMode));
- document.querySelectorAll("[data-uni-panel]").forEach(b=>b.onclick=()=>uniOpenPanel(b.dataset.uniPanel));
+ $("uniNew").onclick=()=>{
+  chatGen++;if(chatAbort)chatAbort.abort();
+  chatHistory=[];chatSessionId=null;uniDraft="";uniMode="assistant";uniTeamSel=null;
+  pendingFiles=[];uniRailOpen=false;viewChat();
+  const inp=$("chatInput");if(inp)inp.focus();};
+ $("uniUserBtn").onclick=()=>{uniRailOpen=false;uniSyncLayout();
+  if(loggedIn())openSettings("account");else openSigninModal();};
+ const newTeam=kind=>async()=>{
+  if(!loggedIn()){openSigninModal();return;}
+  uniRailOpen=false;uniMode="team";viewChat();
+  try{
+   if(!TM)TM=tmNewState();
+   await tmRefresh();
+   TM.creating=kind;TM.formDraft=null;TM.tab="profile";TM.pane="detail";tmRender();
+  }catch(e){toast(e.message);}};
+ $("uniNewBot").onclick=newTeam("bot");
+ $("uniNewChan").onclick=newTeam("channel");
  const s=$("uniSearch");
  if(s)s.oninput=()=>{const q=s.value.trim().toLowerCase();
-  document.querySelectorAll("#uniScroll [data-uni-filter]").forEach(el=>
-   el.style.display=!q||el.dataset.uniFilter.includes(q)?"":"none");};
+  document.querySelectorAll("#uniScroll [data-uni-filter]").forEach(el=>{
+   const row=el.closest(".uni-sess-row")||el;
+   row.style.display=!q||el.dataset.uniFilter.includes(q)?"":"none";});};
  uniPaintRailLists();
 }
 function uniPaintRailLists(){
  const tb=$("uniTeamBox"),sb=$("uniSessBox");
+ if(sb){
+  if(!loggedIn())sb.innerHTML=`<div class="uni-sec">${P("گفتگوها","Conversations")}</div>
+   <div class="muted small" style="padding:2px 8px">${P("برای دیدن گفتگوها وارد شو.","Sign in to see your conversations.")}</div>`;
+  else if(!uniSessions)sb.innerHTML=`<div class="uni-sec">${P("گفتگوها","Conversations")}</div><div class="skel" style="margin:4px 8px"></div>`;
+  else sb.innerHTML=`<div class="uni-sec">${P("گفتگوها","Conversations")}</div>`+
+   (uniSessions.length?uniSessions.map(x=>
+    `<div class="uni-sess-row"><button class="uni-item" type="button" data-uni-sess="${esc(x.id)}"
+      data-uni-filter="${esc(String(x.title||x.id).toLowerCase())}" aria-current="${uniMode!=="team"&&chatSessionId===x.id}">
+      <span class="grow"><span class="nm">${esc(x.title||x.id)}</span></span></button>
+     <button class="uni-sess-del" type="button" data-uni-sess-del="${esc(x.id)}"
+      aria-label="${P("حذف گفتگو","Delete conversation")}">${icon("trash","sm")}</button></div>`).join("")
+    :`<div class="muted small" style="padding:2px 8px">${P("هنوز گفتگویی نیست.","No conversations yet.")}</div>`);
+  sb.querySelectorAll("[data-uni-sess]").forEach(b=>b.onclick=()=>loadSession(b.dataset.uniSess));
+  sb.querySelectorAll("[data-uni-sess-del]").forEach(b=>b.onclick=async()=>{
+   try{await api("/chat/sessions/"+encodeURIComponent(b.dataset.uniSessDel),{method:"DELETE"});
+    if(chatSessionId===b.dataset.uniSessDel){chatHistory=[];chatSessionId=null;viewChat();}
+    uniSessions=null;uniLoadRail();
+   }catch(e){toast(e.message);}});
+ }
  if(tb){
   const d=uniTeamData;
-  if(!d)tb.innerHTML=`<div class="uni-sec">${P("تیم من","My team")}</div><div class="skel" style="margin:4px 8px"></div>`;
+  if(!loggedIn())tb.innerHTML="";
+  else if(!d)tb.innerHTML=`<div class="uni-sec">${P("ربات‌ها و کانال‌ها","Bots & channels")}</div><div class="skel" style="margin:4px 8px"></div>`;
   else{
    const bots=(d.bots||[]).filter(b=>!b.hidden),chans=(d.channels||[]).filter(c=>!c.hidden);
    const pending=(d.approvals||[]).filter(a=>!a.status||/pending|waiting/i.test(a.status));
    const item=(x,kind)=>`<button class="uni-item" type="button" data-uni-team="${kind}" data-id="${esc(tmId(x.id))}"
      data-uni-filter="${esc(tmName(x).toLowerCase())}" aria-current="${uniMode==="team"&&uniTeamSel&&uniTeamSel.kind===kind&&uniTeamSel.id===tmId(x.id)}">
      <span class="uni-ava">${kind==="channel"?icon("hash"):tmAvaInner(x)}</span>
-     <span class="grow"><span class="nm">${esc(tmName(x))}</span><span class="sb">${esc(tmLast(x)||(kind==="channel"?P("کانال","Channel"):P("بات","Bot")))}</span></span>
+     <span class="grow"><span class="nm">${esc(tmName(x))}</span><span class="sb">${esc(tmLast(x)||(kind==="channel"?P("کانال","Channel"):P("ربات","Bot")))}</span></span>
      ${tmUnread(x)?`<span class="uni-unread">${fmtN(tmUnread(x))}</span>`:""}</button>`;
-   tb.innerHTML=`<div class="uni-sec">${P("تیم من","My team")}<span class="spacer">
-     <button type="button" id="uniTeamOpen" title="${P("باز کردن تیم","Open team")}">${icon("plus","sm")}</button></span></div>
-    ${pending.length?`<button class="uni-approve" type="button" id="uniApprove">${icon("shield","sm")}
-     <span>${fmtN(pending.length)} ${P("تأیید منتظره","approval(s) waiting")}</span></button>`:""}
-    ${bots.map(b=>item(b,"bot")).join("")}${chans.map(c=>item(c,"channel")).join("")}
-    ${!bots.length&&!chans.length?`<button class="uni-item" type="button" id="uniTeamEmpty">
-      <span class="uni-ava">${icon("bot")}</span><span class="grow"><span class="nm">${P("اولین باتت رو بساز","Create your first bot")}</span>
-      <span class="sb">${P("بات، کانال و تریگر توی همین چت","Bots, channels & triggers, right here")}</span></span></button>`:""}`;
-   tb.querySelectorAll("[data-uni-team]").forEach(b=>b.onclick=()=>
-    uniSetMode("team",{kind:b.dataset.uniTeam,id:b.dataset.id}));
-   const open=()=>uniSetMode("team");
-   const o1=$("uniTeamOpen"),o2=$("uniTeamEmpty"),o3=$("uniApprove");
-   if(o1)o1.onclick=open;if(o2)o2.onclick=open;if(o3)o3.onclick=open;
+   tb.innerHTML=`<div class="uni-sec">${P("ربات‌ها و کانال‌ها","Bots & channels")}</div>`+
+    (pending.length?`<button class="uni-approve" type="button" id="uniApprove">${icon("shield","sm")}
+     <span>${fmtN(pending.length)} ${P("تأیید منتظره","approval(s) waiting")}</span></button>`:"")+
+    bots.map(b=>item(b,"bot")).join("")+chans.map(c=>item(c,"channel")).join("");
+   tb.querySelectorAll("[data-uni-team]").forEach(b=>b.onclick=()=>{
+    uniRailOpen=false;uniSetMode("team",{kind:b.dataset.uniTeam,id:b.dataset.id});});
+   const ap=$("uniApprove");
+   if(ap)ap.onclick=()=>{
+    const a=pending[0];
+    const botId=a&&(a.botId||a.channelId);
+    uniRailOpen=false;
+    uniSetMode("team",botId?{kind:a.channelId?"channel":"bot",id:tmId(botId)}:null);};
   }
  }
- if(sb){
-  if(!uniSessions)sb.innerHTML=`<div class="uni-sec">${P("سشن‌های اخیر","Recent sessions")}</div><div class="skel" style="margin:4px 8px"></div>`;
-  else sb.innerHTML=`<div class="uni-sec">${P("سشن‌های اخیر","Recent sessions")}<span class="spacer">
-    <button type="button" id="uniSessAll">${P("همه","All")}</button></span></div>`+
-   (uniSessions.length?uniSessions.slice(0,6).map(x=>
-    `<button class="uni-item" type="button" data-uni-sess="${esc(x.id)}" data-uni-filter="${esc(String(x.title||x.id).toLowerCase())}">
-     <span class="uni-ava">${icon("msg")}</span><span class="grow"><span class="nm">${esc(x.title||x.id)}</span>
-     <span class="sb" dir="ltr">${esc(x.model||"")}</span></span></button>`).join("")
-    :`<div class="muted small" style="padding:2px 10px">${P("هنوز سشنی ذخیره نشده","No saved sessions yet")}</div>`);
-  sb.querySelectorAll("[data-uni-sess]").forEach(()=>{});
-  const all=$("uniSessAll");if(all)all.onclick=()=>uniOpenPanel("sessions");
-  sb.querySelectorAll("[data-uni-sess]").forEach(b=>b.onclick=()=>uniOpenPanel("sessions"));
- }
+}
+async function loadSession(id){
+ try{
+  const d=await api("/chat/sessions/"+encodeURIComponent(id));
+  chatGen++;if(chatAbort)chatAbort.abort();
+  chatSessionId=d.id||id;
+  chatHistory=(d.messages||[]).map(m=>({role:m.role,content:m.content,display:m.content}));
+  uniMode="assistant";uniTeamSel=null;uniDraft="";uniRailOpen=false;
+  viewChat();
+ }catch(e){toast(e.message);}
 }
 function tmAvaInner(x){
  const a=x&&(x.avatar||x.emoji||x.icon)||"";
@@ -1896,6 +2309,7 @@ function tmAvaInner(x){
  return sym?icon(sym):esc(tmName(x).trim().charAt(0).toUpperCase()||"?");
 }
 async function uniLoadRail(){
+ if(!loggedIn()){uniTeamData=null;uniSessions=null;uniPaintRailLists();return;}
  try{const d=await api("/team");
   uniTeamData={bots:tmArr(d,"bots"),channels:tmArr(d,"channels"),approvals:tmArr(d,"approvals"),
    triggers:tmArr(d,"triggers"),engines:tmArr(d,"engines"),apps:tmArr(d,"apps")};
@@ -1905,203 +2319,263 @@ async function uniLoadRail(){
 }
 function uniEmptyHtml(){
  const sugs=[
-  ["code",P("یه اسکریپت بنویس","Write a script"),P("مثلاً خواندن CSV و میانگین ستون price","e.g. read a CSV, average the price column"),"coding",
+  ["code",P("یه اسکریپت بنویس","Write a script"),P("مثلاً خواندن CSV و میانگین ستون price","e.g. read a CSV, average the price column"),
    P("یه اسکریپت پایتون بنویس که فایل CSV رو بخونه و میانگین ستون price رو برگردونه.","Write a Python script that reads a CSV file and returns the average of the price column.")],
-  ["image",P("عکس بساز","Generate an image"),P("پرامپت بده، عکس بگیر","Describe it, get the image"),"image",
-   P("یه گربه فضانورد روی ماه، نور سینمایی","An astronaut cat on the moon, cinematic light")],
-  ["clip",P("فایل رو تحلیل کن","Analyze a file"),P("عکس، ویدیو، ویس یا PDF پیوست کن","Attach image, video, voice or PDF"),"assistant",""],
-  ["users",P("تیمت رو راه بنداز","Run your team"),P("بات بساز، کانال بزن، تریگر بذار","Bots, channels and triggers"),"team",""]];
- /* hairline line illustration: stepped tomb silhouette, sun, route nodes */
- const art=`<svg class="uni-hairline" viewBox="0 0 820 92" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
-  <path d="M0 84 H820" opacity=".45"/>
-  <circle cx="716" cy="26" r="13"/><path d="M716 4v6M716 42v6M694 26h6M732 26h6"/>
-  <path d="M330 84v-10h160v10M348 74V62h124v12M366 62V50h88v12M384 50V34h52v16M396 34V22h28v12"/>
-  <path d="M410 22V10M402 14h16"/>
-  <path class="acc" d="M24 84c90-34 150-8 220-26s120 4 176-14" stroke-dasharray="3 5"/>
-  <circle class="acc" cx="24" cy="84" r="3"/><circle class="acc" cx="244" cy="58" r="3"/><circle class="acc" cx="420" cy="44" r="3"/>
-  <path d="M96 30h34M104 38h18M560 66h44M572 74h20" opacity=".6"/></svg>`;
+  ["image",P("عکس بساز","Generate an image"),P("بنویس «یه عکس از … بساز»","Write “generate an image of …”"),
+   P("یه عکس از یه گربه فضانورد روی ماه بساز","Generate an image of an astronaut cat on the moon")],
+  ["clip",P("فایل رو تحلیل کن","Analyze a file"),P("عکس، ویدیو، ویس یا PDF پیوست کن","Attach image, video, voice or PDF"),""],
+  ["terminal",P("دستور اجرا کن","Run a command"),P("با /run و تأیید خودت","With /run and your approval"),"/run "],
+  ["users",P("به رباتت پیام بده","Message your bot"),P("با @ اسم ربات، با # اسم کانال","@ for a bot, # for a channel"),"@"]];
  return `<div class="uni-empty">
-  <div class="uni-kicker"><span dir="ltr">easy_dev — one chat</span><span>۰۱</span></div>
   <h2>${P("سلام! چی بسازیم؟","Hi! What shall we build?")}</h2>
-  <p>${P("دستیار، ایجنت کدنویسی، ساخت و تحلیل عکس و ویس، و تیم بات‌هات — همه توی همین یه چت. فایل‌ها، گیت، ترمینال و تنظیمات هم از پنل‌های کنار چت در دسترسن.",
-   "Assistant, coding agent, image & voice tools and your bot team — all in this one chat. Files, Git, terminal and settings live in the side panels.")}</p>
-  ${art}
-  <div class="uni-sugs">${sugs.map(([ic,title,sub,mode,prompt],i)=>
-   `<button class="uni-sug" type="button" data-uni-sug="${i}" data-mode="${mode}" data-prompt="${esc(prompt)}">
-     <span class="idx" dir="ltr">0${i+1}</span>${icon(ic)}
-     <span><span class="uni-sug-t">${esc(title)}</span><span class="uni-sug-s">${esc(sub)}</span></span>
-     <span class="arr" aria-hidden="true">${lang==="fa"?"←":"→"}</span></button>`).join("")}</div>
+  <p>${P("همین‌جا بنویس؛ دستیار، کدنویس، تحلیل فایل، ساخت عکس، ترمینال و ربات‌های تیم همه از همین گفتگو انجام می‌شن.",
+   "Write here; assistant, coding, file analysis, image generation, terminal and team bots all happen in this conversation.")}</p>
+  <div class="uni-sugs">${sugs.map(([ic,title,sub,prompt],i)=>
+   `<button class="uni-sug" type="button" data-uni-sug="${i}" data-prompt="${esc(prompt)}">
+     ${icon(ic)}<span><span class="uni-sug-t">${esc(title)}</span><span class="uni-sug-s">${esc(sub)}</span></span>
+    </button>`).join("")}</div>
  </div>`;
 }
 function viewChat(){
  document.body.classList.add("uni-mode");
+ window._panelRoot=null;
  const items=allPickerItems();
- let cur=items.find(i=>(i.name||i.id)===chatPickName)||items.find(i=>i.id==="auto")||items[0]||{id:"auto",sub:"",health:"warn"};
- chatModel=cur.id;chatPickName=cur.name||cur.id;
- const mode=uniModes().find(m=>m.id===uniMode)||uniModes()[0];
- const ph=uniMode==="image"?P("عکسی که می‌خوای رو توصیف کن… (یا فایل پیوست کن تا تحلیلش کنم)","Describe the image… (or attach a file to analyze)")
-  :uniMode==="coding"?P("چی رو بسازم یا درست کنم؟ فایل هم می‌تونی پیوست کنی…","What should I build or fix? You can attach files too…")
-  :t("chatPh");
- const center=uniMode==="team"
+ let cur=items.find(i=>(i.name||i.id)===chatPickName)||items.find(i=>i.id==="auto")||null;
+ chatModel=cur?cur.id:"auto";chatPickName=cur?(cur.name||cur.id):"auto";
+ const modelLabel=chatPickName==="auto"?P("خودکار","Auto"):chatPickName;
+ const isTeam=uniMode==="team";
+ const teamName=isTeam&&uniTeamSel&&uniTeamData
+  ?tmName((uniTeamSel.kind==="channel"?uniTeamData.channels:uniTeamData.bots)
+    .find(x=>tmId(x.id)===uniTeamSel.id)||{}):"";
+ const title=isTeam?(teamName||P("تیم","Team")):P("گفتگو","Chat");
+ const empty=!isTeam&&!chatHistory.length;
+ document.body.classList.toggle("cyrus-on",empty);
+ const canDictate=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+ const center=isTeam
   ?`<div class="uni-team-wrap"><div id="tmRoot">${skel(4)}</div></div>`
-  :`<div class="uni-log" id="chatLog" aria-live="polite"><div class="uni-log-in" id="uniLogIn">
-     ${chatHistory.length?"":uniEmptyHtml()}</div></div>
-    <div class="uni-composer"><div class="uni-composer-in">
-     <div id="fileChipRow" class="hidden" style="margin-bottom:8px"></div>
-     <textarea id="chatInput" rows="2" placeholder="${esc(ph)}" aria-label="${esc(mode.name)}">${esc(uniDraft)}</textarea>
+  :`<div class="uni-log" id="chatLog"><div class="uni-log-in" id="uniLogIn" aria-live="polite">
+     ${empty?uniEmptyHtml():""}</div></div>`;
+ const band0=document.querySelector(".cyrus-band");
+ if(band0&&$("app").contains(band0))document.body.appendChild(band0);
+ $("app").innerHTML=`<div class="uni ${uniRailOpen?"rail-open":""}" id="uniRoot">
+  <aside class="uni-rail" aria-label="${P("گفتگوها","Conversations")}">${uniRailHtml()}</aside>
+  <section class="uni-center" id="uniCenter">
+   <div class="uni-head">
+    <button class="icon-btn uni-rail-btn" type="button" id="uniRailBtn" aria-label="${P("گفتگوها","Conversations")}"
+     aria-expanded="${uniRailOpen}">${icon("menu")}</button>
+    <div class="grow"><h1>${esc(title)}</h1></div>
+    <div class="uni-menu-wrap">
+     <button class="icon-btn" type="button" id="chatMenuBtn" aria-haspopup="menu" aria-expanded="false"
+      aria-label="${P("گزینه‌های گفتگو","Conversation options")}">⋯</button>
+     <div class="uni-menu head-menu hidden" id="chatMenu" role="menu">
+      ${isTeam?`
+      <button type="button" role="menuitem" data-menu="bot-profile">${icon("settings","sm")}${P("ویرایش ربات","Edit bot")}</button>
+      <button type="button" role="menuitem" data-menu="bot-computer">${icon("terminal","sm")}${P("فایل‌ها و ترمینال ربات","Bot files & terminal")}</button>
+      <button type="button" role="menuitem" data-menu="bot-memory">${icon("layers","sm")}${P("حافظه ربات","Bot memory")}</button>`
+      :`
+      <button type="button" role="menuitem" data-menu="fork">${icon("git","sm")}${esc(t("sessFork"))}</button>
+      <button type="button" role="menuitem" data-menu="share">${icon("copy","sm")}${esc(t("sessShare"))}</button>
+      <button type="button" role="menuitem" data-menu="export">${icon("download","sm")}${esc(t("sessExport"))}</button>
+      <button type="button" role="menuitem" data-menu="undo">${icon("back","sm")}${esc(t("sessUndo"))}</button>
+      <button type="button" role="menuitem" data-menu="clear">${icon("trash","sm")}${P("پاک کردن گفتگو","Clear conversation")}</button>`}
+     </div>
+    </div>
+   </div>
+   ${center}
+   <div class="uni-composer"><div class="uni-composer-in" id="composerBox">
+     <div id="fileChipRow" class="hidden" style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap"></div>
+     <div class="mention-pop hidden" id="mentionPop" role="listbox" aria-label="@"></div>
+     <textarea id="chatInput" rows="1" placeholder="${P("پیامت رو بنویس…","Write your message…")}"
+      aria-label="${P("پیام","Message")}">${esc(uniDraft)}</textarea>
      <div class="uni-comp-bar">
-      <label class="uni-chip" for="chatFile" style="cursor:pointer">${icon("clip","sm")}<span>${esc(t("attach"))}</span></label>
-      <input type="file" id="chatFile" class="hidden">
-      ${uniModes().map(m=>`<button class="uni-chip" type="button" data-uni-chip="${m.id}" aria-pressed="${uniMode===m.id}">${icon(m.icon,"sm")}<span>${esc(m.name)}</span></button>`).join("")}
-      ${uniMode==="image"?`<span class="seg" role="group" aria-label="${P("مدل عکس","Image model")}">
-        <button type="button" data-img-model="flux" aria-pressed="${uniImgModel==="flux"}">flux</button>
-        <button type="button" data-img-model="turbo" aria-pressed="${uniImgModel==="turbo"}">turbo</button></span>`:""}
+      <div class="uni-menu-wrap">
+       <button class="uni-chip" type="button" id="plusBtn" aria-haspopup="menu" aria-expanded="false"
+        aria-label="${P("افزودن","Add")}">${icon("plus")}</button>
+       <div class="uni-menu hidden" id="plusMenu" role="menu">
+        <button type="button" role="menuitem" data-plus="attach">${icon("clip","sm")}${esc(t("attach"))}</button>
+        <button type="button" role="menuitem" data-plus="image">${icon("image","sm")}${P("ساخت عکس","Generate image")}</button>
+        <button type="button" role="menuitem" data-plus="run">${icon("terminal","sm")}${P("اجرای دستور","Run command")}</button>
+       </div>
+      </div>
+      <input type="file" id="chatFile" class="hidden" multiple>
+      <div class="uni-model">
+       <button class="uni-model-btn" type="button" id="pickerBtn" aria-haspopup="listbox" aria-expanded="false"
+        title="${esc(t("modelPick"))}"><span class="m-name">${esc(modelLabel)}</span>${icon("chev","sm")}</button>
+       <div class="picker-pop hidden" id="pickerPop" role="listbox" aria-label="${esc(t("modelPick"))}"></div>
+      </div>
       <span class="spacer">
-       <button class="icon-btn" type="button" id="uniMic" title="${P("گفتار به متن","Dictate")}" aria-label="${P("گفتار به متن","Dictate")}">${icon("mic")}</button>
+       ${canDictate?`<button class="icon-btn" type="button" id="uniMic" title="${P("گفتار به متن","Dictate")}"
+        aria-label="${P("گفتار به متن","Dictate")}">${icon("mic")}</button>`:""}
        <button class="btn primary uni-send" type="button" id="chatSend" aria-label="${esc(t("send"))}">${icon("send")}</button>
       </span>
      </div>
      <div class="err" id="chatErr" role="alert"></div>
-    </div><div class="uni-hint">${esc(t("enterHint"))} · ${P("مدل، فایل، گیت و ترمینال از پنل‌های کنار چت","Models, files, Git & terminal live in the side panels")}</div></div>`;
- $("app").innerHTML=`<div class="uni ${uniPanel?"has-panel":""} ${uniRailOpen?"rail-open":""}" id="uniRoot">
-  <aside class="uni-rail" aria-label="${P("گفتگوها و ابزارها","Chats and tools")}">${uniRailHtml()}</aside>
-  <section class="uni-center">
-   <div class="uni-head">
-    <button class="icon-btn uni-rail-btn" type="button" id="uniRailBtn" aria-label="${P("منوی گفتگوها","Chats menu")}">${icon("menu")}</button>
-    <span class="uni-ava">${icon(mode.icon)}</span>
-    <div class="grow"><h1>${esc(mode.name)}</h1><div class="sub">${esc(mode.sub)}</div></div>
-    ${uniMode!=="team"?`<div class="uni-model">
-      <button class="uni-model-btn" type="button" id="pickerBtn" aria-haspopup="listbox" aria-expanded="false"
-       title="${esc(t("modelPick"))}"><span class="dot ${cur.health}"></span>
-       <span class="m-name">${esc(uniMode==="image"?uniImgModel+" · image":(cur.name||cur.id))}</span>${icon("chev","sm")}</button>
-      <div class="picker-pop hidden" id="pickerPop" role="listbox"></div></div>`:
-     `<button class="btn sm ghost" type="button" id="tmRefresh">${icon("refresh","sm")}${P("تازه‌سازی","Refresh")}</button>`}
-    <div class="uni-head-actions">
-     <button class="icon-btn uni-hide-sm" type="button" id="sessSaveBtn" title="${esc(t("sessSave"))}" aria-label="${esc(t("sessSave"))}">${icon("download")}</button>
-     <button class="icon-btn uni-hide-sm" type="button" id="sessForkBtn" title="${esc(t("sessFork"))}" aria-label="${esc(t("sessFork"))}">${icon("git")}</button>
-     <button class="icon-btn uni-hide-sm" type="button" id="sessExportBtn" title="${esc(t("sessExport"))}" aria-label="${esc(t("sessExport"))}">${icon("upload")}</button>
-     <button class="icon-btn uni-hide-sm" type="button" id="sessUndoBtn" title="${esc(t("sessUndo"))}" aria-label="${esc(t("sessUndo"))}">${icon("back")}</button>
-     <button class="icon-btn uni-hide-sm" type="button" id="sessShareBtn" title="${esc(t("sessShare"))}" aria-label="${esc(t("sessShare"))}">${icon("copy")}</button>
-     <button class="icon-btn" type="button" id="chatClear" title="${esc(t("del"))}" aria-label="${esc(t("del"))}">${icon("trash")}</button>
-     <button class="icon-btn" type="button" id="uniPanelBtn" title="${P("پنل‌ها","Panels")}" aria-label="${P("پنل‌ها","Panels")}">${icon("panel")}</button>
     </div>
+    <div class="uni-hint">${P("Enter ارسال — Shift+Enter خط جدید · @ ربات · # کانال · /run دستور · /image عکس",
+     "Enter to send — Shift+Enter for a new line · @ bot · # channel · /run command · /image picture")}</div>
    </div>
-   ${center}
+   <div id="cyrusSlot"></div>
   </section>
-  ${uniPanel?`<aside class="uni-panel" id="uniPanel"></aside>`:""}
  </div>`;
+ /* Cyrus scene: unchanged canvas, only under the empty conversation */
+ const band=document.querySelector(".cyrus-band");
+ if(band){
+  if(empty)$("cyrusSlot").appendChild(band);
+  else{band.style.display="none";document.body.appendChild(band);}
+  if(empty)band.style.display="";
+ }
  uniBindRail();
  uniSyncLayout();
- if(uniPanel)uniRenderPanel();else window._panelRoot=null;
- $("uniRailBtn").onclick=()=>{uniRailOpen=!uniRailOpen;uniSyncLayout();};
- $("uniPanelBtn").onclick=()=>uniOpenPanel(uniPanel||"dashboard");
- uniLoadRail();
- if(uniMode==="team"){uniInitTeam();}
- /* session actions (save/fork/share/export/undo live in header + sessions panel) */
- const sessMsgs=()=>chatHistory.map(m=>({role:m.role,content:m.display||m.content}));
- const ensureSession=async()=>{
-  if(chatSessionId)return chatSessionId;
-  const d=await api("/chat/sessions",{method:"POST",body:JSON.stringify(
-   {model:chatModel||"auto",messages:sessMsgs()})});
-  chatSessionId=d.id;uniSessions=null;uniLoadRail();return chatSessionId;};
- $("sessSaveBtn").onclick=async()=>{try{
-   if(chatSessionId)await api("/chat/sessions/"+chatSessionId,{method:"PUT",
-     body:JSON.stringify({model:chatModel||"auto"})});
-   else await ensureSession();
-   toast(t("sessSaved")+" · "+chatSessionId);
-  }catch(e){toast(e.message);}};
- $("sessShareBtn").onclick=async()=>{try{
-   const id=await ensureSession();
-   const d=await api("/chat/sessions/"+id+"/share",{method:"POST",body:"{}"});
-   await navigator.clipboard.writeText(d.shareUrl).catch(()=>{});
-   toast(t("sessShared"));
-  }catch(e){toast(e.message);}};
- $("sessForkBtn").onclick=async()=>{try{
-   const id=await ensureSession();
-   const d=await api("/chat/sessions/"+id+"/fork",{method:"POST",body:"{}"});
-   chatSessionId=d.id;toast(t("sessFork")+" · "+d.id);
-  }catch(e){toast(e.message);}};
- $("sessExportBtn").onclick=async()=>{try{
-   const id=await ensureSession();
-   const r=await fetch("/chat/sessions/"+id+"/export?format=markdown",
-    {headers:{authorization:"Bearer "+localStorage.getItem("edc.access")}});
-   if(!r.ok)throw new Error("HTTP "+r.status);
-   const url=URL.createObjectURL(await r.blob());
-   const a=document.createElement("a");a.href=url;a.download="easy_dev-chat.md";a.click();
-   setTimeout(()=>URL.revokeObjectURL(url),4000);
-  }catch(e){toast(e.message);}};
- $("sessUndoBtn").onclick=async()=>{try{
-   if(chatSessionId)await api("/chat/sessions/"+chatSessionId+"/undo",{method:"POST",body:"{}"});
-   if(chatHistory.length&&chatHistory[chatHistory.length-1].role==="assistant")chatHistory.pop();
-   if(chatHistory.length&&chatHistory[chatHistory.length-1].role==="user")chatHistory.pop();
-   viewChat();
-  }catch(e){toast(e.message);}};
- $("chatClear").onclick=()=>{chatHistory=[];chatSessionId=null;uniDraft="";viewChat();};
- if(uniMode==="team")return;
- /* restore history */
- const logIn=$("uniLogIn");
- chatHistory.forEach(m=>{
-  if(m.role==="user")logIn.insertAdjacentHTML("beforeend",
-   `<div class="msg user"><div class="who">${esc(t("you"))}</div><div class="body">${esc(m.display||m.content)}</div></div>`);
-  else logIn.insertAdjacentHTML("beforeend",
-   `<div class="msg"><div class="who">${esc(t("assistant"))}</div><div class="body">${m.html||esc(m.content)}</div>${m.strip||""}</div>`);
+ $("uniRailBtn").onclick=()=>{uniRailOpen=!uniRailOpen;uniSyncLayout();
+  $("uniRailBtn").setAttribute("aria-expanded",String(uniRailOpen));};
+ if(loggedIn())uniLoadRail();
+ if(isTeam)uniInitTeam();
+ /* conversation menu */
+ const menu=$("chatMenu"),menuBtn=$("chatMenuBtn");
+ const closeMenu=()=>{menu.classList.add("hidden");menuBtn.setAttribute("aria-expanded","false");
+  document.removeEventListener("click",menuOutside);};
+ const menuOutside=e=>{if(!menu.contains(e.target)&&e.target!==menuBtn&&!menuBtn.contains(e.target))closeMenu();};
+ menuBtn.onclick=()=>{
+  const open=menu.classList.toggle("hidden")===false;
+  menuBtn.setAttribute("aria-expanded",String(open));
+  if(open)setTimeout(()=>document.addEventListener("click",menuOutside),0);};
+ menu.querySelectorAll("[data-menu]").forEach(b=>b.onclick=async()=>{
+  closeMenu();const act=b.dataset.menu;
+  try{
+   if(act==="bot-profile"||act==="bot-computer"||act==="bot-memory"){
+    if(!TM)TM=tmNewState();
+    await tmRefresh();
+    TM.tab=act==="bot-computer"?"computer":act==="bot-memory"?"memory":"profile";
+    TM.pane="detail";tmRender();return;}
+   if(act==="clear"){chatGen++;if(chatAbort)chatAbort.abort();
+    chatHistory=[];chatSessionId=null;uniDraft="";viewChat();return;}
+   if(!loggedIn()){openSigninModal();return;}
+   const id=await ensureSavedSession();
+   if(!id){toast(P("اول یه پیام بفرست.","Send a message first."));return;}
+   if(act==="fork"){
+    const d=await api("/chat/sessions/"+id+"/fork",{method:"POST",body:"{}"});
+    chatSessionId=d.id;uniSessions=null;uniLoadRail();toast(t("sessFork"));}
+   else if(act==="share"){
+    const d=await api("/chat/sessions/"+id+"/share",{method:"POST",body:"{}"});
+    await navigator.clipboard.writeText(d.shareUrl).catch(()=>{});
+    toast(t("sessShared"));}
+   else if(act==="export"){
+    const r=await fetch("/chat/sessions/"+id+"/export?format=markdown",
+     {headers:{authorization:"Bearer "+localStorage.getItem("edc.access")}});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const url=URL.createObjectURL(await r.blob());
+    const a=document.createElement("a");a.href=url;a.download="easy_dev-chat.md";a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);}
+   else if(act==="undo"){
+    await api("/chat/sessions/"+id+"/undo",{method:"POST",body:"{}"});
+    if(chatHistory.length&&chatHistory[chatHistory.length-1].role==="assistant")chatHistory.pop();
+    if(chatHistory.length&&chatHistory[chatHistory.length-1].role==="user")chatHistory.pop();
+    viewChat();}
+  }catch(e){toast(e.message);}
  });
- const log=$("chatLog");if(chatHistory.length)log.scrollTop=log.scrollHeight;
- logIn.querySelectorAll("[data-uni-sug]").forEach(b=>b.onclick=()=>{
-  const mode2=b.dataset.mode,prompt=b.dataset.prompt;
-  if(mode2==="team"){uniSetMode("team");return;}
-  uniDraft=prompt;uniSetMode(mode2);
-  const inp=$("chatInput");if(inp)inp.focus();
-  if(mode2==="assistant"&&!prompt){const f=$("chatFile");if(f)f.click();}
- });
- /* model picker */
+ if(!isTeam){
+  const logIn=$("uniLogIn");
+  chatHistory.forEach(m=>{
+   if(m.role==="user")logIn.insertAdjacentHTML("beforeend",
+    `<div class="msg user"><div class="body">${esc(m.display||m.content)}</div></div>`);
+   else logIn.insertAdjacentHTML("beforeend",
+    `<div class="msg"><div class="body">${m.html||renderMarkdown(m.content)}</div>${m.strip||""}</div>`);
+  });
+  bindCodeButtons(logIn);
+  const centerEl=$("uniCenter");
+  if(chatHistory.length)centerEl.scrollTop=centerEl.scrollHeight;
+  logIn.querySelectorAll("[data-uni-sug]").forEach(b=>b.onclick=()=>{
+   const prompt=b.dataset.prompt;
+   if(!prompt){$("chatFile").click();return;}
+   const inp=$("chatInput");inp.value=prompt;uniDraft=prompt;inp.focus();
+   inp.setSelectionRange(prompt.length,prompt.length);updateMention();});
+ }
+ /* model picker: only models returned by GET /v1/models */
  const pop=$("pickerPop"),btn=$("pickerBtn");
  const closePop=()=>{pop.classList.add("hidden");btn.setAttribute("aria-expanded","false");
-  document.removeEventListener("click",outside);};
- const outside=e=>{if(!pop.contains(e.target)&&!btn.contains(e.target))closePop();};
+  document.removeEventListener("click",popOutside);};
+ const popOutside=e=>{if(!pop.contains(e.target)&&!btn.contains(e.target))closePop();};
  btn.onclick=()=>{
-  if(uniMode==="image"){uniOpenPanel("models");return;}
   if(!pop.classList.contains("hidden")){closePop();return;}
-  pop.innerHTML=modelGroups().map(g=>`<div class="picker-group">${esc(t(g.key))}</div>`+
+  const groups=modelGroups();
+  pop.innerHTML=(groups.length?groups.map(g=>`<div class="picker-group">${esc(t(g.key))}</div>`+
    g.items.map(i=>`<button type="button" class="picker-item" role="option" data-id="${esc(i.id)}" data-name="${esc(i.name||i.id)}"
      aria-selected="${(i.name||i.id)===chatPickName}">
-     <span class="dot ${i.health}"></span>
      <span class="grow"><span class="m-name">${esc(i.name||i.id)}</span>
-     <span class="m-sub" style="display:block">${esc(i.sub||"")}</span></span>
+     <span class="m-sub">${esc(i.sub||"")}</span></span>
      <span class="badge ${i.badge}">${esc(i.badge==="local"?t("local"):i.badge==="own"?t("ownKey"):t("free"))}</span>
-    </button>`).join("")).join("")+
-   `<button type="button" class="picker-item" id="uniModelsAll">${icon("cpu","sm")}
-     <span class="grow"><span class="m-name">${esc(t("navModels"))}</span>
-     <span class="m-sub" style="display:block">${P("وضعیت زنده و سلامت ارائه‌دهنده‌ها","Live status & provider health")}</span></span></button>`;
+    </button>`).join("")).join("")
+   :`<div class="picker-group">${loggedIn()?P("مدلی از سرور برنگشت.","No models returned by the server.")
+     :P("برای دیدن مدل‌ها وارد شو؛ پیش‌فرض خودکار است.","Sign in to see models; default is auto.")}</div>`);
   pop.classList.remove("hidden");btn.setAttribute("aria-expanded","true");
   pop.querySelectorAll(".picker-item[data-id]").forEach(el=>el.onclick=()=>{
    chatModel=el.dataset.id;chatPickName=el.dataset.name;uniCaptureDraft();closePop();viewChat();
    const inp=$("chatInput");if(inp)inp.focus();});
-  const all=$("uniModelsAll");if(all)all.onclick=()=>{closePop();uniOpenPanel("models");};
-  setTimeout(()=>document.addEventListener("click",outside),0);
+  setTimeout(()=>document.addEventListener("click",popOutside),0);
  };
- btn.onkeydown=e=>{if(e.key==="Escape")closePop();};
- document.querySelectorAll("[data-uni-chip]").forEach(b=>b.onclick=()=>uniSetMode(b.dataset.uniChip));
- document.querySelectorAll("[data-img-model]").forEach(b=>b.onclick=()=>{uniImgModel=b.dataset.imgModel;uniCaptureDraft();viewChat();});
+ /* plus menu */
+ const plusMenu=$("plusMenu"),plusBtn=$("plusBtn");
+ const closePlus=()=>{plusMenu.classList.add("hidden");plusBtn.setAttribute("aria-expanded","false");
+  document.removeEventListener("click",plusOutside);};
+ const plusOutside=e=>{if(!plusMenu.contains(e.target)&&!plusBtn.contains(e.target))closePlus();};
+ plusBtn.onclick=()=>{
+  const open=plusMenu.classList.toggle("hidden")===false;
+  plusBtn.setAttribute("aria-expanded",String(open));
+  if(open)setTimeout(()=>document.addEventListener("click",plusOutside),0);};
+ plusMenu.querySelectorAll("[data-plus]").forEach(b=>b.onclick=()=>{
+  closePlus();
+  if(b.dataset.plus==="attach")$("chatFile").click();
+  else prefillComposer(b.dataset.plus==="image"?"/image ":"/run ");});
+ /* files: pick, drag, paste */
+ const paintFiles=()=>{
+  const row=$("fileChipRow");
+  row.classList.toggle("hidden",!pendingFiles.length);
+  row.innerHTML=pendingFiles.map((f,i)=>`<span class="file-chip">${icon("file","sm")}
+   <span dir="ltr">${esc(f.name)}</span>
+   <button type="button" class="btn sm ghost" data-file-del="${i}" aria-label="${P("حذف فایل","Remove file")}"
+    style="padding:0 4px;min-height:32px">${icon("x","sm")}</button></span>`).join("");
+  row.querySelectorAll("[data-file-del]").forEach(b=>b.onclick=()=>{
+   pendingFiles.splice(+b.dataset.fileDel,1);paintFiles();});
+ };
+ paintFiles();
  $("chatFile").onchange=()=>{
-  const f=$("chatFile").files[0],row=$("fileChipRow");
-  if(!f){row.classList.add("hidden");row.innerHTML="";return;}
-  row.classList.remove("hidden");
-  row.innerHTML=`<span class="file-chip">${icon("file","sm")}<span dir="ltr">${esc(f.name)}</span>
-   <span class="muted small">${P("با ارسال، تحلیل می‌شه","analyzed on send")}</span>
-   <button type="button" class="btn sm ghost" id="fileClear" aria-label="remove" style="padding:0 4px">${icon("x","sm")}</button></span>`;
-  $("fileClear").onclick=()=>{$("chatFile").value="";$("chatFile").onchange();};
- };
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  pendingFiles.push(...$("chatFile").files);$("chatFile").value="";paintFiles();
+  const inp=$("chatInput");if(inp)inp.focus();};
+ const box=$("composerBox");
+ box.addEventListener("dragover",e=>{e.preventDefault();});
+ box.addEventListener("drop",e=>{e.preventDefault();
+  if(e.dataTransfer&&e.dataTransfer.files.length){
+   pendingFiles.push(...e.dataTransfer.files);paintFiles();}});
+ const inp=$("chatInput");
+ inp.addEventListener("paste",e=>{
+  const files=[...(e.clipboardData?e.clipboardData.files:[])];
+  if(files.length){e.preventDefault();pendingFiles.push(...files);paintFiles();}});
+ const autosize=()=>{inp.style.height="auto";inp.style.height=Math.min(180,inp.scrollHeight)+"px";};
+ inp.addEventListener("input",()=>{uniDraft=inp.value;autosize();updateMention();});
+ autosize();
  const mic=$("uniMic");
- if(!SR){mic.disabled=true;mic.title=P("مرورگرت گفتار به متن نداره","Dictation not supported in this browser");}
- else mic.onclick=()=>{const r=new SR();r.lang=lang==="fa"?"fa-IR":"en-US";
-  r.onresult=e=>{const txt=[...e.results].map(x=>x[0].transcript).join(" ");
-   const inp=$("chatInput");inp.value=(inp.value?inp.value+" ":"")+txt;inp.focus();};
-  r.onerror=()=>toast(P("گفتار شنیده نشد","Could not hear that"));r.start();};
- $("chatSend").onclick=sendChat;
- $("chatInput").onkeydown=e=>{
-  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendChat();}};
+ if(mic)mic.onclick=()=>dictateInto(inp);
+ $("chatSend").onclick=()=>{
+  if(chatBusy&&chatAbort){chatAbort.abort();return;}
+  sendChat();};
+ inp.onkeydown=e=>{
+  if(mentionKey(e))return;
+  const mobile=matchMedia("(pointer:coarse)").matches||innerWidth<=760;
+  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!mobile){
+   e.preventDefault();sendChat();}
+  if(e.key==="Escape"){closePop();closePlus();closeMenu();hideMention();}};
+}
+function dictateInto(inp){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR)return;
+ if(window._dictRec){window._dictRec.stop();return;}
+ const rec=new SR();window._dictRec=rec;
+ rec.lang=lang==="fa"?"fa-IR":"en-US";rec.interimResults=true;
+ const base=inp.value;
+ rec.onresult=e=>{let s="";for(const r of e.results)s+=r[0].transcript;
+  inp.value=(base?base+" ":"")+s;uniDraft=inp.value;updateMention();};
+ rec.onend=rec.onerror=()=>{window._dictRec=null;};
+ try{rec.start();}catch(e){window._dictRec=null;toast(e.message);}
 }
 async function uniInitTeam(){
  const root=$("tmRoot");if(!root)return;
@@ -2112,124 +2586,409 @@ async function uniInitTeam(){
  try{await tmRefresh();}
  catch(e){root.innerHTML=errorState(e.message,"tmRetry");
   const b=$("tmRetry");if(b)b.onclick=uniInitTeam;return;}
- if(uniTeamSel){TM.selKind=uniTeamSel.kind;TM.selId=uniTeamSel.id;TM.pane="chat";}
+ if(uniTeamSel){TM.selKind=uniTeamSel.kind;TM.selId=uniTeamSel.id;if(TM.pane!=="detail")TM.pane="chat";}
  tmRender();
  if(TM.selId)tmLoadMsgs();
  uniLoadRail();
 }
-async function sendImageGen(){
- const input=$("chatInput").value.trim();
- if(!input||chatBusy)return;
- chatBusy=true;$("chatErr").textContent="";$("chatSend").disabled=true;
- const logIn=$("uniLogIn"),log=$("chatLog");
+/* ===== safe markdown (escape first) ===== */
+function renderMarkdown(src){
+ const text=String(src??"");
+ const parts=text.split(/```(\w*)\n?([\s\S]*?)(?:```|$)/g);
+ let html="";
+ for(let i=0;i<parts.length;i+=3){
+  html+=renderMdText(parts[i]||"");
+  if(i+2<parts.length){
+   const code=parts[i+2]||"",langName=parts[i+1]||"code";
+   html+=`<div class="code-block"><div class="code-bar"><span>${esc(langName)}</span><span class="spacer"></span>
+    <button type="button" data-code-copy>${icon("copy","sm")}${P("کپی","Copy")}</button>
+    <button type="button" data-code-dl data-lang="${esc(langName)}">${icon("download","sm")}${P("دانلود","Download")}</button></div>
+    <pre><code>${esc(code)}</code></pre></div>`;
+  }
+ }
+ return html;
+}
+function renderMdText(src){
+ const inline=s=>esc(s)
+  .replace(/`([^`]+)`/g,'<code class="inline-code">$1</code>')
+  .replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>")
+  .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+ let html="",list=null;
+ const closeList=()=>{if(list){html+=list==="ul"?"</ul>":"</ol>";list=null;}};
+ for(const line of String(src).split("\n")){
+  const h=line.match(/^(#{1,4})\s+(.*)$/);
+  const ul=line.match(/^\s*[-*]\s+(.*)$/);
+  const ol=line.match(/^\s*\d+[.)]\s+(.*)$/);
+  if(h){closeList();html+=`<h${Math.min(4,h[1].length+2)}>${inline(h[2])}</h${Math.min(4,h[1].length+2)}>`;}
+  else if(ul){if(list!=="ul"){closeList();html+="<ul>";list="ul";}html+=`<li>${inline(ul[1])}</li>`;}
+  else if(ol){if(list!=="ol"){closeList();html+="<ol>";list="ol";}html+=`<li>${inline(ol[1])}</li>`;}
+  else if(line.trim()){closeList();html+=`<p>${inline(line)}</p>`;}
+  else closeList();
+ }
+ closeList();
+ return html;
+}
+function bindCodeButtons(root){
+ if(!root)return;
+ root.querySelectorAll("[data-code-copy]").forEach(b=>{
+  if(b.dataset.bound)return;b.dataset.bound="1";
+  b.onclick=async()=>{
+   const code=b.closest(".code-block").querySelector("code").textContent;
+   await navigator.clipboard.writeText(code).catch(()=>{});
+   toast(t("copied"));};});
+ root.querySelectorAll("[data-code-dl]").forEach(b=>{
+  if(b.dataset.bound)return;b.dataset.bound="1";
+  b.onclick=()=>{
+   const code=b.closest(".code-block").querySelector("code").textContent;
+   const ext={python:"py",py:"py",javascript:"js",js:"js",typescript:"ts",ts:"ts",bash:"sh",sh:"sh",html:"html",css:"css",json:"json",kotlin:"kt",java:"java"}[b.dataset.lang]||"txt";
+   const url=URL.createObjectURL(new Blob([code],{type:"text/plain"}));
+   const a=document.createElement("a");a.href=url;a.download="easy_dev-code."+ext;a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),4000);};});
+}
+/* ===== @ bot / # channel mention list ===== */
+let mentionState=null;
+function hideMention(){
+ mentionState=null;
+ const pop=$("mentionPop");if(pop)pop.classList.add("hidden");
+}
+function updateMention(){
+ const inp=$("chatInput"),pop=$("mentionPop");
+ if(!inp||!pop)return;
+ const upto=inp.value.slice(0,inp.selectionStart??inp.value.length);
+ const m=upto.match(/(^|\s)([@#])([^\s@#]*)$/);
+ if(!m||!uniTeamData){hideMention();return;}
+ const kind=m[2]==="@"?"bot":"channel",q=m[3].toLowerCase();
+ const list=(kind==="bot"?uniTeamData.bots:uniTeamData.channels)
+  .filter(x=>!x.hidden&&tmName(x).toLowerCase().includes(q)).slice(0,8);
+ if(!list.length){hideMention();return;}
+ mentionState={kind,items:list,index:0,start:upto.length-m[3].length-1};
+ pop.innerHTML=list.map((x,i)=>`<button type="button" role="option" data-mention="${i}"
+   aria-selected="${i===0}"><span class="uni-ava">${kind==="channel"?icon("hash"):tmAvaInner(x)}</span>
+   <span>${esc(tmName(x))}</span><span class="muted small">${esc(tmLast(x)||"")}</span></button>`).join("");
+ pop.classList.remove("hidden");
+ pop.querySelectorAll("[data-mention]").forEach(b=>b.onclick=()=>pickMention(+b.dataset.mention));
+}
+function pickMention(i){
+ const inp=$("chatInput");if(!inp||!mentionState)return;
+ const x=mentionState.items[i];if(!x)return;
+ const sign=mentionState.kind==="bot"?"@":"#";
+ const before=inp.value.slice(0,mentionState.start);
+ const after=inp.value.slice(inp.selectionStart??inp.value.length);
+ inp.value=before+sign+tmName(x)+" "+after;
+ uniDraft=inp.value;hideMention();inp.focus();
+ const pos=(before+sign+tmName(x)+" ").length;
+ inp.setSelectionRange(pos,pos);
+}
+function mentionKey(e){
+ if(!mentionState)return false;
+ const pop=$("mentionPop");
+ if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+  e.preventDefault();
+  mentionState.index=(mentionState.index+(e.key==="ArrowDown"?1:-1)+mentionState.items.length)%mentionState.items.length;
+  pop.querySelectorAll("[data-mention]").forEach((b,i)=>b.setAttribute("aria-selected",String(i===mentionState.index)));
+  return true;}
+ if(e.key==="Enter"||e.key==="Tab"){e.preventDefault();pickMention(mentionState.index);return true;}
+ if(e.key==="Escape"){hideMention();return true;}
+ return false;
+}
+/* ===== auto-save ===== */
+async function ensureSavedSession(){
+ if(chatSessionId)return chatSessionId;
+ if(!chatHistory.length)return null;
+ const first=chatHistory.find(m=>m.role==="user");
+ const d=await api("/chat/sessions",{method:"POST",body:JSON.stringify({
+  title:(first?(first.display||first.content):"").slice(0,60),
+  model:chatModel||"auto",
+  messages:chatHistory.map(m=>({role:m.role,content:m.display||m.content}))})});
+ chatSessionId=d.id;uniSessions=null;uniLoadRail();
+ return chatSessionId;
+}
+async function autosaveExchange(userMsg,assistantMsg){
+ try{
+  if(!chatSessionId){
+   const d=await api("/chat/sessions",{method:"POST",body:JSON.stringify({
+    title:(userMsg.display||userMsg.content).slice(0,60),
+    model:chatModel||"auto",
+    messages:[{role:"user",content:userMsg.display||userMsg.content},
+              {role:"assistant",content:assistantMsg.content}]})});
+   chatSessionId=d.id;
+  }else{
+   await api("/chat/sessions/"+chatSessionId+"/messages",{method:"POST",body:JSON.stringify({
+    messages:[{role:"user",content:userMsg.display||userMsg.content},
+              {role:"assistant",content:assistantMsg.content}]})});
+  }
+  uniSessions=null;uniLoadRail();
+ }catch(e){/* chat itself succeeded; saving retries on the next exchange */}
+}
+function setSendBusy(busy){
+ chatBusy=busy;
+ const b=$("chatSend");
+ if(b){b.innerHTML=icon(busy?"x":"send");
+  b.setAttribute("aria-label",busy?P("توقف","Stop"):t("send"));}
+}
+function appendUserMsg(display){
+ const logIn=$("uniLogIn");if(!logIn)return null;
  const empty=logIn.querySelector(".uni-empty");if(empty)empty.remove();
+ document.body.classList.remove("cyrus-on");
  logIn.insertAdjacentHTML("beforeend",
-  `<div class="msg user"><div class="who">${esc(t("you"))}</div><div class="body">${esc(input)}</div></div>`);
- chatHistory.push({role:"user",content:input,display:input});
+  `<div class="msg user"><div class="body">${esc(display)}</div></div>`);
+ scrollChatEnd();
+ return logIn;
+}
+function appendAssistantMsg(){
+ const logIn=$("uniLogIn");if(!logIn)return null;
  const out=document.createElement("div");out.className="msg";
- out.innerHTML=`<div class="who">${esc(t("assistant"))}</div><div class="body">${esc(t("generating"))} <span class="caret"></span></div>`;
- logIn.appendChild(out);log.scrollTop=log.scrollHeight;
+ out.innerHTML=`<div class="body"><span class="caret"></span></div><div data-strip></div>`;
+ logIn.appendChild(out);scrollChatEnd();
+ return out;
+}
+function scrollChatEnd(){
+ const c=$("uniCenter");if(c)c.scrollTop=c.scrollHeight;
+}
+function showChatError(out,message,retry){
+ const body=out?out.querySelector(".body"):null;
+ const html=`<div class="err-card" role="alert"><div>${P("نشد: ","Failed: ")}${esc(message)}</div>
+  <div class="acts"><button class="btn sm" type="button" data-retry>${icon("refresh","sm")}${P("دوباره","Retry")}</button></div></div>`;
+ if(body)body.innerHTML=html;
+ const err=$("chatErr");if(err)err.textContent=message;
+ const b=out?out.querySelector("[data-retry]"):null;
+ if(b)b.onclick=()=>{if(out)out.remove();retry();};
+ scrollChatEnd();
+}
+const looksLikeCode=s=>/```/.test(s)||
+ /(^|\n)\s*(function|const|let|var|class|import|from|def|return|if\s*\(|for\s*\(|#include|public\s+class|fun\s+\w+\()/.test(s)||
+ /[{};]\s*$/.test(s.trim())&&/[=()]/.test(s);
+const imageIntent=s=>{
+ const x=s.trim();
+ if(/^\/image\b/i.test(x))return{kind:"clear",prompt:x.replace(/^\/image\s*/i,"")};
+ const faClear=/(یه|یک)?\s*(عکس|تصویر|نقاشی|والپیپر|لوگو)\s*(از|برای)?\s*(.+?)\s*(بساز|بکش|درست کن|تولید کن|خلق کن)\s*$/.test(x)||
+  /(بساز|بکش|درست کن)\s+(یه|یک)?\s*(عکس|تصویر|نقاشی)\s*(از|برای)?\s*(.+)$/.test(x);
+ const enClear=/^(generate|create|draw|make|paint)\s+(an?\s+)?(image|picture|photo|drawing|wallpaper|logo)\b/i.test(x);
+ if(faClear||enClear)return{kind:"clear",prompt:x};
+ const ambiguous=/(عکس|تصویر|نقاشی|والپیپر|image|picture|photo|drawing|wallpaper)/i.test(x)&&
+  /(بساز|بکش|درست|تولید|خلق|generate|create|draw|make|paint)/i.test(x);
+ if(ambiguous)return{kind:"ambiguous",prompt:x};
+ return null;
+};
+async function sendImageGen(prompt,display){
+ const gen=chatGen;
+ appendUserMsg(display||prompt);
+ const userMsg={role:"user",content:display||prompt,display:display||prompt};
+ chatHistory.push(userMsg);
+ const out=appendAssistantMsg();
+ setSendBusy(true);
  try{
   const d=await api("/media/generate-image",{method:"POST",body:JSON.stringify(
-   {prompt:input,model:uniImgModel,includeDataUri:true})});
-  const src=d.dataUri||d.url;
-  const html=`<img class="gen-img" src="${esc(src)}" alt="${esc(input)}">
+   {prompt,width:1024,height:1024,model:"flux"})});
+  if(gen!==chatGen)return;
+  let src=d.dataUri||"";
+  if(!src&&d.url){
+   const r=await fetch(d.url,{headers:{authorization:"Bearer "+localStorage.getItem("edc.access")}});
+   if(!r.ok)throw new Error("HTTP "+r.status);
+   src=URL.createObjectURL(await r.blob());
+  }
+  if(!src)throw new Error(P("آدرس عکس برنگشت.","No image URL returned."));
+  const html=`<img class="gen-img" src="${esc(src)}" alt="${esc(prompt)}">
    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
     <a class="btn sm" href="${esc(src)}" download="easy_dev-image.png">${icon("download","sm")}${esc(t("genDownload"))}</a>
-    <span class="badge free">${esc(d.model||uniImgModel)}</span></div>`;
+    <span class="badge">${esc(d.model||"flux")}</span></div>`;
   out.querySelector(".body").innerHTML=html;
-  chatHistory.push({role:"assistant",content:P("عکس ساخته شد: ","Image generated: ")+input,html});
-  $("chatInput").value="";uniDraft="";
+  const asst={role:"assistant",content:P("عکس ساخته شد: ","Image generated: ")+prompt,html};
+  chatHistory.push(asst);
+  clearComposer();
+  autosaveExchange(userMsg,asst);
  }catch(e){
-  out.querySelector(".body").textContent=P("ساخت عکس نشد: ","Image generation failed: ")+e.message;
-  $("chatErr").textContent=e.message;
- }finally{chatBusy=false;const b=$("chatSend");if(b)b.disabled=false;
-  const l=$("chatLog");if(l)l.scrollTop=l.scrollHeight;}
+  if(gen!==chatGen)return;
+  chatHistory.pop();
+  showChatError(out,e.message,()=>sendImageGen(prompt,display));
+ }finally{if(gen===chatGen)setSendBusy(false);scrollChatEnd();}
+}
+function clearComposer(){
+ const inp=$("chatInput");if(inp)inp.value="";
+ uniDraft="";pendingFiles=[];
+ const row=$("fileChipRow");if(row){row.classList.add("hidden");row.innerHTML="";}
+ const err=$("chatErr");if(err)err.textContent="";
+ hideMention();
+}
+function runCommandCard(command){
+ appendUserMsg("/run "+command);
+ const logIn=$("uniLogIn");
+ const card=document.createElement("div");card.className="run-card";
+ card.innerHTML=`<h3>${icon("terminal","sm")}${P("اجرای دستور روی سرور؟","Run this command on the server?")}</h3>
+  <pre dir="ltr">${esc(command)}</pre>
+  <div class="acts">
+   <button class="btn primary sm" type="button" data-run-go>${P("اجرا","Run")}</button>
+   <button class="btn sm" type="button" data-run-cancel>${P("لغو","Cancel")}</button>
+  </div><div class="run-out"></div>`;
+ logIn.appendChild(card);scrollChatEnd();
+ card.querySelector("[data-run-cancel]").onclick=()=>{
+  card.querySelector(".acts").remove();
+  card.querySelector(".run-out").innerHTML=`<div class="muted small">${P("لغو شد.","Cancelled.")}</div>`;};
+ card.querySelector("[data-run-go]").onclick=async()=>{
+  const acts=card.querySelector(".acts"),out=card.querySelector(".run-out");
+  acts.innerHTML=`<span class="muted small">${P("در حال اجرا…","Running…")}</span>`;
+  try{
+   const d=await api("/terminal/run",{method:"POST",body:JSON.stringify({command})});
+   acts.remove();
+   out.innerHTML=
+    (d.stdout?`<div class="lbl">stdout</div><pre dir="ltr">${esc(d.stdout)}</pre>`:"")+
+    (d.stderr?`<div class="lbl">stderr</div><pre dir="ltr">${esc(d.stderr)}</pre>`:"")+
+    `<div class="lbl" dir="ltr">exitCode: ${esc(d.exitCode)}</div>`;
+   const userMsg={role:"user",content:"/run "+command,display:"/run "+command};
+   const asst={role:"assistant",content:((d.stdout||"")+(d.stderr?"\n"+d.stderr:"")+"\n[exit "+d.exitCode+"]")};
+   chatHistory.push(userMsg,asst);
+   autosaveExchange(userMsg,asst);
+  }catch(e){
+   acts.innerHTML=`<button class="btn sm" type="button" data-run-retry>${P("دوباره","Retry")}</button>`;
+   out.innerHTML=`<div class="err-card" role="alert">${P("نشد: ","Failed: ")}${esc(e.message)}</div>`;
+   acts.querySelector("[data-run-retry]").onclick=()=>card.querySelector("[data-run-go]")?.click()||runCommandCard(command);
+  }
+  scrollChatEnd();};
+}
+async function sendToTeam(kind,id,text){
+ uniTeamSel={kind,id};uniMode="team";
+ uniDraft="";
+ viewChat();
+ try{
+  if(!TM)TM=tmNewState();
+  await tmRefresh();
+  TM.selKind=kind;TM.selId=id;TM.pane="chat";TM.draftMsg=text;
+  tmRender();
+  await tmLoadMsgs();
+  TM.draftMsg=text;
+  await tmSend();
+  uniLoadRail();
+ }catch(e){toast(e.message);}
 }
 async function sendChat(){
  if(chatBusy)return;
- const file0=$("chatFile")?$("chatFile").files[0]:null;
- if(uniMode==="image"&&!file0)return sendImageGen();
- const input=$("chatInput").value.trim(),file=file0;
- if(!input&&!file)return;
- chatBusy=true;$("chatErr").textContent="";$("chatSend").disabled=true;
- const log=$("uniLogIn")||$("chatLog"),scroller=$("chatLog");
- const empty=log.querySelector(".chat-empty,.uni-empty");if(empty)empty.remove();
+ const inp=$("chatInput");if(!inp)return;
+ const input=inp.value.trim();
+ const files=[...pendingFiles];
+ if(!input&&!files.length)return;
+ if(!loggedIn()){uniDraft=inp.value;openSigninModal();return;}
+ hideMention();
+ /* team conversation selected in the sidebar */
+ if(uniMode==="team"&&uniTeamSel&&!files.length){
+  const text=input;clearComposer();
+  if(!TM)TM=tmNewState();
+  TM.selKind=uniTeamSel.kind;TM.selId=uniTeamSel.id;TM.draftMsg=text;
+  await tmSend();uniLoadRail();return;
+ }
+ /* /run */
+ const runM=input.match(/^\/run\s+([\s\S]+)$/);
+ if(runM&&!files.length){clearComposer();runCommandCard(runM[1].trim());return;}
+ /* @bot / #channel */
+ const mentionM=input.match(/^([@#])(\S+)\s+([\s\S]+)$/);
+ if(mentionM&&uniTeamData&&!files.length){
+  const kind=mentionM[1]==="@"?"bot":"channel";
+  const list=kind==="bot"?uniTeamData.bots:uniTeamData.channels;
+  const target=list.find(x=>tmName(x)===mentionM[2])||
+   list.find(x=>tmName(x).toLowerCase()===mentionM[2].toLowerCase());
+  if(target){clearComposer();await sendToTeam(kind,tmId(target.id),mentionM[3].trim());return;}
+ }
+ /* image */
+ const img=!files.length?imageIntent(input):null;
+ if(img&&img.kind==="clear"){
+  if(!img.prompt){toast(P("چی رو بکشم؟ بعد از /image توضیح بده.","Describe the image after /image."));return;}
+  clearComposer();await sendImageGen(img.prompt,input);return;
+ }
+ const gen=chatGen;
+ const display=input||files.map(f=>f.name).join("، ");
+ appendUserMsg(display);
  let content=input;
- const display=input||file.name;
+ setSendBusy(true);
+ chatAbort=new AbortController();
+ const out=appendAssistantMsg();
+ const bodyEl=out.querySelector(".body"),stripEl=out.querySelector("[data-strip]");
  try{
-  if(file){
-   log.insertAdjacentHTML("beforeend",
-    `<div class="msg user"><div class="body">${icon("clip","sm")} <span dir="ltr">${esc(file.name)}</span> — ${esc(t("uploading"))}</div></div>`);
-   scroller.scrollTop=scroller.scrollHeight;
+  for(const file of files){
    const fd=new FormData();fd.append("file",file);
    const r=await fetch("/media/upload",{method:"POST",
-    headers:{authorization:"Bearer "+localStorage.getItem("edc.access")},body:fd});
+    headers:{authorization:"Bearer "+localStorage.getItem("edc.access")},
+    body:fd,signal:chatAbort.signal});
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||("HTTP "+r.status));
-   content=(content?content+"\n\n":"")+d.context;
-   $("chatFile").value="";$("chatFile").onchange();
+   if(d.context)content=(content?content+"\n\n":"")+d.context;
   }
-  log.insertAdjacentHTML("beforeend",
-   `<div class="msg user"><div class="who">${esc(t("you"))}</div><div class="body">${esc(display)}</div></div>`);
-  chatHistory.push({role:"user",content,display});
-  const out=document.createElement("div");out.className="msg";
-  out.innerHTML=`<div class="who">${esc(t("assistant"))}</div><div class="body"><span class="caret"></span></div><div data-strip></div>`;
-  log.appendChild(out);scroller.scrollTop=scroller.scrollHeight;
-  const bodyEl=out.querySelector(".body"),stripEl=out.querySelector("[data-strip]");
+  if(gen!==chatGen)return;
+  const userMsg={role:"user",content,display};
+  chatHistory.push(userMsg);
+  const model=(chatPickName==="auto"&&looksLikeCode(input))?"easydev-free-code":(chatModel||"auto");
   const t0=performance.now();let tFirst=null;
-  stripEl.innerHTML=routeStripHtml({model:chatModel,pending:t("routing")+" 0.0s"});
-  const ticker=setInterval(()=>{
-   if(tFirst==null)stripEl.innerHTML=routeStripHtml({model:chatModel,
-    pending:t("routing")+" "+((performance.now()-t0)/1000).toFixed(1)+"s"});
-  },120);
+  stripEl.innerHTML=routeStripHtml({model,pending:t("routing")});
   const doFetch=()=>fetch("/v1/chat/completions",{method:"POST",
    headers:{"content-type":"application/json",authorization:"Bearer "+localStorage.getItem("edc.access")},
-   body:JSON.stringify({model:chatModel||"auto",stream:true,
+   signal:chatAbort.signal,
+   body:JSON.stringify({model,stream:true,
     messages:chatHistory.map(m=>({role:m.role,content:m.content}))})});
   let r=await doFetch();
   if(r.status===401&&await refreshTokens())r=await doFetch();
-  clearInterval(ticker);
   if(!r.ok){const d=await r.json().catch(()=>({}));
    throw new Error((d.error&&(d.error.message||d.error))||("HTTP "+r.status));}
-  /* route info from headers when the backend sends it; measured locally otherwise */
   const hdrModel=r.headers.get("x-easydev-model");
   const hops=parseHops(r.headers.get("x-easydev-hops"));
   const reader=r.body.getReader(),dec=new TextDecoder();
   let buf="",answer="",usage=null,chunkModel=null;
-  while(true){const{done,value}=await reader.read();if(done)break;
+  while(true){
+   const{done,value}=await reader.read();if(done)break;
+   if(gen!==chatGen){try{await reader.cancel();}catch(e){}return;}
    buf+=dec.decode(value,{stream:true});
    const lines=buf.split("\n");buf=lines.pop();
-   for(const line of lines){const data=line.trim().replace(/^data:\s*/,"");
+   for(const line of lines){
+    const data=line.trim().replace(/^data:\s*/,"");
     if(!data||data==="[DONE]")continue;
     try{const j=JSON.parse(data);
      if(j.model)chunkModel=j.model;
      if(j.usage)usage=j.usage;
      const delta=j.choices&&j.choices[0]&&j.choices[0].delta;
-     if(delta&&delta.content){if(tFirst==null)tFirst=performance.now();
-      answer+=delta.content;bodyEl.textContent=answer;scroller.scrollTop=scroller.scrollHeight;}
-    }catch(e){}}}
+     if(delta&&delta.content){
+      if(tFirst==null)tFirst=performance.now();
+      answer+=delta.content;
+      bodyEl.innerHTML=renderMarkdown(answer);
+      scrollChatEnd();}
+    }catch(e){}}
+  }
+  if(gen!==chatGen)return;
   const tEnd=performance.now();
-  const model=hdrModel||(hops.length?((hops[hops.length-1].provider||"")+":"+(hops[hops.length-1].model||"")).replace(/^:|:$/g,""):null)
-   ||chunkModel||chatModel;
+  const realModel=hdrModel||(hops.length?((hops[hops.length-1].provider||"")+":"+(hops[hops.length-1].model||"")).replace(/^:|:$/g,""):null)
+   ||chunkModel||model;
   const tokens=usage?(usage.completion_tokens??usage.total_tokens??null):null;
   const genSec=tFirst?Math.max(.05,(tEnd-tFirst)/1000):null;
-  const tokPerSec=tokens&&genSec?tokens/genSec:null;
-  const strip=routeStripHtml({model,hops:hops.length?hops:undefined,
-   latencyMs:tEnd-t0,ttftMs:tFirst?tFirst-t0:null,tokens,tokPerSec});
+  const strip=routeStripHtml({model:realModel,hops:hops.length?hops:undefined,
+   latencyMs:tEnd-t0,ttftMs:tFirst?tFirst-t0:null,tokens,
+   tokPerSec:tokens&&genSec?tokens/genSec:null});
   stripEl.innerHTML=strip;
   if(!answer)bodyEl.textContent="—";
-  chatHistory.push({role:"assistant",content:answer,strip});
-  $("chatInput").value="";uniDraft="";
-  scroller.scrollTop=scroller.scrollHeight;
+  bindCodeButtons(out);
+  if(img&&img.kind==="ambiguous"){
+   const b=document.createElement("button");
+   b.className="btn sm";b.type="button";b.style.marginTop="10px";
+   b.innerHTML=icon("image","sm")+P("همین رو عکس کن","Make this an image");
+   b.onclick=()=>sendImageGen(img.prompt,img.prompt);
+   bodyEl.appendChild(b);
+  }
+  const asst={role:"assistant",content:answer,html:bodyEl.innerHTML,strip};
+  chatHistory.push(asst);
+  clearComposer();
+  autosaveExchange(userMsg,asst);
  }catch(e){
-  $("chatErr").textContent=e.message;
+  if(gen!==chatGen)return;
   const last=chatHistory[chatHistory.length-1];
-  if(last&&last.role==="user"&&!chatHistory.some((m,i)=>i===chatHistory.length-1&&m.role==="assistant"))
-   chatHistory.pop();
- }finally{chatBusy=false;const b=$("chatSend");if(b)b.disabled=false;}
+  if(last&&last.role==="user")chatHistory.pop();
+  if(e.name==="AbortError"){
+   bodyEl.innerHTML=`<span class="muted">${P("متوقف شد.","Stopped.")}</span>`;
+   stripEl.innerHTML="";
+  }else{
+   /* user's text stays in the composer */
+   const inp2=$("chatInput");if(inp2&&!inp2.value){inp2.value=input;uniDraft=input;}
+   pendingFiles=files;
+   showChatError(out,e.message,()=>sendChat());
+  }
+ }finally{
+  if(gen===chatGen){setSendBusy(false);chatAbort=null;scrollChatEnd();}
+ }
 }
-
 /* ================= models / status ================= */
 async function viewModels(){
  const pub=window._pub;
@@ -2528,7 +3287,7 @@ function setLang(l){lang=l;localStorage.setItem("edc.lang",l);
 async function doLogout(){
  try{await api("/auth/logout",{method:"POST",
   body:JSON.stringify({refreshToken:localStorage.getItem("edc.refresh")})},false);}catch(e){}
- clearTokens();chatHistory=[];renderNav();location.hash="#/";route();
+ clearTokens();chatHistory=[];chatSessionId=null;uniMode="assistant";renderNav();location.hash="#/chat";route();
 }
 
 /* ===== Android parity: coding/sessions/files/git/terminal/skills-mcp ===== */
@@ -2641,7 +3400,7 @@ function tmNormMsg(m){
   authorId:tmId(m.authorBotId||m.authorId||m.senderId||""),authorName:m.authorName||m.senderName||m.name||"",
   content:String(m.content??m.text??m.body??m.message??""),createdAt:m.createdAt||m.ts||m.time||""};}
 function tmCapture(){
- const c=$("tmComposer");if(c)TM.draftMsg=c.value;
+ const c=$("tmComposer");if(c&&c.value)TM.draftMsg=c.value;
  const s=$("tmSearch");if(s)TM.searchQ=s.value;
  document.querySelectorAll("[data-f]").forEach(el=>{
   if(!TM.formDraft)TM.formDraft={};
@@ -2779,7 +3538,7 @@ function tmMainHtml(){
    <button class="btn primary tm-round" data-tm="send" ${TM.sending?"disabled":""} aria-label="${P("بفرست","Send")}">${icon("send")}</button>
   </div><div class="hint">${P("Enter می‌فرسته، Shift+Enter خط جدید","Enter sends, Shift+Enter for a new line")}</div></div>`;}
 async function tmSend(){
- const box=$("tmComposer");const text=(box?box.value:TM.draftMsg).trim();
+ const box=$("tmComposer");const text=((box&&box.value)||TM.draftMsg||"").trim();
  if(!text||TM.sending||!TM.selId)return;
  TM.draftMsg="";if(box)box.value="";TM.sending=true;
  TM.msgs.push({id:"u"+Date.now(),role:"user",content:text,createdAt:new Date().toISOString()});
@@ -2840,7 +3599,7 @@ function tmDictate(){
  const rec=new SR();TM._rec=rec;
  rec.lang=lang==="fa"?"fa-IR":"en-US";rec.interimResults=true;
  rec.onresult=e=>{let s="";for(const r of e.results)s+=r[0].transcript;
-  const box=$("tmComposer");if(box)box.value=(TM.draftMsg?TM.draftMsg+" ":"")+s;};
+  const box=$("chatInput")||$("tmComposer");if(box){box.value=(TM.draftMsg?TM.draftMsg+" ":"")+s;uniDraft=box.value;}};
  rec.onend=rec.onerror=()=>{TM._rec=null;TM.dictating=false;
   const b=document.querySelector('[data-tm="dictate"]');if(b)b.setAttribute("aria-pressed","false");};
  TM.dictating=true;
@@ -3351,43 +4110,73 @@ function renderChrome(){
 const PROTECTED=["#/team","#/app","#/chat","#/coding","#/sessions","#/files","#/git","#/terminal","#/skills","#/connect","#/settings"];
 const UNI_HASH_PANELS={"#/app":"dashboard","#/sessions":"sessions","#/files":"files","#/git":"git",
  "#/terminal":"terminal","#/skills":"skills","#/connect":"connect","#/settings":"settings"};
+
+function viewDocs(){
+ $("app").innerHTML=`<div class="view"><div class="view-head"><h1>${esc(t("docsTitle"))}</h1><span class="sub">${esc(t("zenDocsTitle"))}</span></div>
+ <section class="card"><h2>${icon("route")}${esc(t("zenDocsTitle"))}</h2><p class="desc">${esc(t("zenDocsText"))}</p>
+ <pre class="code">curl https://easy-dev.aivern.online/v1/chat/completions \
+  -H "Authorization: Bearer edz_..." \
+  -H "Content-Type: application/json" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"سلام"}]}'</pre></section>
+ <section class="card"><h2>${icon("terminal")}${esc(t("cliTitle"))}</h2><p class="desc">${esc(t("cliText"))}</p>
+ <pre class="code">curl -fsSL https://easy-dev.aivern.online/install.sh | bash
+easydev</pre></section>
+ <section class="card"><h2>${icon("download")}${esc(t("apkTitle"))}</h2><p class="desc">${esc(t("apkText"))}</p>
+ <a class="btn primary" href="https://github.com/humaninindia99-bot/easy-dev-release/releases/tag/v1.0.3" target="_blank" rel="noopener noreferrer">${icon("download")}${esc(t("ctaApk"))}</a></section></div>`;
+}
+function viewPrivacy(){
+ $("app").innerHTML=`<div class="view"><div class="view-head"><h1>${esc(t("privacyTitle"))}</h1></div>
+ <section class="card"><h2>${icon("shield")}${esc(t("privacyTitle"))}</h2><p class="desc">${esc(t("privacyText"))}</p></section></div>`;
+}
 async function route(){
  demoTimers.forEach(clearTimeout);demoTimers=[];
- window._panelRoot=null;
+ closeModal();
  const hash=location.hash||"#/";
- const isUni=loggedIn()&&(["#/chat","#/coding","#/team"].includes(hash)||hash in UNI_HASH_PANELS||
-  hash==="#/models"||hash==="#/features");
- document.body.classList.toggle("uni-mode",!!isUni);document.body.dataset.route=(hash.replace("#/","")||"home");
- $("mainNav").classList.remove("open");
- renderNav();
- if(PROTECTED.includes(hash)&&!loggedIn()){location.hash="#/signin";return;}
- if(PROTECTED.includes(hash)&&!window._me){
-  $("app").innerHTML=`<div class="view">${skel(4)}</div>`;
+ document.body.classList.add("uni-mode");
+ document.body.dataset.route=(hash.replace("#/","")||"chat");
+ if(loggedIn()&&!window._me){
   try{await loadAccount();}
-  catch(e){clearTokens();location.hash="#/signin";return;}
+  catch(e){clearTokens();}
  }
- window.scrollTo({top:0});
- if(hash==="#/"||hash==="#")viewLanding();
- else if(hash==="#/signin")viewSignin();
- else if(hash==="#/team"){uniMode="team";viewChat();}
- else if(hash==="#/chat")viewChat();
- else if(hash==="#/coding")viewCoding();
- else if(hash in UNI_HASH_PANELS){uniPanel=UNI_HASH_PANELS[hash];viewChat();}
- else if(hash==="#/features"){if(loggedIn()){uniPanel="features";viewChat();}else viewFeatures();}
- else if(hash==="#/models"){if(loggedIn()){uniPanel="models";viewChat();}else viewModels();}
- else if(hash==="#/admin")viewAdmin();
- else if(hash==="#/docs")viewDocs();
- else if(hash==="#/privacy")viewPrivacy();
- else viewLanding();
+ /* every old address lands in the one conversation; the relevant
+    surface opens on top of it */
+ const toChat=()=>{if(location.hash!=="#/chat")history.replaceState(null,"","#/chat");};
+ if(hash==="#/signin"){
+  viewChat();
+  if(loggedIn()){toChat();}
+  else openSigninModal();
+  return;
+ }
+ if(hash==="#/team"){uniMode="team";toChat();viewChat();return;}
+ if(hash==="#/coding"){
+  uniMode="assistant";
+  if(allPickerItems().some(i=>(i.name||i.id)==="easydev-free-code")){
+   chatPickName="easydev-free-code";chatModel="easydev-free-code";}
+  toChat();viewChat();return;
+ }
+ toChat();
+ if(uniMode==="team"&&hash!=="#/chat")uniMode="assistant";
+ viewChat();
+ const after={
+  "#/sessions":()=>uniOpenPanel("sessions"),
+  "#/files":()=>{const f=$("chatFile");if(f)f.focus();toast(P("از دکمه + فایل پیوست کن.","Attach a file with the + button."));},
+  "#/terminal":()=>prefillComposer("/run "),
+  "#/git":()=>prefillComposer("/run git "),
+  "#/models":()=>{const b=$("pickerBtn");if(b)b.click();},
+  "#/connect":()=>openSettings("connect"),
+  "#/skills":()=>openSettings("skills"),
+  "#/settings":()=>openSettings("account"),
+  "#/app":()=>openSettings("app"),
+  "#/dashboard":()=>openSettings("app"),
+  "#/admin":()=>{settingsForceAdmin=true;openSettings("admin");settingsForceAdmin=false;},
+  "#/features":()=>openSettings("help"),
+  "#/docs":()=>openSettings("help"),
+  "#/privacy":()=>openSettings("privacy")};
+ if(after[hash])after[hash]();
 }
 async function loadPublic(){
  try{const r=await fetch("/config/public");if(r.ok)window._pub=await r.json();}catch(e){}
  renderChrome();
- const hash=location.hash||"#/";
- if(hash==="#/"||hash==="#")viewLanding();
- else if(hash==="#/signin")viewSignin();
- else if(hash==="#/models")viewModels();
- else if(hash==="#/features")viewFeatures();
 }
 $("langBtn").onclick=()=>setLang(lang==="fa"?"en":"fa");
 $("themeBtn").onclick=()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");
@@ -3399,9 +4188,7 @@ if(!navigator.onLine)$("offlineBanner").classList.remove("hidden");
 renderChrome();
 route();
 loadPublic();
-if(loggedIn()&&!window._me)loadAccount().then(()=>{renderNav();
- const hash=location.hash||"#/";
- if(hash==="#/"||hash==="#")viewLanding();
+if(loggedIn()&&!window._me)loadAccount().then(()=>{renderNav();route();
 }).catch(()=>{clearTokens();renderNav();});
 
 /* ───── صحنه‌ی آرامگاه: مدل سه‌بعدی ساده که به نقطه تبدیل می‌شود ───── */

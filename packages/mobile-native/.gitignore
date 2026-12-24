@@ -5,3 +5,8 @@ local.properties
 *.iml
 .idea/
 captures/
+
+# Release signing material must never be committed (SIGNING.md)
+*.jks
+*.keystore
+keystore.properties

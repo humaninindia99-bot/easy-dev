@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +58,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,8 +71,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.easydev.app.data.ChatTarget
 import com.easydev.app.data.Screen
-import com.easydev.app.domain.AppMode
 import kotlinx.coroutines.launch
 
 /**
@@ -101,19 +100,18 @@ import kotlinx.coroutines.launch
  * Design audit (Hallmark / Astryx / Hairline / 21st.dev / Unslop,
  * translated to native Compose — those are web/React systems, so the
  * patterns carry over, not the code): one consistent component set on
- * the existing warm-paper/lime tokens (no purple, gradients, glows or
+ * the black-and-white tokens (no accent hue, gradients, glows or
  * emoji), hairline dividers instead of card grids and pill chrome,
- * grouped list rows in the tools sheet, an underline target tab row,
- * line glyphs throughout, and short functional motion only (panel
- * slide/fade, tab indicator). Copy stays literal (real session, bot
- * and channel names; no decorative labels).
+ * grouped list rows in the tools sheet, line glyphs throughout, and
+ * short functional motion only (panel slide/fade). There is no mode
+ * tab row: the drawer lists conversations (assistant, coding sessions,
+ * bots, channels) and @bot / #channel / /run route inside the chat.
+ * Copy stays literal (real session, bot and channel names).
  *
  * Windows parity: the desktop app is an Electron shell over the web UI
  * (packages/desktop loads the hosted site), so it inherits the unified
  * chat from the web build rather than this native shell.
  */
-private val CHAT_SCREENS = setOf(Screen.ASSISTANT, Screen.CHAT, Screen.TEAM)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnifiedChatScreen(
@@ -138,42 +136,11 @@ fun UnifiedChatScreen(
     )
     val team by teamVm.state.collectAsState()
 
-    // The chat under any open panel. Panels never replace the chat target,
-    // so closing one lands back on the exact conversation that opened it.
-    val defaultChat = when {
-        state.screen in CHAT_SCREENS -> state.screen
-        state.accountEmail != null && state.appMode == AppMode.ASSISTANT ->
-            Screen.ASSISTANT
-        else -> Screen.CHAT
-    }
-    var lastChatName by rememberSaveable { mutableStateOf(defaultChat.name) }
-    val lastChat = runCatching { Screen.valueOf(lastChatName) }
-        .getOrDefault(defaultChat)
-        .takeIf { it in CHAT_SCREENS } ?: defaultChat
-    LaunchedEffect(state.screen) {
-        if (state.screen in CHAT_SCREENS) lastChatName = state.screen.name
-    }
-    val activeChat = if (state.screen in CHAT_SCREENS) state.screen else lastChat
-    val panel = state.screen.takeIf { it !in CHAT_SCREENS && it != Screen.AUTH }
-
-    // Keep the persisted assistant/coding mode in sync with the visible
-    // chat target: media generation, the terminal backend and slash
-    // routing all key off appMode, and panels (git/files from the
-    // assistant, agent pick from tools, …) must not leave it stale.
-    // Team keeps whichever of the two was last used.
-    LaunchedEffect(activeChat) {
-        when (activeChat) {
-            Screen.ASSISTANT ->
-                if (state.appMode != AppMode.ASSISTANT) {
-                    vm.updateSettings { it.copy(appMode = "assistant") }
-                }
-            Screen.CHAT ->
-                if (state.appMode != AppMode.CODING) {
-                    vm.updateSettings { it.copy(appMode = "coding") }
-                }
-            else -> Unit
-        }
-    }
+    // The one chat: state.target is the open conversation (assistant /
+    // coding session / team). Panels overlay it without replacing it,
+    // so closing one lands back on the exact conversation underneath.
+    val activeChat = state.target
+    val panel = state.screen.takeIf { it != Screen.CHAT && it != Screen.AUTH }
 
     // Drawer data: Team snapshot + fresh session list, loaded lazily.
     LaunchedEffect(state.accountEmail) {
@@ -202,7 +169,7 @@ fun UnifiedChatScreen(
             // First-run Connect AI is onboarding: closing it is the skip.
             panel == Screen.CONNECT_AI && !state.settings.connectAiSeen ->
                 vm.finishConnectAi()
-            else -> vm.go(activeChat)
+            else -> vm.go(Screen.CHAT)
         }
     }
     BackHandler(enabled = panel != null) { closePanel() }
@@ -210,15 +177,13 @@ fun UnifiedChatScreen(
         scope.launch { drawerState.close() }
     }
 
-    fun openAssistant() = vm.setAppMode(AppMode.ASSISTANT)
-    fun openCoding() = vm.setAppMode(AppMode.CODING)
-    fun openTeam() {
-        if (state.accountEmail != null) vm.go(Screen.TEAM) else vm.go(Screen.AUTH)
-    }
+    fun openAssistant() = vm.openTarget(ChatTarget.ASSISTANT)
+    fun openCoding() = vm.openTarget(ChatTarget.CODING)
+    fun openTeam() = vm.openTarget(ChatTarget.TEAM)
     fun generateImage() {
         // The result lands inline in a chat: from Team (or a panel over
         // it) route to the assistant chat first.
-        if (activeChat == Screen.TEAM) openAssistant()
+        if (activeChat == ChatTarget.TEAM) openAssistant()
         showGenerate = true
     }
 
@@ -239,11 +204,11 @@ fun UnifiedChatScreen(
                     onCoding = { openCoding() },
                     onTeam = { openTeam() },
                     onBot = { id ->
-                        vm.go(Screen.TEAM)
+                        vm.openTarget(ChatTarget.TEAM)
                         teamVm.openBotChat(id)
                     },
                     onChannel = { id ->
-                        vm.go(Screen.TEAM)
+                        vm.openTarget(ChatTarget.TEAM)
                         teamVm.openChannelChat(id)
                     },
                 )
@@ -251,7 +216,7 @@ fun UnifiedChatScreen(
         },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().imePadding()) {
                 UnifiedTopBar(
                     state = state,
                     activeChat = activeChat,
@@ -260,23 +225,16 @@ fun UnifiedChatScreen(
                     onTools = { showTools = true },
                     onSettings = { vm.go(Screen.SETTINGS) },
                 )
-                TargetSwitch(
-                    state = state,
-                    activeChat = activeChat,
-                    onAssistant = { openAssistant() },
-                    onCoding = { openCoding() },
-                    onTeam = { openTeam() },
-                )
                 // Inline gate prompts instead of a forced connect screen:
                 // the chat stays visible, the fix is one tap away.
                 when {
-                    activeChat == Screen.CHAT && !state.connected && !state.offline ->
+                    activeChat == ChatTarget.CODING && !state.connected && !state.offline ->
                         ChatGatePrompt(
                             lang = lang,
                             text = Strings.t(lang, "not_connected"),
                             actionLabel = Strings.t(lang, "connect"),
                         ) { vm.go(Screen.CONNECT) }
-                    activeChat != Screen.CHAT && state.accountEmail == null ->
+                    activeChat != ChatTarget.CODING && state.accountEmail == null ->
                         ChatGatePrompt(
                             lang = lang,
                             text = Strings.t(lang, "login_required_assistant"),
@@ -285,9 +243,9 @@ fun UnifiedChatScreen(
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (activeChat) {
-                        Screen.ASSISTANT -> AssistantScreen(state, vm)
-                        Screen.TEAM -> TeamScreen(state, vm)
-                        else -> ChatScreen(state, vm)
+                        ChatTarget.ASSISTANT -> AssistantScreen(state, vm)
+                        ChatTarget.TEAM -> TeamScreen(state, vm)
+                        ChatTarget.CODING -> ChatScreen(state, vm)
                     }
                 }
             }
@@ -413,6 +371,39 @@ fun UnifiedChatScreen(
             },
         )
     }
+    // /run approval card: the command runs only after explicit confirm,
+    // and its output lands in this same chat (spec section 3).
+    state.pendingRunCommand?.let { command ->
+        AlertDialog(
+            onDismissRequest = { vm.cancelRun() },
+            title = { Text(Strings.t(lang, "run_approval")) },
+            text = {
+                Surface(
+                    color = CodeBg,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "\$ $command",
+                        color = CodeText,
+                        fontFamily = JetBrainsMono,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { vm.confirmRun() }) {
+                    Text(Strings.t(lang, "run"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.cancelRun() }) {
+                    Text(Strings.t(lang, "cancel"))
+                }
+            },
+        )
+    }
     // Media analyze / transcribe result, wherever it was launched from.
     state.mediaResultText?.let { result ->
         AlertDialog(
@@ -467,7 +458,7 @@ private fun panelTitleKey(screen: Screen): String = when (screen) {
 @Composable
 private fun UnifiedTopBar(
     state: UiState,
-    activeChat: Screen,
+    activeChat: ChatTarget,
     teamPending: Int,
     onMenu: () -> Unit,
     onTools: () -> Unit,
@@ -475,14 +466,14 @@ private fun UnifiedTopBar(
 ) {
     val lang = state.settings.language
     val title = when (activeChat) {
-        Screen.ASSISTANT -> Strings.t(lang, "mode_assistant")
-        Screen.TEAM -> Strings.t(lang, "team")
+        ChatTarget.ASSISTANT -> Strings.t(lang, "mode_assistant")
+        ChatTarget.TEAM -> Strings.t(lang, "team")
         else -> state.currentSession?.let { state.titleOf(it) }
             ?: Strings.t(lang, "mode_coding")
     }
     val subtitle = when (activeChat) {
-        Screen.ASSISTANT -> state.zenModel?.name ?: state.accountEmail ?: ""
-        Screen.TEAM ->
+        ChatTarget.ASSISTANT -> state.zenModel?.name ?: state.accountEmail ?: ""
+        ChatTarget.TEAM ->
             if (teamPending > 0) {
                 "${Strings.t(lang, "team_approvals")} ($teamPending)"
             } else state.accountEmail ?: ""
@@ -538,93 +529,6 @@ private fun UnifiedTopBar(
     }
 }
 
-/**
- * Assistant | Coding agent | Team — the three chat targets as hairline
- * underline tabs (no pill chrome): label + line glyph, the selected
- * target marked by a 2dp accent rule that fades between states.
- */
-@Composable
-private fun TargetSwitch(
-    state: UiState,
-    activeChat: Screen,
-    onAssistant: () -> Unit,
-    onCoding: () -> Unit,
-    onTeam: () -> Unit,
-) {
-    val lang = state.settings.language
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            TargetCell(
-                label = Strings.t(lang, "mode_assistant"),
-                glyph = Glyph.SPARKLE,
-                selected = activeChat == Screen.ASSISTANT,
-                modifier = Modifier.weight(1f),
-                onClick = onAssistant,
-            )
-            TargetCell(
-                label = Strings.t(lang, "mode_coding"),
-                glyph = Glyph.CODE,
-                selected = activeChat == Screen.CHAT,
-                modifier = Modifier.weight(1f),
-                onClick = onCoding,
-            )
-            TargetCell(
-                label = Strings.t(lang, "team"),
-                glyph = Glyph.USERS,
-                selected = activeChat == Screen.TEAM,
-                modifier = Modifier.weight(1f),
-                onClick = onTeam,
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
-}
-
-@Composable
-private fun TargetCell(
-    label: String,
-    glyph: Glyph,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val rule by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else androidx.compose.ui.graphics.Color.Transparent,
-        animationSpec = tween(160),
-        label = "targetRule",
-    )
-    val content = if (selected) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.heightIn(min = 44.dp)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(top = 9.dp),
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        ) {
-            GlyphIcon(glyph, size = 16.dp, tint = content)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                label,
-                fontSize = 13.sp,
-                color = content,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(
-            modifier = Modifier.fillMaxWidth().height(2.dp).background(rule),
-        )
-    }
-}
-
 @Composable
 private fun ChatGatePrompt(
     lang: String,
@@ -668,7 +572,7 @@ private fun ConversationsDrawer(
     state: UiState,
     vm: AppViewModel,
     team: TeamUiState,
-    activeChat: Screen,
+    activeChat: ChatTarget,
     onClose: () -> Unit,
     onAssistant: () -> Unit,
     onCoding: () -> Unit,
@@ -720,7 +624,7 @@ private fun ConversationsDrawer(
         item(key = "target-assistant") {
             NavigationDrawerItem(
                 label = { Text(Strings.t(lang, "mode_assistant")) },
-                selected = activeChat == Screen.ASSISTANT,
+                selected = activeChat == ChatTarget.ASSISTANT,
                 onClick = { onClose(); onAssistant() },
                 icon = { GlyphIcon(Glyph.SPARKLE, size = 20.dp) },
                 modifier = itemModifier,
@@ -729,7 +633,7 @@ private fun ConversationsDrawer(
         item(key = "target-coding") {
             NavigationDrawerItem(
                 label = { Text(Strings.t(lang, "mode_coding")) },
-                selected = activeChat == Screen.CHAT,
+                selected = activeChat == ChatTarget.CODING,
                 onClick = { onClose(); onCoding() },
                 icon = { GlyphIcon(Glyph.CODE, size = 20.dp) },
                 modifier = itemModifier,
@@ -738,7 +642,7 @@ private fun ConversationsDrawer(
         item(key = "target-team") {
             NavigationDrawerItem(
                 label = { Text(Strings.t(lang, "team")) },
-                selected = activeChat == Screen.TEAM &&
+                selected = activeChat == ChatTarget.TEAM &&
                     team.route.kind == "home",
                 onClick = { onClose(); onTeam() },
                 icon = { GlyphIcon(Glyph.USERS, size = 20.dp) },
@@ -803,13 +707,12 @@ private fun ConversationsDrawer(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                selected = activeChat == Screen.CHAT &&
+                selected = activeChat == ChatTarget.CODING &&
                     session.id == state.currentSessionId,
                 onClick = {
                     onClose()
-                    // Only route through setAppMode when a connect is
-                    // actually needed; otherwise open the session directly
-                    // (the shell syncs appMode to the coding target).
+                    // Only route through openTarget when a connect is
+                    // actually needed; otherwise open the session directly.
                     if (!state.connected && !state.offline) onCoding()
                     vm.openSession(session.id)
                 },
@@ -843,7 +746,7 @@ private fun ConversationsDrawer(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    selected = activeChat == Screen.TEAM &&
+                    selected = activeChat == ChatTarget.TEAM &&
                         team.route.kind == "botChat" && team.route.id == bot.id,
                     onClick = { onClose(); onBot(bot.id) },
                     icon = { TeamAvatar(bot.emoji, bot.name, bot.color, size = 30) },
@@ -878,7 +781,7 @@ private fun ConversationsDrawer(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    selected = activeChat == Screen.TEAM &&
+                    selected = activeChat == ChatTarget.TEAM &&
                         team.route.kind == "channelChat" &&
                         team.route.id == channel.id,
                     onClick = { onClose(); onChannel(channel.id) },

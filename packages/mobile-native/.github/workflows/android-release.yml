@@ -1,0 +1,73 @@
+# Signed Android release APK.
+#
+# IMPORTANT: GitHub only runs workflows from the repository root.
+# Copy this file to .github/workflows/android-release.yml at the repo
+# root. See packages/mobile-native/SIGNING.md for the one-time keystore
+# + secrets setup (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD).
+name: Android Release APK (signed)
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK packages (runner-preinstalled SDK)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Generate Gradle wrapper (jar not committed)
+        working-directory: packages/mobile-native
+        run: gradle wrapper --gradle-version 8.7
+      - name: Decode release keystore from secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing. See packages/mobile-native/SIGNING.md"
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/easydev-release.jks"
+          test -s "$RUNNER_TEMP/easydev-release.jks"
+      - name: Unit tests + signed release APK
+        working-directory: packages/mobile-native
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          RELEASE_STORE_FILE: ${{ runner.temp }}/easydev-release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon > gradle.log 2>&1
+          code=$?
+          tail -100 gradle.log
+          if [ $code -ne 0 ]; then
+            grep -E '^e:|error:|FAILURE|What went wrong|FAILED' gradle.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $code
+          fi
+      - name: Verify signature and print SHA-1 (Google OAuth Android client)
+        run: |
+          APK=packages/mobile-native/app/build/outputs/apk/release/app-release.apk
+          ls -lh "$APK"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-dev-release-apk
+          path: packages/mobile-native/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/easydev-release.jks"

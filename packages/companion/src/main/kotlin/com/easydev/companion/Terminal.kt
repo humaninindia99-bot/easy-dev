@@ -46,8 +46,18 @@ private val terminalLog = LoggerFactory.getLogger("easydev-terminal")
  *   cannot leak them. HOME/TMPDIR point inside the sandbox.
  * - `TERMINAL_ENABLED=false` disables the endpoint entirely.
  * It is not a container/VM jail: a command can still read world-readable
- * host files. Run the companion as an unprivileged user (the Docker image
- * does) and disable the endpoint if that is not acceptable.
+ * host files, reach the network, and burn CPU until the timeout. Run the
+ * companion as an unprivileged user (the Docker image does) and disable
+ * the endpoint if that is not acceptable.
+ *
+ * Default/assessment (docs/SECURITY.md): the endpoint stays enabled by
+ * default only because the web/Android `/run` feature depends on it and
+ * the owner has not decided otherwise. With public registration the safe
+ * choices are `TERMINAL_ENABLED=false` (also disables Team bot
+ * run/terminal actions and CLI engines) or moving execution into an
+ * isolated container/VM per user. That decision is the site owner's;
+ * do not silently flip the default and break `/run`, and do not claim
+ * the sandbox directory is isolation.
  */
 
 const val TERMINAL_MAX_TIMEOUT_MS = 30_000L
@@ -182,6 +192,11 @@ suspend fun runTerminalCommand(
 fun Route.terminalRoutes(deps: ZenDeps) {
     val config = deps.config
     val env = config.env
+    if (terminalEnabled(env)) terminalLog.warn(
+        "terminal endpoint ENABLED: authenticated users run shell commands on this host " +
+            "(per-user sandbox dir, not a container jail). Set TERMINAL_ENABLED=false or isolate " +
+            "execution if registration is public. See docs/SECURITY.md",
+    )
     val base = terminalBaseDir(env)
     val maxTimeoutMs = (env["TERMINAL_TIMEOUT_MS"]?.toLongOrNull() ?: TERMINAL_MAX_TIMEOUT_MS)
         .coerceIn(1_000, TERMINAL_MAX_TIMEOUT_MS)

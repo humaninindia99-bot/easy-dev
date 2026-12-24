@@ -30,10 +30,10 @@ describe("slash catalog", () => {
       if (c.status === "cli-only") expect(c.cli).toStartWith("easydev ");
     }
     // TUI-implemented set (keep in sync with packages/tui SLASH_COMMANDS)
-    for (const n of ["help", "init", "models", "agents", "sessions", "new", "undo", "redo", "compact",
-      "share", "unshare", "export", "themes", "editor", "details", "thinking", "connect", "exit", "quit"])
+    for (const n of ["help", "init", "models", "agents", "sessions", "resume", "new", "clear", "undo", "redo", "compact",
+      "share", "unshare", "export", "themes", "editor", "details", "thinking", "connect", "exit", "quit",
+      "diff", "doctor", "status", "cost", "tools", "skills", "mcp", "permissions", "config", "commands"])
       expect(findSlashCommand(n)?.status).toBe("implemented");
-    expect(findSlashCommand("/diff")?.status).toBe("cli-only");
     expect(findSlashCommand("memory")?.status).toBe("planned");
   });
   test("built-in prompt commands exist and user commands override them", () => {

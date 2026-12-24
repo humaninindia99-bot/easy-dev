@@ -13,6 +13,25 @@ val googleWebClientId: String = listOf(
 ).firstOrNull { !it.isNullOrBlank() }
     ?: "1059037159060-9ddie1lm18414cvkulifn2dc4ag69qja.apps.googleusercontent.com"
 
+// Release signing (see SIGNING.md): the keystore and its passwords come
+// from the environment / Gradle properties, never from the repo. CI
+// decodes the ANDROID_KEYSTORE_BASE64 secret to a runner-local file and
+// exports RELEASE_STORE_FILE + RELEASE_STORE_PASSWORD + RELEASE_KEY_ALIAS
+// + RELEASE_KEY_PASSWORD. Without all four, assembleRelease produces an
+// unsigned APK (fine for a local compile check, not installable as an
+// update) instead of silently falling back to a per-machine debug key.
+val releaseStoreFile: String? = System.getenv("RELEASE_STORE_FILE")
+    ?: findProperty("RELEASE_STORE_FILE") as String?
+val releaseStorePassword: String? = System.getenv("RELEASE_STORE_PASSWORD")
+    ?: findProperty("RELEASE_STORE_PASSWORD") as String?
+val releaseKeyAlias: String? = System.getenv("RELEASE_KEY_ALIAS")
+    ?: findProperty("RELEASE_KEY_ALIAS") as String?
+val releaseKeyPassword: String? = System.getenv("RELEASE_KEY_PASSWORD")
+    ?: findProperty("RELEASE_KEY_PASSWORD") as String?
+val hasReleaseSigning: Boolean = listOf(
+    releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword,
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.easydev.app"
     compileSdk = 34
@@ -21,15 +40,29 @@ android {
         applicationId = "com.easydev.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0.3"
+        versionCode = 4
+        versionName = "1.0.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         vectorDrawables { useSupportLibrary = true }
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else null
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

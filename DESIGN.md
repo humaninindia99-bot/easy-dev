@@ -1,162 +1,125 @@
 # Easy Dev — Design System
 
-**Direction: a developer's instrument panel.** Not a chatbot toy, not an
-AI-generated landing page. The product's proof is measurement: every answer
-shows where it came from. The interface behaves like a well-made tool —
-dense, legible, honest about state.
+**One place to write; everything happens there.** The web UI is a single
+conversation. Assistant, coding, file analysis, image generation, terminal
+and team bots all live inside that one chat. No capability gets its own
+page, tab or menu.
 
 Machine-readable tokens live in [`design-tokens.json`](design-tokens.json)
-(repo root) and are shared with the Android app. The website mirrors them as
-CSS custom properties at the top of
-`packages/companion/src/main/resources/static/index.html` (the companion
-serves exactly one HTML file at `/` and `/app`, so the site is single-file
-by construction — no build step, no framework).
+(repo root). The website mirrors them as CSS custom properties at the top
+of `packages/companion/src/main/resources/static/index.html` (single file,
+no framework, no build step).
 
-## Signature: the route strip
+## Layout
 
-Every chat answer carries a **route strip**: a mono, LTR instrument readout
-under the answer with a 3px acid-lime start border.
+Only three things on screen:
 
-```
-gemini:gemini-2.5-flash [free] | latency 1.84s  first token 1.21s  96 tok/s  86 tokens | via [groq 429] → [gemini]
-```
+1. **Sidebar** — 264px, on the right in RTL (drawer on mobile): new chat,
+   search, the conversation list (saved chats, bots, channels), and at the
+   bottom the user name, which opens Settings.
+2. **Conversation** — max width 720px, centered.
+3. **Composer** — stuck to the bottom, above the keyboard
+   (`100dvh` + safe-area).
 
-Contents, in order:
+No header menu, no link footer, no second column. Old routes redirect to
+`#/chat` and open the relevant surface (settings modal, model picker,
+`/run` prefill, file attach). `#/signin` stays; sending while signed out
+opens the sign-in modal without losing the typed text.
 
-1. **Model that actually answered** (`provider:model`, bold mono).
-2. **Badge**: `free` (Zen pool, lime outline), `local` (Ollama, steel
-   outline), `your key` (connected provider, amber outline).
-3. **Latency** (total), **first token** (TTFT), **tok/s** (completion
-   tokens ÷ generation time, when usage is reported), **tokens**.
-4. **Hops**: the fallback chain. Each hop is a chip with a status dot;
-   failed hops are dimmed, struck through, and carry their reason
-   (`429`, `timeout`, `503`). Successful final hop is full-contrast.
+Where old pages went:
 
-Data sources, in priority order: `X-EasyDev-Model` / `X-EasyDev-Hops`
-response headers when the backend sends them; otherwise the streamed
-chunk's `model`/`usage` fields; latency/TTFT are always measured
-client-side. The strip appears immediately in a "routing…" state with a
-live timer, so waiting is also instrumented. The landing page demos the
-strip with three labelled sample scenarios (direct / cloud fallback /
-down to local) using real model ids from the provider catalog.
+| Old page | New place |
+|---|---|
+| chat, coding, team | the conversation itself |
+| sessions | sidebar |
+| files | attach in the composer |
+| terminal, git | `/run` in the conversation (approval card first) |
+| models | small model button in the composer (default: auto) |
+| connect, skills, settings, app, admin | one Settings modal, collapsible sections; admin only for admins |
+| features, docs, privacy, landing | two small links, Help and Privacy, inside Settings; the welcome page is the empty conversation |
 
-The strip is always `dir="ltr"` (model ids and numbers read left-to-right)
-even inside the RTL Persian UI; its labels localize.
+## Composer
+
+Multiline text, `+` (attach file, generate image, run command), model
+button, microphone when the browser supports it, send/stop. The user never
+picks a mode; detection is automatic:
+
+- Plain text or code → `POST /v1/chat/completions`, `stream:true`,
+  `model:"auto"` (`easydev-free-code` when the text contains code).
+- File (drag, paste, pick) → `POST /media/upload`, returned `context`
+  appended to the message.
+- «یه عکس از … بساز / بکش» or `/image` → `POST /media/generate-image`
+  `{prompt,width,height,model:"flux"}`; the returned `url` is fetched with
+  the Authorization header and shown as a blob. Ambiguous image requests
+  get a text answer with a «همین رو عکس کن» button instead.
+- `/run <command>` → approval card (run / cancel), then
+  `POST /terminal/run`; stdout, stderr and exit code are shown.
+- `@bot` → `POST /team/bots/{id}/messages`; approval cards decide via
+  `/team/approvals/{id}/decide`. `#channel` →
+  `POST /team/channels/{id}/messages`. Typing `@` or `#` opens the list.
+
+History auto-saves (`GET/POST /chat/sessions`,
+`POST /chat/sessions/{id}/messages`); there is no Save button. The title
+comes from the first message. Fork, share, export and undo live in the
+`⋯` menu above the conversation. Enter sends, Shift+Enter is a new line;
+on mobile Enter is a new line.
+
+## Messages
+
+- User message: light gray box. Answer: plain text, no bubble, no avatar.
+- Code: LTR, with copy and download buttons.
+- Under each answer one small line: model, latency, route (from the
+  `X-EasyDev-Model` and `X-EasyDev-Hops` headers); details expand on tap.
+  No fabricated numbers.
+- Errors say what happened and offer «دوباره» (retry). The user's text is
+  never cleared on failure.
+- Stop mid-stream uses `AbortController`; switching conversations never
+  pours an answer into the wrong one.
+- Markdown is rendered safely (escape first).
+
+## Team (MausBot capabilities, in this chat)
+
+Bots are contacts (`@` list), channels are `#`. Creating/editing a bot
+(role, instructions, model, memory, approval level) happens in a temporary
+side drawer. Approval cards cover every command or file write. A bot's
+files and terminal are in that conversation's `⋯` menu. Scheduled jobs and
+webhooks live in Settings → Routines, connected apps and engines (Claude
+Code, Codex, …) in Settings → Connections, with real status. Routine
+results arrive in the bot's conversation.
 
 ## Color
 
-Warm near-black, never pure black, never blue-gray. One sharp accent:
-acid lime. Status colors are muted, earthy versions of green/amber/red —
-they report state, they don't decorate.
+Black and white. Red is only for errors. The primary button is filled with
+the text color.
 
-| Token | Dark | Light (paper) | Use |
-|---|---|---|---|
-| `bg` | `#141210` | `#F4EFE3` | page |
-| `surface` | `#1C1915` | `#FCF9F1` | panels, cards |
-| `surface-2` | `#24201A` | `#EFE9DA` | raised rows, panel bars |
-| `inset` | `#0F0D0B` | `#ECE5D4` | inputs, code, route strip |
-| `border` | `#332E25` | `#DCD2BB` | hairlines |
-| `border-strong` | `#4C4536` | `#B7AB8E` | panel edges, controls |
-| `text` | `#EDE8DC` | `#221E15` | primary text |
-| `muted` | `#ACA28F` | `#655C49` | secondary text |
-| `faint` | `#8A8069` | `#6E6350` | labels, meta (≥4.5:1 on bg) |
-| `accent` | `#C8F542` | `#C8F542` | fills, ticks, primary buttons |
-| `on-accent` | `#1B2104` | `#1B2104` | text on accent |
-| `accent-text` | `#C8F542` | `#4E6B00` | accent as text/links (paper needs the darker ink) |
-| `ok` | `#93BC6E` | `#4E7A34` | healthy, success |
-| `warn` | `#D9A441` | `#96690F` | limited, unknown, your-key badge |
-| `err` | `#DE7A68` | `#B2442F` | failed hop, errors, down |
-| `info` | `#8FA9B8` | `#47697E` | local badge/dot only |
+| Token | Light | Dark |
+|---|---|---|
+| `bg` | `#FCFCFB` | `#101217` |
+| `text` | `#16181D` | `#E9EAEE` |
+| `muted` | `#666B73` | `#9A9FA9` |
+| `border` | `#E2E4E7` | `#282C35` |
+| `surface` | `#F2F3F4` | `#191C23` |
+| `err` | `#B3261E` | `#F2B8B5` |
 
-Rules:
+## Typography and shape
 
-- **One accent.** Lime means "live / primary / measured". If everything is
-  lime, nothing is. Status colors appear only as dots, badges and error
-  text — never as fills or backgrounds (offline banner excepted).
-- No gradients (the only one in the codebase is the neutral skeleton
-  shimmer), no glow, no glass, no drop shadows except one soft panel
-  shadow for floating surfaces (chat panel, picker popover, toast).
-- Contrast: body text ≥ 7:1, muted ≥ 5.7:1, faint ≥ 4.5:1 in both themes
-  (verified numerically; see `docs/DESIGN-LOG.md`).
+- Vazirmatn 400 / 500 / 700. JetBrains Mono only for code (and model ids).
+  Body text 16px.
+- Corners 6px. Shadow only for menus and modals.
+- Full RTL with logical properties. Code and model names are LTR.
+- Mobile 390px: no horizontal scroll, composer above the keyboard,
+  targets at least 44px.
+- Accessibility: full keyboard operation, visible focus, `aria-live` for
+  answers, `prefers-reduced-motion` respected.
 
-## Typography
+## Forbidden
 
-Persian-first. **Vazirmatn** (400/500/700/800) for UI text, **JetBrains
-Mono** (400/600/700) for anything measured or machine-named: model ids,
-numbers, code, the route strip, kickers. Loaded from Google Fonts with
-Tahoma/system fallback so the page works fully offline-ish and in
-restricted networks.
+Gradients, glow, purple, emoji as icons, three-card rows, eyebrow labels
+above headings, 01/02 numbering, entry animations, fabricated claims or
+statistics.
 
-- Scale: 11 / 12 / 13 / 14 / 16 (base) / 18 / 22 / 28 / 40 (hero, fluid).
-- Numbers are always tabular (`font-variant-numeric: tabular-nums`);
-  Persian numerals in fa UI copy, Latin numerals inside the route strip
-  and code.
-- Headings are tight (line-height 1.35), body is generous (1.75 — Persian
-  needs the air). Weight does the hierarchy work; size jumps are small.
+## Cyrus scene
 
-## Spacing, radii, layout
-
-- Spacing scale: 4 / 8 / 12 / 16 / 24 / 32 / 48 / 72.
-- Radii are small and instrumental: 4 (chips, strip), 6 (controls),
-  10 (panels). Pills only for badges/status. No `rounded-2xl` cards.
-- Content max-width 1180px. **Editorial asymmetry**: landing and section
-  heads use a 5fr/7fr split (statement / evidence), feature lists are
-  numbered spec rows with hairline rules — never a 3-column card grid.
-- Dense but breathable: tables and list rows over cards; cards only where
-  a surface genuinely groups controls.
-- Full RTL: logical properties (`margin-inline-start`, `padding-inline`)
-  everywhere; `dir="ltr"` islands only for code, model ids, URLs, the
-  route strip.
-
-## Components
-
-- **Header**: wordmark in mono with a 10px lime square tick (the only
-  "logo"), text nav with a 2px lime underline for the current page,
-  language + theme toggles. Mobile: hamburger → stacked nav.
-- **Buttons**: primary = lime fill, dark text; secondary = surface with
-  strong border; ghost = text only; danger = red text. 1px borders, 6px
-  radius, bold 14px. Press = 1px translate.
-- **Inputs**: inset background, hairline border, lime focus ring
-  (3px wash + border). Labels are 13px muted above the field.
-- **Segmented control**: inset track, selected segment gets surface fill
-  + 2px lime underline (auth tabs, demo scenarios, theme/language).
-- **Model picker**: custom listbox grouped **Connected (your key) / Free
-  (Zen) / Local**, each row with a health dot (ok/warn/err), mono model
-  id, muted sub-line (resolves-to / status detail), and badge. Esc and
-  outside-click close it.
-- **Tables**: hairline rows, 12px faint headers, mono ids, health dot
-  before provider names. Wide tables scroll horizontally inside their
-  wrap — the page never scrolls sideways.
-- **Stat grid**: hairline-divided cells (1px gaps over border color),
-  big mono numbers, 12px faint labels, quota meter in lime (amber >85%).
-- **States**: skeleton shimmer while loading; dashed-border empty states
-  with icon + one-line explanation + action; error states with the real
-  error message in mono and a retry button; offline banner + auto-recover
-  toast. Honest status everywhere: a provider is "connected" only when a
-  real test said so, with `statusDetail` and last-checked time shown.
-- **Icons**: inline SVG sprite, Lucide-style paths, **one stroke width
-  (1.5)**, round caps, `currentColor`. No emoji icons anywhere.
-
-## Motion
-
-120–240ms, `cubic-bezier(.2,.7,.2,1)` ease-out. View entry is a 6px rise
-+ fade; hovers are color-only; the demo types and resolves hops
-sequentially. `prefers-reduced-motion` collapses all of it to instant.
-Nothing bounces, nothing glows, nothing loops except the pending-hop dot
-and the streaming caret.
-
-## Voice
-
-Persian micro-copy is short and direct — a colleague, not a marketer:
-«هر جواب می‌گه از کجا اومد.» «کلید تو، اولویت تو.» Errors say what
-happened and what to do («ورود با گوگل روی این سرور تنظیم نشده… با ایمیل
-ادامه بده»). English is a full parity translation, same register, not a
-literal gloss. Numbers and model names are never translated. Sample/demo
-data is always labelled as sample («داده نمونه»).
-
-## Forbidden list (self-check on every change)
-
-No purple/indigo anything · no gradients (except skeleton shimmer) · no
-glassmorphism · no glowing orbs · no emoji icons · no sparkle icons · no
-rounded-2xl 3-column card grid · no pure black / blue-gray base · no
-second accent color · no fake status (a green dot must be measured).
+The tomb-and-kings canvas code is kept unchanged. It shows only in the
+empty conversation, below the composer (reachable by scrolling), never in
+the middle of a conversation, and its animation loop stops while hidden.

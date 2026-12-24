@@ -11,30 +11,39 @@ import { Engine } from "../../core/src/engine.ts";
 import { loadCommands, expandCommand } from "../../core/src/extensions.ts";
 import { loadProviders } from "../../core/src/providers.ts";
 import { walk } from "../../core/src/tools.ts";
-import { displayLine, hasRTL, textWidth, mouseEnabled, InputTokenizer } from "./term.ts";
-export { displayLine, displayText, shapeArabic, mouseEnabled, InputTokenizer } from "./term.ts";
+import { displayLine, hasRTL, textWidth, mouseEnabled, InputTokenizer, colorEnabled, frameWidth, statusLine, collapsedToolLine, fuzzyMatch } from "./term.ts";
+export { displayLine, displayText, shapeArabic, mouseEnabled, InputTokenizer, colorEnabled, frameWidth, statusLine, collapsedToolLine, fuzzyMatch } from "./term.ts";
 
+// Monochrome by design: grayscale accents only. Color is reserved for
+// diff +/- lines (and errors); NO_COLOR / TERM=dumb removes even that.
 export const THEMES: Record<string, { accent: string; muted: string; bg: string }> = {
-  dark: { accent: "\x1b[38;5;149m", muted: "\x1b[38;5;245m", bg: "" },
-  light: { accent: "\x1b[34m", muted: "\x1b[37m", bg: "" },
-  matrix: { accent: "\x1b[32m", muted: "\x1b[90m", bg: "" },
-  sunset: { accent: "\x1b[35m", muted: "\x1b[90m", bg: "" },
+  dark: { accent: "\x1b[38;5;255m", muted: "\x1b[38;5;245m", bg: "" },
+  light: { accent: "\x1b[38;5;16m", muted: "\x1b[38;5;240m", bg: "" },
+  mono: { accent: "", muted: "\x1b[2m", bg: "" },
 };
-export const SLASH_COMMANDS = ["/help", "/init", "/models", "/agents", "/sessions", "/new", "/undo", "/redo",
-  "/compact", "/share", "/unshare", "/export", "/themes", "/editor", "/details", "/thinking", "/connect", "/exit"];
+export const SLASH_COMMANDS = ["/help", "/init", "/models", "/agents", "/sessions", "/resume", "/new", "/clear", "/undo", "/redo",
+  "/compact", "/share", "/unshare", "/export", "/themes", "/editor", "/details", "/thinking", "/connect",
+  "/status", "/cost", "/diff", "/doctor", "/tools", "/skills", "/mcp", "/permissions", "/config", "/commands", "/exit"];
 const SLASH_DESC: Record<string, string> = {
   "/help": "show commands & shortcuts", "/init": "create AGENTS.md", "/models": "switch model",
   "/agents": "switch agent", "/sessions": "resume a session", "/new": "new session",
   "/undo": "undo last change", "/redo": "redo", "/compact": "compact context",
   "/share": "share session", "/unshare": "unshare", "/export": "export markdown",
-  "/themes": "cycle theme", "/editor": "compose in $EDITOR", "/details": "toggle tool details",
+  "/themes": "cycle theme", "/editor": "compose in $EDITOR", "/details": "expand/collapse tool output",
+  "/resume": "resume a previous session", "/clear": "clear and start fresh", "/status": "model, tokens, cost, session",
+  "/cost": "token usage and cost", "/diff": "working-tree diff", "/doctor": "diagnose install/config",
+  "/tools": "list built-in tools", "/skills": "list discovered skills", "/mcp": "list MCP servers",
+  "/permissions": "effective permission rules", "/config": "effective config (redacted)", "/commands": "list slash commands",
   "/thinking": "toggle thinking", "/connect": "connect a provider", "/exit": "quit",
 };
 
 // ---------- ANSI helpers ----------
-const R = "\x1b[0m", B = "\x1b[1m", DIM = "\x1b[2m";
-const GREEN = "\x1b[38;5;114m", RED = "\x1b[38;5;203m", YEL = "\x1b[38;5;221m";
-const CYAN = "\x1b[38;5;81m", MAG = "\x1b[38;5;176m", WHITE = "\x1b[38;5;255m";
+const COLOR = colorEnabled(process.env, Boolean(process.stdout.isTTY));
+const c = (code: string) => (COLOR ? code : "");
+const R = c("\x1b[0m"), B = c("\x1b[1m"), DIM = c("\x1b[2m");
+// Grayscale UI; green/red survive only for diff +/- and errors.
+const GREEN = c("\x1b[32m"), RED = c("\x1b[31m"), YEL = c("\x1b[38;5;245m");
+const CYAN = c("\x1b[38;5;250m"), WHITE = c("\x1b[38;5;255m");
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 export const visWidth = (s: string) => textWidth(strip(s));
 function pad(s: string, w: number): string {
@@ -65,16 +74,16 @@ export function wrapText(text: string, width: number): string[] {
   }
   return lines;
 }
-export function renderMarkdown(text: string, accent = "\x1b[36m"): string {
+export function renderMarkdown(text: string, accent = ""): string {
+  if (!colorEnabled(process.env, Boolean(process.stdout.isTTY))) return text;
   return text
-    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, _lang, code) => `\x1b[90m${code}\x1b[0m`)
+    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, _lang, code) => `\x1b[2m${code}\x1b[0m`)
     .replace(/^# (.*)$/gm, `${accent}\x1b[1m$1\x1b[0m`)
     .replace(/\*\*([^*]+)\*\*/g, "\x1b[1m$1\x1b[0m")
-    .replace(/`([^`]+)`/g, "\x1b[33m$1\x1b[0m");
+    .replace(/`([^`]+)`/g, "\x1b[1m$1\x1b[0m");
 }
 export function fuzzyFiles(files: string[], query: string): string[] {
-  const q = query.toLowerCase();
-  return files.filter((f) => f.toLowerCase().includes(q)).slice(0, 10);
+  return files.filter((f) => fuzzyMatch(query, f)).slice(0, 10);
 }
 /** Colorize one diff/output line (+green / -red / @@ cyan). */
 export function diffLine(line: string): string {
@@ -103,10 +112,10 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
   let agentName = opts.agent ?? "build";
   let modelRef = opts.model;
   let themeName = engine.config.theme ?? "dark";
-  let details = true, thinking = false;
+  let details = false, thinking = false; // tool output collapsed by default
   let session = opts.sessionID ? engine.store.getSession(opts.sessionID) : undefined;
   if (!session) session = engine.store.createSession(directory, agentName, opts.model);
-  const theme = () => THEMES[themeName] ?? THEMES.dark;
+  const theme = () => COLOR ? (THEMES[themeName] ?? THEMES.dark) : { accent: "", muted: "", bg: "" };
   const accent = () => theme().accent, muted = () => theme().muted;
   const primaries = engine.agents.filter((a) => a.mode !== "subagent").map((a) => a.name);
   const customCmds = () => loadCommands(directory, engine.config);
@@ -127,7 +136,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
   let quit = false, lastCtrlC = 0;
   const files = () => { try { return walk(directory); } catch { return []; } };
 
-  const modelLabel = () => modelRef ?? engine.store.getSession(session!.id)?.model ?? engine.config.model ?? "zen/easydev-free-code";
+  const modelLabel = () => modelRef ?? engine.store.getSession(session!.id)?.model ?? engine.config.model ?? "easydev/easydev-free-code";
   const agentLabel = () => agentName.charAt(0).toUpperCase() + agentName.slice(1);
 
   // ---------- frame rendering ----------
@@ -160,6 +169,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
         muted() + "╰" + "─".repeat(width - 2) + "╯" + R, ""];
     }
     if (b.kind === "tool") {
+      if (!details) return [muted() + displayLine(trunc(collapsedToolLine(Boolean(b.done), b.title ?? "tool", b.text, b.output), width)) + R, ""];
       const head = `${b.done ? GREEN + "✓" : YEL + "◐"}${R} ${B}${b.title ?? "tool"}${R} ${muted()}${displayLine(trunc(b.text, width - 14))}${R}`;
       const lines = [head];
       if (details && b.output) {
@@ -207,14 +217,16 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
     }
     const m = input.slice(0, cursor).match(/@([\w./-]*)$/);
     if (m) {
-      const items = fuzzyFiles(files(), m[1]).map((f) => ({ label: "@" + f, value: f }));
+      const agents = engine.agents.filter((a) => fuzzyMatch(m[1], a.name))
+        .map((a) => ({ label: "@" + a.name, hint: `agent — ${a.description}`, value: a.name }));
+      const items = [...agents, ...fuzzyFiles(files(), m[1]).map((f) => ({ label: "@" + f, hint: "file", value: f }))].slice(0, 10);
       return items.length ? { items, kind: "file" } : null;
     }
     return null;
   }
 
   function frame(): string {
-    const W = Math.max(40, process.stdout.columns || 80);
+    const W = frameWidth(process.stdout.columns);
     const H = Math.max(12, process.stdout.rows || 24);
     const sideW = W >= 104 ? 30 : 0;
     const mainW = W - sideW - (sideW ? 3 : 2);
@@ -222,7 +234,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
     const boxH = Math.min(6, Math.max(3, inputLines.length + 2));
     const menu = picker ? null : menuItems();
     const menuH = menu ? Math.min(8, menu.items.length) + 2 : 0;
-    const bodyH = H - boxH - menuH - 3; // status + footer + gap
+    const bodyH = H - boxH - menuH - 2; // status line + gap
     const lines: string[] = [];
 
     // ---- body: logo home or messages ----
@@ -280,20 +292,23 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
     // ---- status + footer ----
     const s = engine.store.getSession(session!.id)!;
     const branch = (() => { try { return readFileSync(join(directory, ".git/HEAD"), "utf8").trim().replace("ref: refs/heads/", ""); } catch { return ""; } })();
-    lines.push(pad(` ${accent()}●${R} ${B}easy_dev${R} ${muted()}${basename(directory)}${branch ? " ⎇ " + branch : ""} · ${agentLabel()} · ${modelLabel()}${R}`, W));
-    lines.push(pad(muted() + ` tab agent · ctrl+p commands · ctrl+n new · /models · pgup/pgdn scroll · ctrl+c ${busy ? "interrupt" : "exit"}   ${s.inputTokens + s.outputTokens} tok · $${s.cost.toFixed(4)}` + R, W));
+    lines.push(pad(" " + muted() + statusLine({ dir: basename(directory), branch, agent: agentLabel(),
+      model: modelLabel(), tokens: s.inputTokens + s.outputTokens, cost: s.cost }, W - 1) + R, W));
 
     // ---- picker / modal overlay (drawn over body area) ----
     if (picker || modal) {
       const items = picker ? picker.items.filter((i) => i.label.toLowerCase().includes(picker!.query.toLowerCase())) : [];
       const rows = modal ? modal.options.map((o, i) => `${i + 1}. ${o}`) : items.slice(0, 10).map((i) => i.label + (i.hint ? "  " + i.hint : ""));
       const title = modal ? modal.title : picker!.title + (picker!.query ? `  /${picker!.query}` : "");
-      const ow = Math.min(W - 8, Math.max(44, ...rows.map((r) => visWidth(r) + 6), visWidth(title) + 6));
-      const oh = rows.length + (modal ? 4 : 3);
+      const bodyLines = modal ? modal.body.split("\n").slice(0, Math.max(1, H - rows.length - 6)) : [];
+      const ow = Math.min(W - 4, Math.max(44, ...rows.map((r) => visWidth(r) + 6), visWidth(title) + 6,
+        ...bodyLines.map((r) => Math.min(visWidth(r), W - 10) + 4)));
+      const oh = rows.length + bodyLines.length + (modal ? 3 : 3);
       const x = Math.floor((W - ow) / 2), y = Math.max(1, Math.floor((H - oh) / 2));
       const overlay: string[] = [accent() + "╭" + "─".repeat(ow - 2) + "╮" + R,
         accent() + "│ " + R + B + pad(displayLine(trunc(title, ow - 4)), ow - 4) + accent() + " │" + R];
-      if (modal) overlay.push(accent() + "│ " + R + pad(displayLine(trunc(modal.body, ow - 4)), ow - 4) + accent() + " │" + R);
+      for (const bl of bodyLines)
+        overlay.push(accent() + "│ " + R + pad(diffLine(trunc(bl, ow - 4)), ow - 4) + accent() + " │" + R);
       rows.forEach((r, i) => {
         const sel = picker ? i === picker.idx : false;
         overlay.push(accent() + "│" + R + (sel ? accent() + B + " ▸ " : "   ") + pad(displayLine(trunc(r, ow - 6)), ow - 6) + accent() + "│" + R);
@@ -306,6 +321,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
 
   let renderQueued = false;
   function render() {
+    if (!process.stdout.isTTY) return; // line mode: no frame painting
     if (renderQueued) return;
     renderQueued = true;
     setTimeout(() => {
@@ -313,11 +329,11 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
       process.stdout.write("\x1b[H" + frame() + "\x1b[J");
       // place cursor in input box
       const H = Math.max(12, process.stdout.rows || 24);
-      const W = Math.max(40, process.stdout.columns || 80);
+      const W = frameWidth(process.stdout.columns);
       const sideW = W >= 104 ? 30 : 0, mainW = W - sideW - (sideW ? 3 : 2);
       const before = input.slice(0, cursor);
       const bl = wrapText(before, mainW - 4);
-      const row = H - 2 - Math.min(6, Math.max(3, wrapText(input, mainW - 4).length + 2)) + 1 + Math.min(bl.length - 1, 3);
+      const row = H - 1 - Math.min(6, Math.max(3, wrapText(input, mainW - 4).length + 2)) + 1 + Math.min(bl.length - 1, 3);
       const curLine = wrapText(input, mainW - 4)[Math.min(bl.length - 1, 3)] ?? "";
       const beforeW = visWidth(bl[bl.length - 1] ?? "");
       const col = hasRTL(curLine)
@@ -343,15 +359,17 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
       (v) => { agentName = v; sys(`agent → ${v}`); });
   }
   function pickSession() {
-    openPicker("Sessions", engine.store.listSessions(directory).map((s) => ({ label: s.title || s.id, hint: s.id, value: s.id })),
+    openPicker("Resume session", engine.store.listSessions(directory).map((s) => ({
+        label: s.title || s.id, hint: `${s.model ?? "easydev/easydev-free-code"} · ${s.inputTokens + s.outputTokens} tok`, value: s.id })),
       (v) => {
         const s = engine.store.getSession(v); if (!s) return;
         session = s; agentName = s.agent; modelRef = s.model; blocks.length = 0;
         for (const m of engine.store.messages(s.id)) {
           if (m.role === "user") blocks.push({ kind: "user", text: m.content });
           else if (m.role === "assistant" && m.content) blocks.push({ kind: "assistant", text: m.content });
+          else if (m.role === "tool") blocks.push({ kind: "tool", text: "", title: (m.toolCalls as { name?: string })?.name ?? "tool", output: m.content, done: true });
         }
-        todos = engine.store.getTodos(s.id) ?? []; render();
+        todos = engine.store.getTodos(s.id) ?? []; sys(`resumed ${s.title || s.id}`); render();
       });
   }
   function palette() {
@@ -360,6 +378,13 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
   }
 
   async function send(text: string, agent?: string, model?: string): Promise<void> {
+    // @agent mention routes this prompt to that agent (mention stripped);
+    // @path still attaches the file below.
+    if (!agent) {
+      const mention = text.match(/(?:^|\s)@([\w-]+)/);
+      const target = mention && engine.agents.find((a) => a.name === mention[1]);
+      if (target) { agent = target.name; text = text.replace(`@${target.name}`, "").trim() || text; }
+    }
     let prompt = text;
     for (const match of text.matchAll(/@([\w./-]+)/g)) {
       const path = join(directory, match[1]);
@@ -373,8 +398,8 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
     try {
       const result = await engine.prompt(session!.id, prompt, {
         agent: agent ?? agentName, model: model ?? modelRef, signal: abort.signal,
-        ask: (tool, target) => new Promise((resolve) =>
-          modal = { title: "Permission required", body: `${tool}  ${target}`, options: ["Allow once (y)", "Always allow (a)", "Reject (n)"],
+        ask: (tool, target, detail) => new Promise((resolve) =>
+          modal = { title: `Allow ${tool}?`, body: detail ?? `${tool}  ${target}`, options: ["Allow once (y)", "Always allow (a)", "Reject (n)"],
             resolve: (v) => resolve(v.startsWith("Always") ? "always" : v.startsWith("Allow") ? "once" : "reject") }),
         askQuestion: (q, options) => new Promise((resolve) =>
           modal = { title: "Question", body: q, options, resolve }),
@@ -411,10 +436,32 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
     try {
       if (line === "/exit" || line === "/quit") { quit = true; return; }
       if (line === "/help") sys(allSlash().map((c) => `${c} — ${SLASH_DESC[c] ?? ""}`).join("\n") +
-        "\ntab switch agent · ctrl+p palette · ctrl+n new · @file attach · !shell · alt+enter newline · pgup/pgdn scroll · esc interrupt");
+        "\ntab switch agent · ctrl+p palette · ctrl+n new · ctrl+o tool details · @file/@agent · !shell · alt+enter newline · pgup/pgdn scroll · esc interrupt");
       else if (line === "/models") pickModel();
       else if (line === "/agents") pickAgent();
-      else if (line === "/sessions") pickSession();
+      else if (line === "/sessions" || line === "/resume") pickSession();
+      else if (line === "/clear") { session = engine.store.createSession(directory, agentName, modelRef); blocks.length = 0; todos = []; render(); }
+      else if (line === "/status") { const s = engine.store.getSession(session!.id)!;
+        sys(`model ${modelLabel()} · agent ${agentLabel()} · ${s.inputTokens + s.outputTokens} tok · $${s.cost.toFixed(4)}\nsession ${s.id} — ${s.title}\ndirectory ${directory}`); }
+      else if (line === "/cost") { const st = engine.store.stats();
+        sys(`${st.sessions} sessions · ${st.messages} messages · ${st.inputTokens + st.outputTokens} tokens (${st.inputTokens} in / ${st.outputTokens} out) · $${st.cost.toFixed(4)}`); }
+      else if (line === "/diff") sys((await engine.snapshots.diff()) || "(no changes)");
+      else if (line === "/doctor") { const { collectDoctorReport, formatDoctorReport } = await import("../../core/src/doctor.ts");
+        sys(formatDoctorReport(await collectDoctorReport(directory))); }
+      else if (line === "/tools") { const { builtinTools } = await import("../../core/src/tools.ts");
+        sys(builtinTools().map((t) => `${t.name} — ${t.description}`).join("\n")); }
+      else if (line === "/skills") { const { discoverSkills } = await import("../../core/src/extensions.ts");
+        const sk = discoverSkills(directory);
+        sys(sk.length ? sk.map((s) => `${s.name} — ${s.description}`).join("\n") : "No skills discovered (.easydev/skill, .claude/skills, .agents/skills)."); }
+      else if (line === "/mcp") { const mcp = Object.entries(engine.config.mcp ?? {});
+        sys(mcp.length ? mcp.map(([n, c]) => `${n} ${c.type} ${c.enabled === false ? "disabled" : "enabled"}`).join("\n")
+          : "No MCP servers configured. Add with `easydev mcp add <name> <command...>`"); }
+      else if (line === "/permissions") { const { effectivePermissions } = await import("../../core/src/doctor.ts");
+        const { agent, rules } = effectivePermissions(directory, agentName, engine.config);
+        sys(`permissions for ${agent}:\n` + Object.entries(rules).map(([t, r]) => `${t} ${typeof r === "string" ? r : JSON.stringify(r)}`).join("\n")); }
+      else if (line === "/config") { const { redactConfig } = await import("../../core/src/doctor.ts");
+        sys(JSON.stringify(redactConfig(engine.config), null, 2)); }
+      else if (line === "/commands") sys(allSlash().map((c) => `${c} — ${SLASH_DESC[c] ?? ""}`).join("\n"));
       else if (line === "/themes") { const n = Object.keys(THEMES); themeName = n[(n.indexOf(themeName) + 1) % n.length]; sys(`theme → ${themeName}`); }
       else if (line === "/details") { details = !details; sys(`tool details ${details ? "on" : "off"}`); }
       else if (line === "/thinking") { thinking = !thinking; sys(`thinking ${thinking ? "on" : "off"}`); }
@@ -426,7 +473,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
       else if (line === "/unshare") { engine.store.unshare(session!.id); sys("unshared"); }
       else if (line === "/export") sys(engine.store.exportSession(session!.id, "markdown"));
       else if (line === "/init") { const { initAgentsFile } = await import("../../core/src/snapshot.ts"); sys(await initAgentsFile(directory)); }
-      else if (line === "/connect") sys("Connect a provider: run `easydev auth login <provider>` or set its API key env var. Zen free models need no key.");
+      else if (line === "/connect") sys("Free models: `easydev auth login easydev` with a personal edz_ key from the website settings. Other providers: `easydev auth login <provider>` or set its API key env var.");
       else if (line === "/editor") {
         const tmp = join(directory, ".easydev-prompt.txt");
         await new Promise<void>((res) => {
@@ -440,7 +487,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
       else if (line.startsWith("!")) {
         blocks.push({ kind: "user", text: line });
         const out = await new Promise<string>((res) => {
-          const p = spawn("bash", ["-lc", line.slice(1)], { cwd: directory });
+          const p = process.platform === "win32" ? spawn("cmd", ["/c", line.slice(1)], { cwd: directory }) : spawn("bash", ["-lc", line.slice(1)], { cwd: directory });
           let buf = ""; p.stdout.on("data", (d) => buf += d); p.stderr.on("data", (d) => buf += d);
           p.on("close", () => res(buf)); p.on("error", (e) => res(String(e)));
         });
@@ -512,7 +559,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
         const k = s.toLowerCase();
         const idx = k === "y" ? 0 : k === "a" ? 1 : k === "n" || s === "\x1b" ? modal.options.length - 1
           : /^[1-9]$/.test(k) ? Number(k) - 1 : -1;
-        if (idx >= 0 && modal.options[idx]) { const m = modal; modal = null; m.resolve(m.options[idx]); render(); }
+        if (idx >= 0 && modal.options[idx]) { const m = modal; modal = null; if (s === "\x1b") abort?.abort(); m.resolve(m.options[idx]); render(); }
         return;
       }
       if (picker) {
@@ -546,6 +593,7 @@ export async function runTui(directory: string, opts: { sessionID?: string; mode
           break;
         }
         case "\x10": palette(); break; // ctrl+p
+        case "\x0f": details = !details; break; // ctrl+o expand/collapse tool output
         case "\x0e": void handleLine("/new"); break; // ctrl+n
         case "\x0c": scrollBack = 0; break; // ctrl+l
         case "\x01": cursor = 0; break;

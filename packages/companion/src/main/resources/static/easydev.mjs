@@ -6000,20 +6000,24 @@ class PermissionGate {
   rules;
   root;
   ask;
+  signal;
   always = new Set;
-  constructor(rules, root, ask) {
+  constructor(rules, root, ask, signal) {
     this.rules = rules;
     this.root = root;
     this.ask = ask;
+    this.signal = signal;
   }
-  async check(tool, target = "", pathArg) {
+  async check(tool, target = "", pathArg, detail) {
+    if (this.signal?.aborted)
+      return { ok: false, reason: "Interrupted" };
     if (pathArg) {
       const abs = resolve(this.root, pathArg);
       if (abs !== resolve(this.root) && !abs.startsWith(resolve(this.root) + sep)) {
         const d = evaluate(this.rules, "external_directory", abs);
         if (d === "deny")
           return { ok: false, reason: `Path outside project root denied: ${pathArg}` };
-        if (d === "ask" && !await this.prompt("external_directory", abs))
+        if (d === "ask" && !await this.prompt("external_directory", abs, detail))
           return { ok: false, reason: "User rejected access outside project root" };
       }
     }
@@ -6025,14 +6029,19 @@ class PermissionGate {
       return { ok: true };
     if (decision === "deny")
       return { ok: false, reason: `Permission denied by config: ${tool} ${target}` };
-    if (await this.prompt(tool, target))
+    if (await this.prompt(tool, target, detail))
       return { ok: true };
     return { ok: false, reason: `User rejected: ${tool} ${target}` };
   }
-  async prompt(tool, target) {
+  async prompt(tool, target, detail) {
     if (!this.ask)
       return false;
-    const answer = await this.ask(tool, target);
+    if (this.signal?.aborted)
+      return false;
+    const answer = this.signal ? await Promise.race([
+      this.ask(tool, target, detail),
+      new Promise((res) => this.signal.addEventListener("abort", () => res("reject"), { once: true }))
+    ]) : await this.ask(tool, target, detail);
     if (answer === "always") {
       this.always.add(`${tool}:${target}`);
       return true;
@@ -6040,10 +6049,28 @@ class PermissionGate {
     return answer === "once";
   }
 }
-var PLAN_PERMISSIONS, BUILD_PERMISSIONS;
+var PLAN_PERMISSIONS, SAFE_BASH, BUILD_PERMISSIONS;
 var init_permissions = __esm(() => {
-  PLAN_PERMISSIONS = { edit: "ask", write: "ask", multiedit: "ask", patch: "ask", bash: { "*": "ask", "git status*": "allow", "git diff*": "allow", "git log*": "allow", "ls*": "allow", "cat *": "allow" } };
-  BUILD_PERMISSIONS = { "*": "allow", bash: { "*": "allow", "rm -rf *": "ask", "sudo *": "ask", "git push*": "ask" }, external_directory: "ask" };
+  PLAN_PERMISSIONS = { edit: "ask", write: "ask", multiedit: "ask", patch: "ask", bash: { "*": "ask", "git status*": "allow", "git diff*": "allow", "git log*": "allow", "ls*": "allow", pwd: "allow", "cat *": "allow" } };
+  SAFE_BASH = {
+    "*": "ask",
+    "git status*": "allow",
+    "git diff*": "allow",
+    "git log*": "allow",
+    "ls*": "allow",
+    pwd: "allow",
+    "cat *": "allow",
+    "echo *": "allow"
+  };
+  BUILD_PERMISSIONS = {
+    "*": "allow",
+    edit: "ask",
+    write: "ask",
+    multiedit: "ask",
+    patch: "ask",
+    bash: { ...SAFE_BASH, "rm -rf *": "ask", "sudo *": "ask", "git push*": "ask" },
+    external_directory: "ask"
+  };
 });
 
 // packages/core/src/agents.ts
@@ -6354,6 +6381,8 @@ function resolveKey(provider, configKey) {
   for (const env of provider.env)
     if (process.env[env])
       return process.env[env];
+  if (provider.keylessEnv && ["true", "1", "yes"].includes((process.env[provider.keylessEnv] ?? "").trim().toLowerCase()))
+    return "keyless";
   if (["ollama", "lmstudio", "llamacpp", "vllm", "mock"].includes(provider.id))
     return "local";
   return;
@@ -6379,6 +6408,9 @@ function loadProviders(custom = {}) {
     }
   } catch {}
   const byId = new Map(list.map((p) => [p.id, { ...p }]));
+  for (const p of BUILTIN_PROVIDERS)
+    if (!byId.has(p.id))
+      byId.set(p.id, { ...p });
   for (const [id, over] of Object.entries(custom)) {
     const base = byId.get(id) ?? { id, name: id, kind: "openai", env: [], models: [] };
     byId.set(id, { ...base, ...over, id });
@@ -6402,7 +6434,7 @@ function findModel(providers, ref) {
 function costOf(model, inputTokens, outputTokens) {
   return inputTokens / 1e6 * model.inputCost + outputTokens / 1e6 * model.outputCost;
 }
-var m = (id, context = 128000, ic = 0, oc = 0) => ({ id, name: id, context, inputCost: ic, outputCost: oc, toolCall: true }), oa = (id, name, baseURL, env, models) => ({ id, name, kind: "openai", baseURL, env: [env], models }), OPENAI_COMPAT, BUILTIN_PROVIDERS, extra;
+var m = (id, context = 128000, ic = 0, oc = 0) => ({ id, name: id, context, inputCost: ic, outputCost: oc, toolCall: true }), oa = (id, name, baseURL, env, models) => ({ id, name, kind: "openai", baseURL, env: [env], models }), OPENAI_COMPAT, EASYDEV_MODELS, BUILTIN_PROVIDERS, extra, FREE_NOTES;
 var init_providers = __esm(() => {
   OPENAI_COMPAT = [
     ["openai", "OpenAI", "https://api.openai.com/v1", "OPENAI_API_KEY", "gpt-5"],
@@ -6482,14 +6514,87 @@ var init_providers = __esm(() => {
     ["gitee", "Gitee AI", "https://ai.gitee.com/v1", "GITEE_API_KEY", "DeepSeek-V3"],
     ["modelscope", "ModelScope", "https://api-inference.modelscope.cn/v1", "MODELSCOPE_API_KEY", "deepseek-ai/DeepSeek-V3"]
   ];
+  EASYDEV_MODELS = [
+    m("easydev-free-code", 128000),
+    m("easydev-free-fast", 128000),
+    m("easydev-free-vision", 128000),
+    m("easydev-free-reasoning", 128000),
+    m("auto", 128000),
+    m("easydev-local", 32768)
+  ];
   BUILTIN_PROVIDERS = [
     {
-      id: "zen",
-      name: "Easy Dev Zen (free)",
+      id: "easydev",
+      name: "Easy Dev (free)",
       kind: "openai",
       baseURL: "https://easy-dev.aivern.online/v1",
-      env: ["EASYDEV_ZEN_KEY"],
-      models: [m("easydev-free-code", 128000), m("easydev-free-fast", 128000), m("auto", 128000), m("easydev-local", 32768)]
+      env: ["EASYDEV_API_KEY", "EASYDEV_ZEN_KEY"],
+      models: EASYDEV_MODELS,
+      free: true,
+      note: "Free models via your personal edz_ key (website settings). Daily token quota applies to regular accounts."
+    },
+    {
+      id: "zen",
+      name: "Easy Dev Zen (free, legacy alias of easydev)",
+      kind: "openai",
+      baseURL: "https://easy-dev.aivern.online/v1",
+      env: ["EASYDEV_ZEN_KEY", "EASYDEV_API_KEY"],
+      models: EASYDEV_MODELS,
+      free: true,
+      note: "Legacy alias of the easydev provider; prefer easydev/<model>."
+    },
+    {
+      id: "zai",
+      name: "Z.ai (GLM, free flash models)",
+      kind: "openai",
+      baseURL: "https://api.z.ai/api/paas/v4",
+      env: ["ZAI_API_KEY"],
+      models: [m("glm-4.7-flash"), m("glm-4.5-flash"), m("glm-4.6v-flash")],
+      free: true,
+      note: "GLM flash models are priced Free; other GLM models on the same key are billed."
+    },
+    {
+      id: "kilo",
+      name: "Kilo AI Gateway (free models)",
+      kind: "openai",
+      baseURL: "https://ai-gateway.kilo.ai/api/v1",
+      env: ["KILO_API_KEY"],
+      models: [m("kilo-auto/free")],
+      free: true,
+      keylessEnv: "KILO_KEYLESS_ENABLED",
+      note: "Anonymous free models are per-IP limited and free routes may log prompts/outputs. Keyless use needs KILO_KEYLESS_ENABLED=true."
+    },
+    {
+      id: "ovh",
+      name: "OVHcloud AI Endpoints",
+      kind: "openai",
+      baseURL: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+      env: ["OVH_API_KEY"],
+      models: [m("gpt-oss-20b"), m("Meta-Llama-3_3-70B-Instruct")],
+      free: true,
+      keylessEnv: "OVH_KEYLESS_ENABLED",
+      note: "Anonymous tier is 2 requests/min per IP per model; keyed chat is billed per token. Keyless use needs OVH_KEYLESS_ENABLED=true."
+    },
+    {
+      id: "aihorde",
+      name: "AI Horde (keyless community)",
+      kind: "openai",
+      baseURL: "https://oai.aihorde.net/v1",
+      env: ["AIHORDE_API_KEY"],
+      models: [m("koboldcpp/Meta-Llama-3.1-8B-Instruct")],
+      free: true,
+      keylessEnv: "AIHORDE_KEYLESS_ENABLED",
+      note: "Prompts are served by volunteer workers: never send personal/confidential data. Keyless use needs AIHORDE_KEYLESS_ENABLED=true."
+    },
+    {
+      id: "freellmapi",
+      name: "FreeLLMAPI (local sidecar, personal use only)",
+      kind: "openai",
+      baseURL: "http://127.0.0.1:3001/v1",
+      env: ["FREELLMAPI_API_KEY"],
+      models: [m("auto")],
+      free: true,
+      note: "WARNING: personal experimentation only. Do not expose to public users without owner approval + upstream terms check."
     },
     {
       id: "anthropic",
@@ -6518,6 +6623,25 @@ var init_providers = __esm(() => {
   for (const p of BUILTIN_PROVIDERS)
     if (extra[p.id])
       p.models = extra[p.id];
+  FREE_NOTES = {
+    groq: "Free plan with per-model daily limits; no card.",
+    google: "AI Studio free tier (rate/region limits); free-tier data may be used to improve Google products.",
+    openrouter: ":free models are $0 but capped; the free lineup rotates.",
+    cerebras: "Trial only (one-time credit after adding a card); no permanent free tier.",
+    cloudflare: "Workers Free: 10,000 Neurons/day shared across models.",
+    nvidia: "Free Endpoint models for prototyping under trial terms; no confidential data.",
+    sambanova: "Free tier 20 requests/day + 200k tokens/day per model; Preview/evaluation-only.",
+    huggingface: "No free credits for free accounts; needs bought/PRO credits.",
+    ollama: "Local models on your own machine; nothing leaves it.",
+    lmstudio: "Local models on your own machine; nothing leaves it.",
+    llamacpp: "Local models on your own machine; nothing leaves it.",
+    vllm: "Local/self-hosted endpoint."
+  };
+  for (const p of BUILTIN_PROVIDERS)
+    if (FREE_NOTES[p.id]) {
+      p.free = true;
+      p.note ??= FREE_NOTES[p.id];
+    }
 });
 
 // packages/core/src/tools.ts
@@ -6583,10 +6707,44 @@ function globToRegExp(glob) {
   }
   return new RegExp("^" + re + "$");
 }
-async function guard(ctx, tool, target, pathArg) {
-  const res = await ctx.gate.check(tool, target, pathArg);
+async function guard(ctx, tool, target, pathArg, detail) {
+  if (ctx.signal?.aborted)
+    throw new Error("Interrupted");
+  const res = await ctx.gate.check(tool, target, pathArg, detail);
   if (!res.ok)
     throw new Error(res.reason);
+}
+function shellArgv(command, platform = process.platform) {
+  return platform === "win32" ? ["cmd", "/c", command] : ["bash", "-lc", command];
+}
+function diffPreview(path, before, after) {
+  const oldLines = before === null ? [] : before.split(`
+`);
+  const newLines = after.split(`
+`);
+  const out = [`--- ${before === null ? "/dev/null" : "a/" + path}`, `+++ b/${path}`];
+  let start = 0;
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start])
+    start++;
+  let endOld = oldLines.length, endNew = newLines.length;
+  while (endOld > start && endNew > start && oldLines[endOld - 1] === newLines[endNew - 1]) {
+    endOld--;
+    endNew--;
+  }
+  const ctxFrom = Math.max(0, start - 2);
+  for (let i = ctxFrom;i < start; i++)
+    out.push(" " + oldLines[i]);
+  for (let i = start;i < endOld; i++)
+    out.push("-" + oldLines[i]);
+  for (let i = start;i < endNew; i++)
+    out.push("+" + newLines[i]);
+  for (let i = endOld;i < Math.min(oldLines.length, endOld + 2); i++)
+    out.push(" " + oldLines[i]);
+  if (out.length > MAX_DIFF_LINES + 2)
+    return [...out.slice(0, MAX_DIFF_LINES + 2), `… diff truncated (${out.length - MAX_DIFF_LINES - 2} more lines)`].join(`
+`);
+  return out.join(`
+`);
 }
 function builtinTools() {
   return [
@@ -6597,7 +6755,7 @@ function builtinTools() {
       async execute(args, ctx) {
         const command = String(args.command);
         await guard(ctx, "bash", command);
-        const proc = Bun.spawn(["bash", "-lc", command], { cwd: args.workdir ? resolve2(ctx.root, String(args.workdir)) : ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
+        const proc = Bun.spawn(shellArgv(command), { cwd: args.workdir ? resolve2(ctx.root, String(args.workdir)) : ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
         const timeout = Number(args.timeout ?? 120000);
         const timer = setTimeout(() => proc.kill(), timeout);
         const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -6640,8 +6798,9 @@ ${out}${err ? `
       schema: object({ filePath: s, content: s }),
       async execute(args, ctx) {
         const path = String(args.filePath);
-        await guard(ctx, "edit", path, path);
         const full = resolve2(ctx.root, path);
+        const before = existsSync8(full) && statSync(full).isFile() ? readFileSync8(full, "utf8") : null;
+        await guard(ctx, "edit", path, path, diffPreview(path, before, String(args.content)));
         mkdirSync4(dirname(full), { recursive: true });
         writeFileSync4(full, String(args.content));
         ctx.onEvent?.("file.edited", { path });
@@ -6654,7 +6813,6 @@ ${out}${err ? `
       schema: object({ filePath: s, oldString: s, newString: s, replaceAll: boolean2().optional() }),
       async execute(args, ctx) {
         const path = String(args.filePath);
-        await guard(ctx, "edit", path, path);
         const full = resolve2(ctx.root, path);
         const text = readFileSync8(full, "utf8");
         const oldS = String(args.oldString), newS = String(args.newString);
@@ -6663,7 +6821,9 @@ ${out}${err ? `
           throw new Error(`oldString not found in ${path}. Read the file first and copy exact text.`);
         if (count > 1 && !args.replaceAll)
           throw new Error(`oldString occurs ${count} times in ${path}; add context or set replaceAll.`);
-        writeFileSync4(full, args.replaceAll ? text.split(oldS).join(newS) : text.replace(oldS, newS));
+        const next = args.replaceAll ? text.split(oldS).join(newS) : text.replace(oldS, newS);
+        await guard(ctx, "edit", path, path, diffPreview(path, text, next));
+        writeFileSync4(full, next);
         ctx.onEvent?.("file.edited", { path });
         return `Edited ${path}
 --- diff ---
@@ -6689,8 +6849,8 @@ ${out}${err ? `
       description: "Apply a unified diff patch via git apply.",
       schema: object({ patchText: s }),
       async execute(args, ctx) {
-        await guard(ctx, "edit", "patch");
-        const proc = Bun.spawn(["git", "apply", "--whitespace=nowarn", "-"], { cwd: ctx.root, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+        await guard(ctx, "edit", "patch", undefined, String(args.patchText).slice(0, 4000));
+        const proc = Bun.spawn(["git", "apply", "--whitespace=nowarn", "-"], { cwd: ctx.root, stdin: "pipe", stdout: "pipe", stderr: "pipe", signal: ctx.signal });
         proc.stdin.write(String(args.patchText));
         await proc.stdin.end();
         const err = await new Response(proc.stderr).text();
@@ -6719,7 +6879,7 @@ ${out}${err ? `
         const pattern = String(args.pattern);
         const rg = Bun.which("rg");
         if (rg) {
-          const proc = Bun.spawn([rg, "-n", "--max-count", "5", pattern, args.path ? String(args.path) : "."], { cwd: ctx.root, stdout: "pipe", stderr: "pipe" });
+          const proc = Bun.spawn([rg, "-n", "--max-count", "5", pattern, args.path ? String(args.path) : "."], { cwd: ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
           const out = await new Response(proc.stdout).text();
           await proc.exited;
           return truncate(out || "No matches");
@@ -6773,7 +6933,7 @@ ${out}${err ? `
       schema: object({ query: s }),
       async execute(args, ctx) {
         await guard(ctx, "websearch", String(args.query));
-        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(args.query))}`, { headers: { "user-agent": "Mozilla/5.0" } });
+        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(args.query))}`, { headers: { "user-agent": "Mozilla/5.0" }, signal: ctx.signal });
         const html = await res.text();
         const results = [...html.matchAll(/class="result__a" href="([^"]+)"[^>]*>([^<]+)</g)].slice(0, 8).map((mm) => `- ${mm[2]}
   ${decodeURIComponent(mm[1].split("uddg=")[1] ?? mm[1])}`);
@@ -6858,7 +7018,7 @@ function toolJsonSchema(t) {
   }
   return { type: "object", properties, required };
 }
-var MAX_OUTPUT = 30000, s;
+var MAX_OUTPUT = 30000, MAX_DIFF_LINES = 60, s;
 var init_tools = __esm(() => {
   init_zod();
   s = string2();
@@ -6888,7 +7048,7 @@ class LLM {
   async chat(messages, tools, onToken, opts = {}) {
     switch (this.provider.kind) {
       case "mock":
-        return this.mock(messages, onToken);
+        return this.mock(messages, onToken, opts);
       case "anthropic":
         return this.anthropic(messages, tools, onToken, opts);
       case "gemini":
@@ -6897,7 +7057,9 @@ class LLM {
         return this.openai(messages, tools, onToken, opts);
     }
   }
-  async mock(messages, onToken) {
+  async mock(messages, onToken, opts = {}) {
+    if (opts.signal?.aborted)
+      throw new Error("Interrupted");
     const lastTool = [...messages].reverse().find((m) => m.role === "tool");
     const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
     const done = messages.some((m) => m.role === "assistant" && m.toolCalls?.length) && lastTool;
@@ -6934,10 +7096,11 @@ class LLM {
       }),
       tools: tools.length ? tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: toolJsonSchema(t) } })) : undefined
     };
+    const authHeader = this.apiKey && !["keyless", "local"].includes(this.apiKey) ? { authorization: `Bearer ${this.apiKey}` } : {};
     const res = await fetch(`${this.baseURL}/chat/completions`, {
       method: "POST",
       signal: opts.signal,
-      headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}`, ...this.config.provider?.[this.provider.id]?.headers ?? {} },
+      headers: { "content-type": "application/json", ...authHeader, ...this.config.provider?.[this.provider.id]?.headers ?? {} },
       body: JSON.stringify(body)
     });
     if (!res.ok)
@@ -7707,7 +7870,7 @@ class Engine2 {
     });
   }
   defaultModel(agent, session) {
-    return session?.model ?? agent.model ?? this.config.model ?? "zen/easydev-free-code";
+    return session?.model ?? agent.model ?? this.config.model ?? "easydev/easydev-free-code";
   }
   async prompt(sessionID, text, opts = {}) {
     const session = this.store.getSession(sessionID);
@@ -7750,7 +7913,7 @@ class Engine2 {
     if (opts.images?.length)
       history[history.length - 1].images = opts.images;
     const rules = { ...agent.permission, ...this.config.permission ?? {} };
-    const gate = new PermissionGate(rules, this.root, opts.auto ? async () => "always" : async (tool, target) => {
+    const gate = new PermissionGate(rules, this.root, opts.auto ? async () => "always" : async (tool, target, detail) => {
       for (const p of this.plugins) {
         const verdict = await p.hooks["permission.ask"]?.(tool, target);
         if (verdict === "allow")
@@ -7758,9 +7921,9 @@ class Engine2 {
         if (verdict === "deny")
           return "reject";
       }
-      emit("permission.asked", { tool, target });
-      return opts.ask ? opts.ask(tool, target) : "reject";
-    });
+      emit("permission.asked", { tool, target, detail });
+      return opts.ask ? opts.ask(tool, target, detail) : "reject";
+    }, opts.signal);
     if (!this.todos.has(sessionID))
       this.todos.set(sessionID, this.store.getTodos(sessionID));
     const tools = this.toolsFor(agent);
@@ -7794,6 +7957,8 @@ class Engine2 {
     const modelInfo = findModel(loadProviders(), modelRef)?.model;
     let finalContent = "";
     for (let step = 0;step < 50; step++) {
+      if (opts.signal?.aborted)
+        throw new Error("Interrupted");
       const result = await llm.chat(history, tools, (token) => emit("message.token", { token }), { temperature: agent.temperature, signal: opts.signal });
       const cost = modelInfo ? costOf(modelInfo, result.inputTokens, result.outputTokens) : 0;
       const fresh = this.store.getSession(sessionID);
@@ -7809,6 +7974,8 @@ class Engine2 {
         break;
       }
       for (const call of result.toolCalls) {
+        if (opts.signal?.aborted)
+          throw new Error("Interrupted");
         emit("tool.called", call);
         const tool = tools.find((t) => t.name === call.name);
         let output;
@@ -7858,7 +8025,7 @@ class Engine2 {
 `).slice(0, 60000);
     let summary;
     try {
-      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "zen/easydev-free-code", this.config);
+      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "easydev/easydev-free-code", this.config);
       summary = (await llm.chat([{ role: "user", content: `Summarize this coding session, keeping decisions, files changed and open tasks:
 ${transcript}` }], [])).content;
     } catch {
@@ -7896,9 +8063,85 @@ var init_engine = __esm(() => {
   init_tools();
 });
 
+// packages/core/src/doctor.ts
+import { existsSync as existsSync15 } from "node:fs";
+import { join as join19 } from "node:path";
+function redactConfig2(value, key = "") {
+  if (typeof value === "string")
+    return SECRET_KEY2.test(key) && value ? "***" : value;
+  if (Array.isArray(value))
+    return value.map((v) => redactConfig2(v, key));
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactConfig2(v, k)]));
+  return value;
+}
+function effectivePermissions2(cwd, agentName = "build", config) {
+  const cfg = config ?? loadConfig(cwd);
+  const agent = loadAgents(cwd, cfg).find((a) => a.name === agentName);
+  if (!agent)
+    throw new Error(`Unknown agent "${agentName}". Run \`easydev agent list\`.`);
+  return { agent: agent.name, rules: { ...agent.permission, ...cfg.permission ?? {} } };
+}
+async function collectDoctorReport2(cwd) {
+  const checks = [];
+  const add = (name, status, detail) => checks.push({ name, status, detail });
+  add("bun", "ok", `Bun ${process.versions.bun ?? "(not running under Bun)"} on ${process.platform}/${process.arch}`);
+  add("git", Bun.which("git") ? "ok" : "warn", Bun.which("git") ? "git found (snapshots/diff available)" : "git not found — snapshots, undo/redo and /diff need it");
+  add("ripgrep", Bun.which("rg") ? "ok" : "warn", Bun.which("rg") ? "rg found (fast grep)" : "rg not found — grep tool falls back to a slower scan");
+  const inGit = await isGitRepo(cwd);
+  add("project", inGit ? "ok" : "warn", `${cwd}${inGit ? " (git repo)" : " (not a git repo)"}`);
+  add("instructions", existsSync15(join19(cwd, "AGENTS.md")) || existsSync15(join19(cwd, "CLAUDE.md")) ? "ok" : "warn", existsSync15(join19(cwd, "AGENTS.md")) ? "AGENTS.md present" : existsSync15(join19(cwd, "CLAUDE.md")) ? "CLAUDE.md present" : "no AGENTS.md — run /init in the TUI");
+  let config;
+  try {
+    config = loadConfig(cwd);
+    add("config", "ok", `config loads (global ${configDir()}, project easydev.json/.easydev/)`);
+  } catch (e) {
+    add("config", "fail", e.message);
+  }
+  if (config) {
+    const providers = loadProviders();
+    const auth = loadAuth2();
+    const connected = providers.filter((p) => auth[p.id] || p.env.some((e) => process.env[e])).map((p) => p.id);
+    const model = config.model ?? "mock/mock-1 (default)";
+    add("model", config.model ? "ok" : "warn", `model: ${model}${config.small_model ? `, small_model: ${config.small_model}` : ""}`);
+    add("providers", connected.length ? "ok" : "warn", connected.length ? `${connected.length} provider(s) with credentials: ${connected.slice(0, 8).join(", ")}` : "no provider credentials — `easydev auth login <provider>` or set an API-key env var (mock/local providers still work)");
+    const agents = loadAgents(cwd, config);
+    add("agents", "ok", agents.map((a) => `${a.name} (${a.mode})`).join(", "));
+    const skills = discoverSkills(cwd);
+    add("skills", "ok", skills.length ? skills.map((s) => s.name).join(", ") : "none discovered (.easydev/skill, .claude/skills, .agents/skills)");
+    const commands = loadCommands(cwd, config);
+    add("commands", "ok", commands.map((c) => `/${c.name}`).join(" ") || "none");
+    const mcp = Object.entries(config.mcp ?? {});
+    add("mcp", "ok", mcp.length ? mcp.map(([n, c]) => `${n} (${c.type}${c.enabled === false ? ", disabled" : ""})`).join(", ") : "no MCP servers configured");
+    add("lsp", config.lsp === false ? "warn" : "ok", config.lsp === false ? "disabled in config" : "enabled (servers must be installed by you; no auto-download)");
+    add("permissions", "ok", `build agent rules: ${JSON.stringify(effectivePermissions2(cwd, "build", config).rules)}`);
+  }
+  add("data", "ok", `sessions/credentials under ${dataDir()}`);
+  return { directory: cwd, ok: !checks.some((c) => c.status === "fail"), checks };
+}
+function formatDoctorReport2(report) {
+  const icon = { ok: "✓", warn: "!", fail: "✗" };
+  return [
+    `Easy Dev doctor — ${report.directory}`,
+    ...report.checks.map((c) => `${icon[c.status]} ${c.name}: ${c.detail}`),
+    report.ok ? "No blocking problems found." : "Blocking problems found (✗ above)."
+  ].join(`
+`);
+}
+var SECRET_KEY2;
+var init_doctor = __esm(() => {
+  init_agents();
+  init_auth();
+  init_config();
+  init_extensions();
+  init_providers();
+  init_snapshot();
+  SECRET_KEY2 = /(api[_-]?key|token|secret|password|authorization|credential)/i;
+});
+
 // packages/server/src/index.ts
-import { existsSync as existsSync15, readFileSync as readFileSync12, readdirSync as readdirSync6, statSync as statSync3 } from "node:fs";
-import { join as join19, relative as relative3, resolve as resolve4, sep as sep4 } from "node:path";
+import { existsSync as existsSync16, readFileSync as readFileSync12, readdirSync as readdirSync6, statSync as statSync3 } from "node:fs";
+import { join as join20, relative as relative3, resolve as resolve4, sep as sep4 } from "node:path";
 function openApiSpec() {
   const paths = {};
   for (const [path, methods] of Object.entries({
@@ -7951,6 +8194,9 @@ data: ${JSON.stringify({ type, sessionID, data })}
       l(line);
   };
   const password = opts.password ?? engine.config.server?.password ?? process.env.EASYDEV_SERVER_PASSWORD;
+  const hostname = opts.hostname ?? engine.config.server?.hostname ?? "127.0.0.1";
+  if (!password && !["127.0.0.1", "localhost", "::1"].includes(hostname) && process.env.EASYDEV_ALLOW_INSECURE !== "1")
+    throw new Error(`Refusing to bind ${hostname} without a password: set EASYDEV_SERVER_PASSWORD (or EASYDEV_ALLOW_INSECURE=1 if you really mean it).`);
   const cors = {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
@@ -7958,11 +8204,25 @@ data: ${JSON.stringify({ type, sessionID, data })}
   };
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...cors } });
   const pendingPermissions = new Map;
-  const askPermission = (sessionID) => (tool, target) => new Promise((resolve) => {
+  const activeRuns = new Map;
+  const abortSession = (sessionID) => {
+    const controller = activeRuns.get(sessionID);
+    for (const entry of [...pendingPermissions.values()])
+      if (entry.sessionID === sessionID) {
+        pendingPermissions.delete(entry.id);
+        entry.resolve("reject");
+      }
+    if (!controller)
+      return false;
+    controller.abort();
+    broadcast("session.abort", sessionID, {});
+    return true;
+  };
+  const askPermission = (sessionID) => (tool, target, detail) => new Promise((resolve) => {
     const id = "perm_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-    const entry = { id, sessionID, tool, target, created: Date.now(), resolve };
+    const entry = { id, sessionID, tool, target, detail, created: Date.now(), resolve };
     pendingPermissions.set(id, entry);
-    broadcast("permission.request", sessionID, { id, tool, target });
+    broadcast("permission.request", sessionID, { id, tool, target, detail });
     setTimeout(() => {
       if (pendingPermissions.delete(id)) {
         broadcast("permission.resolved", sessionID, { id, reply: "reject", timeout: true });
@@ -7971,8 +8231,8 @@ data: ${JSON.stringify({ type, sessionID, data })}
     }, 5 * 60000);
   });
   const webHtml = () => {
-    const path = join19(import.meta.dir, "../../web/src/index.html");
-    return existsSync15(path) ? readFileSync12(path, "utf8") : "<h1>Easy Dev</h1>";
+    const path = join20(import.meta.dir, "../../web/src/index.html");
+    return existsSync16(path) ? readFileSync12(path, "utf8") : "<h1>Easy Dev</h1>";
   };
   const VERSION = "0.1.0";
   const checkPerm = async (tool, target, auto = false) => {
@@ -7998,7 +8258,7 @@ data: ${JSON.stringify({ type, sessionID, data })}
   const git = (args) => run(["git", ...args]);
   const server = Bun.serve({
     port: opts.port ?? engine.config.server?.port ?? 4096,
-    hostname: opts.hostname ?? engine.config.server?.hostname ?? "127.0.0.1",
+    hostname,
     idleTimeout: 120,
     async fetch(req) {
       const url = new URL(req.url);
@@ -8046,7 +8306,7 @@ data: {}
         if (path === "/provider")
           return json(loadProviders().filter((p) => !(engine.config.disabled_providers ?? []).includes(p.id)));
         if (path === "/config")
-          return json(engine.config);
+          return json(redactConfig2(engine.config));
         if (path === "/config/provider" && req.method === "POST") {
           const b = await req.json().catch(() => ({}));
           const k = b.apiKey ?? b.key;
@@ -8069,7 +8329,7 @@ data: {}
           const abs = safePath(rel);
           if (!abs)
             return json({ error: "path outside project root" }, 403);
-          if (!existsSync15(abs) || !statSync3(abs).isDirectory())
+          if (!existsSync16(abs) || !statSync3(abs).isDirectory())
             return json({ error: `not a directory: ${rel}` }, 404);
           const maxDepth = Math.min(6, Math.max(1, Number(url.searchParams.get("depth") ?? 2) || 2));
           await Promise.resolve().then(() => init_tools());
@@ -8083,7 +8343,7 @@ data: {}
             }
             const out = [];
             for (const name of names) {
-              const full = join19(dir, name);
+              const full = join20(dir, name);
               const r = relative3(resolve4(opts.directory), full).split(sep4).join("/");
               if (isIgnored(r, patterns))
                 continue;
@@ -8110,7 +8370,7 @@ data: {}
             return json({ error: "path outside project root" }, 403);
           if (!await checkPerm("read", rel, true))
             return json({ error: `permission denied: read ${rel}` }, 403);
-          if (!existsSync15(abs) || !statSync3(abs).isFile())
+          if (!existsSync16(abs) || !statSync3(abs).isFile())
             return json({ error: `file not found: ${rel}` }, 404);
           const size = statSync3(abs).size;
           if (size > 1048576)
@@ -8163,7 +8423,7 @@ data: {}
             if (include && !f.endsWith(include.replace(/^\*/, "")))
               continue;
             try {
-              const text = readFileSync12(join19(opts.directory, f), "utf8");
+              const text = readFileSync12(join20(opts.directory, f), "utf8");
               if (text.includes("\x00"))
                 continue;
               text.split(`
@@ -8262,10 +8522,10 @@ data: {}
             return json({ error: `permission denied: ${body.command}` }, 403);
           const timeoutMs = Math.min(600000, Math.max(1000, body.timeout ?? 120000));
           if (url.searchParams.get("stream") === "0") {
-            const r = await run(["bash", "-lc", body.command], timeoutMs);
+            const r = await run(shellArgv(body.command), timeoutMs);
             return json({ code: r.code, stdout: r.stdout.slice(0, 200000), stderr: r.stderr.slice(0, 200000) });
           }
-          const proc = Bun.spawn(["bash", "-lc", body.command], { cwd: opts.directory, stdout: "pipe", stderr: "pipe" });
+          const proc = Bun.spawn(shellArgv(body.command), { cwd: opts.directory, stdout: "pipe", stderr: "pipe" });
           const timer = setTimeout(() => proc.kill(), timeoutMs);
           const enc = new TextEncoder;
           const stream = new ReadableStream({
@@ -8341,8 +8601,8 @@ data: ${JSON.stringify(data)}
             return json(engine.store.getSession(id));
           }
           if (sub === "abort") {
-            broadcast("session.abort", id, {});
-            return json({ ok: true, aborted: true });
+            const aborted = abortSession(id);
+            return json({ ok: true, aborted });
           }
           if (sub === "message" && req.method === "GET")
             return json(engine.store.messages(id));
@@ -8352,14 +8612,26 @@ data: ${JSON.stringify(data)}
 `);
             if (!text)
               return json({ error: "text required" }, 400);
-            const result = await engine.prompt(id, text, {
-              agent: body.agent,
-              model: body.model,
-              auto: body.auto ?? true,
-              ask: askPermission(id),
-              onEvent: (e) => broadcast(e.type, e.sessionID, e.data)
-            });
-            return json({ content: result.content, session: result.session });
+            const controller = new AbortController;
+            activeRuns.set(id, controller);
+            try {
+              const result = await engine.prompt(id, text, {
+                agent: body.agent,
+                model: body.model,
+                auto: body.auto ?? true,
+                ask: askPermission(id),
+                signal: controller.signal,
+                onEvent: (e) => broadcast(e.type, e.sessionID, e.data)
+              });
+              return json({ content: result.content, session: result.session });
+            } catch (e) {
+              if (controller.signal.aborted)
+                return json({ content: "", aborted: true, session: engine.store.getSession(id) });
+              throw e;
+            } finally {
+              if (activeRuns.get(id) === controller)
+                activeRuns.delete(id);
+            }
           }
           if (sub === "fork") {
             const body = await req.json().catch(() => ({}));
@@ -8405,11 +8677,25 @@ data: ${JSON.stringify(data)}
             const s = engine.store.createSession(opts.directory);
             return reply({ sessionId: s.id });
           }
+          if (rpc.method === "session/cancel")
+            return reply({ cancelled: abortSession(String(rpc.params?.sessionId)) });
           if (rpc.method === "session/prompt") {
             const parts = rpc.params?.prompt ?? [];
-            const result = await engine.prompt(String(rpc.params?.sessionId), parts.map((p) => p.text ?? "").join(`
-`), { auto: true });
-            return reply({ stopReason: "end_turn", content: result.content });
+            const sid = String(rpc.params?.sessionId);
+            const controller = new AbortController;
+            activeRuns.set(sid, controller);
+            try {
+              const result = await engine.prompt(sid, parts.map((p) => p.text ?? "").join(`
+`), { auto: true, signal: controller.signal });
+              return reply({ stopReason: "end_turn", content: result.content });
+            } catch (e) {
+              if (controller.signal.aborted)
+                return reply({ stopReason: "cancelled", content: "" });
+              throw e;
+            } finally {
+              if (activeRuns.get(sid) === controller)
+                activeRuns.delete(sid);
+            }
           }
           return json({ jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: `method not found: ${rpc.method}` } });
         }
@@ -8430,6 +8716,8 @@ var init_src = __esm(() => {
   init_providers();
   init_extensions();
   init_auth();
+  init_doctor();
+  init_tools();
 });
 
 // packages/sdk/src/index.ts
@@ -8780,6 +9068,49 @@ class InputTokenizer {
     return [];
   }
 }
+function colorEnabled(env, isTTY = true) {
+  if (!isTTY)
+    return false;
+  if ("NO_COLOR" in env)
+    return false;
+  if (env.TERM === "dumb")
+    return false;
+  return true;
+}
+function frameWidth(columns) {
+  return Math.max(40, columns || 80);
+}
+function statusLine(parts, width) {
+  const tail = `${parts.model} · ${parts.tokens.toLocaleString()} tok · $${parts.cost.toFixed(4)}`;
+  const full = `easy_dev ${parts.dir}${parts.branch ? " ⎇ " + parts.branch : ""} · ${parts.agent} · ${tail}`;
+  if (textWidth(full) <= width)
+    return full;
+  const short = `${parts.agent} · ${tail}`;
+  if (textWidth(short) <= width)
+    return short;
+  return tail.length <= width ? tail : tail.slice(0, Math.max(0, width - 1)) + "…";
+}
+function collapsedToolLine(done, title, arg, output) {
+  const lines = output ? output.split(`
+`).filter((l) => l.trim()).length : 0;
+  const suffix = done && lines > 1 ? ` (${lines} lines, /details to expand)` : "";
+  return `${done ? "✓" : "◐"} ${title} ${arg}${suffix}`.trimEnd();
+}
+function fuzzyMatch(query, candidate) {
+  const q = query.toLowerCase(), c = candidate.toLowerCase();
+  if (!q)
+    return true;
+  if (c.includes(q))
+    return true;
+  let i = 0;
+  for (const ch of c)
+    if (ch === q[i]) {
+      i++;
+      if (i === q.length)
+        return true;
+    }
+  return false;
+}
 var textWidth = (s) => [...s].reduce((n, ch) => n + charWidth(ch), 0), FORMS, RIGHT_JOINING, NON_JOINING, LAM_ALEF, isMark = (ch) => {
   const cp = ch.codePointAt(0);
   return cp >= 1611 && cp <= 1631 || cp === 1648 || cp >= 1552 && cp <= 1562;
@@ -8859,8 +9190,8 @@ var init_term = __esm(() => {
 });
 
 // packages/tui/src/index.ts
-import { readFileSync as readFileSync13, existsSync as existsSync16 } from "node:fs";
-import { join as join20, basename } from "node:path";
+import { readFileSync as readFileSync13, existsSync as existsSync17 } from "node:fs";
+import { join as join21, basename } from "node:path";
 import { spawn } from "node:child_process";
 function pad(s, w) {
   const d = w - visWidth(s);
@@ -8912,8 +9243,7 @@ function wrapText(text, width) {
   return lines;
 }
 function fuzzyFiles(files, query) {
-  const q = query.toLowerCase();
-  return files.filter((f) => f.toLowerCase().includes(q)).slice(0, 10);
+  return files.filter((f) => fuzzyMatch(query, f)).slice(0, 10);
 }
 function diffLine(line) {
   if (/^\+(?!\+\+)/.test(line))
@@ -8932,11 +9262,11 @@ async function runTui(directory, opts = {}) {
   let agentName = opts.agent ?? "build";
   let modelRef = opts.model;
   let themeName = engine.config.theme ?? "dark";
-  let details = true, thinking = false;
+  let details = false, thinking = false;
   let session = opts.sessionID ? engine.store.getSession(opts.sessionID) : undefined;
   if (!session)
     session = engine.store.createSession(directory, agentName, opts.model);
-  const theme = () => THEMES[themeName] ?? THEMES.dark;
+  const theme = () => COLOR ? THEMES[themeName] ?? THEMES.dark : { accent: "", muted: "", bg: "" };
   const accent = () => theme().accent, muted = () => theme().muted;
   const primaries = engine.agents.filter((a) => a.mode !== "subagent").map((a) => a.name);
   const customCmds = () => loadCommands(directory, engine.config);
@@ -8964,7 +9294,7 @@ async function runTui(directory, opts = {}) {
       return [];
     }
   };
-  const modelLabel = () => modelRef ?? engine.store.getSession(session.id)?.model ?? engine.config.model ?? "zen/easydev-free-code";
+  const modelLabel = () => modelRef ?? engine.store.getSession(session.id)?.model ?? engine.config.model ?? "easydev/easydev-free-code";
   const agentLabel = () => agentName.charAt(0).toUpperCase() + agentName.slice(1);
   function mdLines(text, width) {
     const out = [];
@@ -9008,6 +9338,8 @@ async function runTui(directory, opts = {}) {
       ];
     }
     if (b.kind === "tool") {
+      if (!details)
+        return [muted() + displayLine(trunc(collapsedToolLine(Boolean(b.done), b.title ?? "tool", b.text, b.output), width)) + R, ""];
       const head = `${b.done ? GREEN + "✓" : YEL + "◐"}${R} ${B}${b.title ?? "tool"}${R} ${muted()}${displayLine(trunc(b.text, width - 14))}${R}`;
       const lines = [head];
       if (details && b.output) {
@@ -9066,13 +9398,14 @@ async function runTui(directory, opts = {}) {
     }
     const m = input.slice(0, cursor).match(/@([\w./-]*)$/);
     if (m) {
-      const items = fuzzyFiles(files(), m[1]).map((f) => ({ label: "@" + f, value: f }));
+      const agents = engine.agents.filter((a) => fuzzyMatch(m[1], a.name)).map((a) => ({ label: "@" + a.name, hint: `agent — ${a.description}`, value: a.name }));
+      const items = [...agents, ...fuzzyFiles(files(), m[1]).map((f) => ({ label: "@" + f, hint: "file", value: f }))].slice(0, 10);
       return items.length ? { items, kind: "file" } : null;
     }
     return null;
   }
   function frame() {
-    const W = Math.max(40, process.stdout.columns || 80);
+    const W = frameWidth(process.stdout.columns);
     const H = Math.max(12, process.stdout.rows || 24);
     const sideW = W >= 104 ? 30 : 0;
     const mainW = W - sideW - (sideW ? 3 : 2);
@@ -9080,7 +9413,7 @@ async function runTui(directory, opts = {}) {
     const boxH = Math.min(6, Math.max(3, inputLines.length + 2));
     const menu = picker ? null : menuItems();
     const menuH = menu ? Math.min(8, menu.items.length) + 2 : 0;
-    const bodyH = H - boxH - menuH - 3;
+    const bodyH = H - boxH - menuH - 2;
     const lines = [];
     let body = [];
     if (!blocks.length && !busy) {
@@ -9140,26 +9473,34 @@ async function runTui(directory, opts = {}) {
     const s = engine.store.getSession(session.id);
     const branch = (() => {
       try {
-        return readFileSync13(join20(directory, ".git/HEAD"), "utf8").trim().replace("ref: refs/heads/", "");
+        return readFileSync13(join21(directory, ".git/HEAD"), "utf8").trim().replace("ref: refs/heads/", "");
       } catch {
         return "";
       }
     })();
-    lines.push(pad(` ${accent()}●${R} ${B}easy_dev${R} ${muted()}${basename(directory)}${branch ? " ⎇ " + branch : ""} · ${agentLabel()} · ${modelLabel()}${R}`, W));
-    lines.push(pad(muted() + ` tab agent · ctrl+p commands · ctrl+n new · /models · pgup/pgdn scroll · ctrl+c ${busy ? "interrupt" : "exit"}   ${s.inputTokens + s.outputTokens} tok · $${s.cost.toFixed(4)}` + R, W));
+    lines.push(pad(" " + muted() + statusLine({
+      dir: basename(directory),
+      branch,
+      agent: agentLabel(),
+      model: modelLabel(),
+      tokens: s.inputTokens + s.outputTokens,
+      cost: s.cost
+    }, W - 1) + R, W));
     if (picker || modal) {
       const items = picker ? picker.items.filter((i) => i.label.toLowerCase().includes(picker.query.toLowerCase())) : [];
       const rows = modal ? modal.options.map((o, i) => `${i + 1}. ${o}`) : items.slice(0, 10).map((i) => i.label + (i.hint ? "  " + i.hint : ""));
       const title = modal ? modal.title : picker.title + (picker.query ? `  /${picker.query}` : "");
-      const ow = Math.min(W - 8, Math.max(44, ...rows.map((r) => visWidth(r) + 6), visWidth(title) + 6));
-      const oh = rows.length + (modal ? 4 : 3);
+      const bodyLines = modal ? modal.body.split(`
+`).slice(0, Math.max(1, H - rows.length - 6)) : [];
+      const ow = Math.min(W - 4, Math.max(44, ...rows.map((r) => visWidth(r) + 6), visWidth(title) + 6, ...bodyLines.map((r) => Math.min(visWidth(r), W - 10) + 4)));
+      const oh = rows.length + bodyLines.length + (modal ? 3 : 3);
       const x = Math.floor((W - ow) / 2), y = Math.max(1, Math.floor((H - oh) / 2));
       const overlay = [
         accent() + "╭" + "─".repeat(ow - 2) + "╮" + R,
         accent() + "│ " + R + B + pad(displayLine(trunc(title, ow - 4)), ow - 4) + accent() + " │" + R
       ];
-      if (modal)
-        overlay.push(accent() + "│ " + R + pad(displayLine(trunc(modal.body, ow - 4)), ow - 4) + accent() + " │" + R);
+      for (const bl of bodyLines)
+        overlay.push(accent() + "│ " + R + pad(diffLine(trunc(bl, ow - 4)), ow - 4) + accent() + " │" + R);
       rows.forEach((r, i) => {
         const sel = picker ? i === picker.idx : false;
         overlay.push(accent() + "│" + R + (sel ? accent() + B + " ▸ " : "   ") + pad(displayLine(trunc(r, ow - 6)), ow - 6) + accent() + "│" + R);
@@ -9175,6 +9516,8 @@ async function runTui(directory, opts = {}) {
   }
   let renderQueued = false;
   function render() {
+    if (!process.stdout.isTTY)
+      return;
     if (renderQueued)
       return;
     renderQueued = true;
@@ -9182,11 +9525,11 @@ async function runTui(directory, opts = {}) {
       renderQueued = false;
       process.stdout.write("\x1B[H" + frame() + "\x1B[J");
       const H = Math.max(12, process.stdout.rows || 24);
-      const W = Math.max(40, process.stdout.columns || 80);
+      const W = frameWidth(process.stdout.columns);
       const sideW = W >= 104 ? 30 : 0, mainW = W - sideW - (sideW ? 3 : 2);
       const before = input.slice(0, cursor);
       const bl = wrapText(before, mainW - 4);
-      const row = H - 2 - Math.min(6, Math.max(3, wrapText(input, mainW - 4).length + 2)) + 1 + Math.min(bl.length - 1, 3);
+      const row = H - 1 - Math.min(6, Math.max(3, wrapText(input, mainW - 4).length + 2)) + 1 + Math.min(bl.length - 1, 3);
       const curLine = wrapText(input, mainW - 4)[Math.min(bl.length - 1, 3)] ?? "";
       const beforeW = visWidth(bl[bl.length - 1] ?? "");
       const col = hasRTL(curLine) ? 3 + Math.max(0, visWidth(curLine) - beforeW) : 3 + beforeW;
@@ -9221,7 +9564,11 @@ async function runTui(directory, opts = {}) {
     });
   }
   function pickSession() {
-    openPicker("Sessions", engine.store.listSessions(directory).map((s) => ({ label: s.title || s.id, hint: s.id, value: s.id })), (v) => {
+    openPicker("Resume session", engine.store.listSessions(directory).map((s) => ({
+      label: s.title || s.id,
+      hint: `${s.model ?? "easydev/easydev-free-code"} · ${s.inputTokens + s.outputTokens} tok`,
+      value: s.id
+    })), (v) => {
       const s = engine.store.getSession(v);
       if (!s)
         return;
@@ -9234,8 +9581,11 @@ async function runTui(directory, opts = {}) {
           blocks.push({ kind: "user", text: m.content });
         else if (m.role === "assistant" && m.content)
           blocks.push({ kind: "assistant", text: m.content });
+        else if (m.role === "tool")
+          blocks.push({ kind: "tool", text: "", title: m.toolCalls?.name ?? "tool", output: m.content, done: true });
       }
       todos = engine.store.getTodos(s.id) ?? [];
+      sys(`resumed ${s.title || s.id}`);
       render();
     });
   }
@@ -9245,10 +9595,18 @@ async function runTui(directory, opts = {}) {
     });
   }
   async function send(text, agent, model) {
+    if (!agent) {
+      const mention = text.match(/(?:^|\s)@([\w-]+)/);
+      const target = mention && engine.agents.find((a) => a.name === mention[1]);
+      if (target) {
+        agent = target.name;
+        text = text.replace(`@${target.name}`, "").trim() || text;
+      }
+    }
     let prompt = text;
     for (const match of text.matchAll(/@([\w./-]+)/g)) {
-      const path = join20(directory, match[1]);
-      if (existsSync16(path))
+      const path = join21(directory, match[1]);
+      if (existsSync17(path))
         prompt += `
 <file path="${match[1]}">
 ${readFileSync13(path, "utf8").slice(0, 20000)}
@@ -9270,9 +9628,9 @@ ${readFileSync13(path, "utf8").slice(0, 20000)}
         agent: agent ?? agentName,
         model: model ?? modelRef,
         signal: abort.signal,
-        ask: (tool, target) => new Promise((resolve) => modal = {
-          title: "Permission required",
-          body: `${tool}  ${target}`,
+        ask: (tool, target, detail) => new Promise((resolve) => modal = {
+          title: `Allow ${tool}?`,
+          body: detail ?? `${tool}  ${target}`,
           options: ["Allow once (y)", "Always allow (a)", "Reject (n)"],
           resolve: (v) => resolve(v.startsWith("Always") ? "always" : v.startsWith("Allow") ? "once" : "reject")
         }),
@@ -9331,13 +9689,56 @@ ${readFileSync13(path, "utf8").slice(0, 20000)}
       if (line === "/help")
         sys(allSlash().map((c) => `${c} — ${SLASH_DESC[c] ?? ""}`).join(`
 `) + `
-tab switch agent · ctrl+p palette · ctrl+n new · @file attach · !shell · alt+enter newline · pgup/pgdn scroll · esc interrupt`);
+tab switch agent · ctrl+p palette · ctrl+n new · ctrl+o tool details · @file/@agent · !shell · alt+enter newline · pgup/pgdn scroll · esc interrupt`);
       else if (line === "/models")
         pickModel();
       else if (line === "/agents")
         pickAgent();
-      else if (line === "/sessions")
+      else if (line === "/sessions" || line === "/resume")
         pickSession();
+      else if (line === "/clear") {
+        session = engine.store.createSession(directory, agentName, modelRef);
+        blocks.length = 0;
+        todos = [];
+        render();
+      } else if (line === "/status") {
+        const s = engine.store.getSession(session.id);
+        sys(`model ${modelLabel()} · agent ${agentLabel()} · ${s.inputTokens + s.outputTokens} tok · $${s.cost.toFixed(4)}
+session ${s.id} — ${s.title}
+directory ${directory}`);
+      } else if (line === "/cost") {
+        const st = engine.store.stats();
+        sys(`${st.sessions} sessions · ${st.messages} messages · ${st.inputTokens + st.outputTokens} tokens (${st.inputTokens} in / ${st.outputTokens} out) · $${st.cost.toFixed(4)}`);
+      } else if (line === "/diff")
+        sys(await engine.snapshots.diff() || "(no changes)");
+      else if (line === "/doctor") {
+        await Promise.resolve().then(() => init_doctor());
+        sys(formatDoctorReport2(await collectDoctorReport2(directory)));
+      } else if (line === "/tools") {
+        await Promise.resolve().then(() => init_tools());
+        sys(builtinTools().map((t) => `${t.name} — ${t.description}`).join(`
+`));
+      } else if (line === "/skills") {
+        await Promise.resolve().then(() => init_extensions());
+        const sk = discoverSkills(directory);
+        sys(sk.length ? sk.map((s) => `${s.name} — ${s.description}`).join(`
+`) : "No skills discovered (.easydev/skill, .claude/skills, .agents/skills).");
+      } else if (line === "/mcp") {
+        const mcp = Object.entries(engine.config.mcp ?? {});
+        sys(mcp.length ? mcp.map(([n, c]) => `${n} ${c.type} ${c.enabled === false ? "disabled" : "enabled"}`).join(`
+`) : "No MCP servers configured. Add with `easydev mcp add <name> <command...>`");
+      } else if (line === "/permissions") {
+        await Promise.resolve().then(() => init_doctor());
+        const { agent, rules } = effectivePermissions2(directory, agentName, engine.config);
+        sys(`permissions for ${agent}:
+` + Object.entries(rules).map(([t, r]) => `${t} ${typeof r === "string" ? r : JSON.stringify(r)}`).join(`
+`));
+      } else if (line === "/config") {
+        await Promise.resolve().then(() => init_doctor());
+        sys(JSON.stringify(redactConfig2(engine.config), null, 2));
+      } else if (line === "/commands")
+        sys(allSlash().map((c) => `${c} — ${SLASH_DESC[c] ?? ""}`).join(`
+`));
       else if (line === "/themes") {
         const n = Object.keys(THEMES);
         themeName = n[(n.indexOf(themeName) + 1) % n.length];
@@ -9370,9 +9771,9 @@ tab switch agent · ctrl+p palette · ctrl+n new · @file attach · !shell · al
         await Promise.resolve().then(() => init_snapshot());
         sys(await initAgentsFile(directory));
       } else if (line === "/connect")
-        sys("Connect a provider: run `easydev auth login <provider>` or set its API key env var. Zen free models need no key.");
+        sys("Free models: `easydev auth login easydev` with a personal edz_ key from the website settings. Other providers: `easydev auth login <provider>` or set its API key env var.");
       else if (line === "/editor") {
-        const tmp = join20(directory, ".easydev-prompt.txt");
+        const tmp = join21(directory, ".easydev-prompt.txt");
         await new Promise((res) => {
           cleanup();
           const p = spawn(process.env.EDITOR ?? "vi", [tmp], { stdio: "inherit" });
@@ -9381,13 +9782,13 @@ tab switch agent · ctrl+p palette · ctrl+n new · @file attach · !shell · al
             res();
           });
         });
-        const text = existsSync16(tmp) ? readFileSync13(tmp, "utf8").trim() : "";
+        const text = existsSync17(tmp) ? readFileSync13(tmp, "utf8").trim() : "";
         if (text)
           await send(text);
       } else if (line.startsWith("!")) {
         blocks.push({ kind: "user", text: line });
         const out = await new Promise((res) => {
-          const p = spawn("bash", ["-lc", line.slice(1)], { cwd: directory });
+          const p = process.platform === "win32" ? spawn("cmd", ["/c", line.slice(1)], { cwd: directory }) : spawn("bash", ["-lc", line.slice(1)], { cwd: directory });
           let buf = "";
           p.stdout.on("data", (d) => buf += d);
           p.stderr.on("data", (d) => buf += d);
@@ -9491,6 +9892,8 @@ tab switch agent · ctrl+p palette · ctrl+n new · @file attach · !shell · al
         if (idx >= 0 && modal.options[idx]) {
           const m = modal;
           modal = null;
+          if (s === "\x1B")
+            abort?.abort();
           m.resolve(m.options[idx]);
           render();
         }
@@ -9565,6 +9968,9 @@ tab switch agent · ctrl+p palette · ctrl+n new · @file attach · !shell · al
         }
         case "\x10":
           palette();
+          break;
+        case "\x0F":
+          details = !details;
           break;
         case "\x0E":
           handleLine("/new");
@@ -9686,7 +10092,7 @@ tab switch agent · ctrl+p palette · ctrl+n new · @file attach · !shell · al
     }
   });
 }
-var THEMES, SLASH_COMMANDS, SLASH_DESC, R = "\x1B[0m", B = "\x1B[1m", DIM = "\x1B[2m", GREEN = "\x1B[38;5;114m", RED = "\x1B[38;5;203m", YEL = "\x1B[38;5;221m", CYAN = "\x1B[38;5;81m", WHITE = "\x1B[38;5;255m", strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, ""), visWidth = (s) => textWidth(strip(s)), LOGO, LOGO_SMALL;
+var THEMES, SLASH_COMMANDS, SLASH_DESC, COLOR, c = (code) => COLOR ? code : "", R, B, DIM, GREEN, RED, YEL, CYAN, WHITE, strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, ""), visWidth = (s) => textWidth(strip(s)), LOGO, LOGO_SMALL;
 var init_src2 = __esm(() => {
   init_engine();
   init_extensions();
@@ -9695,10 +10101,9 @@ var init_src2 = __esm(() => {
   init_term();
   init_term();
   THEMES = {
-    dark: { accent: "\x1B[38;5;149m", muted: "\x1B[38;5;245m", bg: "" },
-    light: { accent: "\x1B[34m", muted: "\x1B[37m", bg: "" },
-    matrix: { accent: "\x1B[32m", muted: "\x1B[90m", bg: "" },
-    sunset: { accent: "\x1B[35m", muted: "\x1B[90m", bg: "" }
+    dark: { accent: "\x1B[38;5;255m", muted: "\x1B[38;5;245m", bg: "" },
+    light: { accent: "\x1B[38;5;16m", muted: "\x1B[38;5;240m", bg: "" },
+    mono: { accent: "", muted: "\x1B[2m", bg: "" }
   };
   SLASH_COMMANDS = [
     "/help",
@@ -9706,7 +10111,9 @@ var init_src2 = __esm(() => {
     "/models",
     "/agents",
     "/sessions",
+    "/resume",
     "/new",
+    "/clear",
     "/undo",
     "/redo",
     "/compact",
@@ -9718,6 +10125,16 @@ var init_src2 = __esm(() => {
     "/details",
     "/thinking",
     "/connect",
+    "/status",
+    "/cost",
+    "/diff",
+    "/doctor",
+    "/tools",
+    "/skills",
+    "/mcp",
+    "/permissions",
+    "/config",
+    "/commands",
     "/exit"
   ];
   SLASH_DESC = {
@@ -9735,11 +10152,32 @@ var init_src2 = __esm(() => {
     "/export": "export markdown",
     "/themes": "cycle theme",
     "/editor": "compose in $EDITOR",
-    "/details": "toggle tool details",
+    "/details": "expand/collapse tool output",
+    "/resume": "resume a previous session",
+    "/clear": "clear and start fresh",
+    "/status": "model, tokens, cost, session",
+    "/cost": "token usage and cost",
+    "/diff": "working-tree diff",
+    "/doctor": "diagnose install/config",
+    "/tools": "list built-in tools",
+    "/skills": "list discovered skills",
+    "/mcp": "list MCP servers",
+    "/permissions": "effective permission rules",
+    "/config": "effective config (redacted)",
+    "/commands": "list slash commands",
     "/thinking": "toggle thinking",
     "/connect": "connect a provider",
     "/exit": "quit"
   };
+  COLOR = colorEnabled(process.env, Boolean(process.stdout.isTTY));
+  R = c("\x1B[0m");
+  B = c("\x1B[1m");
+  DIM = c("\x1B[2m");
+  GREEN = c("\x1B[32m");
+  RED = c("\x1B[31m");
+  YEL = c("\x1B[38;5;245m");
+  CYAN = c("\x1B[38;5;250m");
+  WHITE = c("\x1B[38;5;255m");
   LOGO = [
     "███████╗ █████╗ ███████╗██╗   ██╗     ██████╗ ███████╗██╗   ██╗",
     "██╔════╝██╔══██╗██╔════╝╚██╗ ██╔╝     ██╔══██╗██╔════╝██║   ██║",
@@ -9842,8 +10280,8 @@ if (!g.Bun) {
 }
 
 // packages/core/src/cli.ts
-import { existsSync as existsSync17, mkdirSync as mkdirSync11, readFileSync as readFileSync14, writeFileSync as writeFileSync7 } from "fs";
-import { join as join21, resolve as resolve5 } from "path";
+import { existsSync as existsSync18, mkdirSync as mkdirSync11, readFileSync as readFileSync14, writeFileSync as writeFileSync7 } from "fs";
+import { join as join22, resolve as resolve5 } from "path";
 
 // packages/core/src/auth.ts
 init_config();
@@ -10056,7 +10494,7 @@ class Engine {
     });
   }
   defaultModel(agent, session) {
-    return session?.model ?? agent.model ?? this.config.model ?? "zen/easydev-free-code";
+    return session?.model ?? agent.model ?? this.config.model ?? "easydev/easydev-free-code";
   }
   async prompt(sessionID, text, opts = {}) {
     const session = this.store.getSession(sessionID);
@@ -10099,7 +10537,7 @@ class Engine {
     if (opts.images?.length)
       history[history.length - 1].images = opts.images;
     const rules = { ...agent.permission, ...this.config.permission ?? {} };
-    const gate = new PermissionGate(rules, this.root, opts.auto ? async () => "always" : async (tool, target) => {
+    const gate = new PermissionGate(rules, this.root, opts.auto ? async () => "always" : async (tool, target, detail) => {
       for (const p of this.plugins) {
         const verdict = await p.hooks["permission.ask"]?.(tool, target);
         if (verdict === "allow")
@@ -10107,9 +10545,9 @@ class Engine {
         if (verdict === "deny")
           return "reject";
       }
-      emit("permission.asked", { tool, target });
-      return opts.ask ? opts.ask(tool, target) : "reject";
-    });
+      emit("permission.asked", { tool, target, detail });
+      return opts.ask ? opts.ask(tool, target, detail) : "reject";
+    }, opts.signal);
     if (!this.todos.has(sessionID))
       this.todos.set(sessionID, this.store.getTodos(sessionID));
     const tools = this.toolsFor(agent);
@@ -10143,6 +10581,8 @@ class Engine {
     const modelInfo = findModel(loadProviders(), modelRef)?.model;
     let finalContent = "";
     for (let step = 0;step < 50; step++) {
+      if (opts.signal?.aborted)
+        throw new Error("Interrupted");
       const result = await llm.chat(history, tools, (token) => emit("message.token", { token }), { temperature: agent.temperature, signal: opts.signal });
       const cost = modelInfo ? costOf(modelInfo, result.inputTokens, result.outputTokens) : 0;
       const fresh = this.store.getSession(sessionID);
@@ -10158,6 +10598,8 @@ class Engine {
         break;
       }
       for (const call of result.toolCalls) {
+        if (opts.signal?.aborted)
+          throw new Error("Interrupted");
         emit("tool.called", call);
         const tool = tools.find((t) => t.name === call.name);
         let output;
@@ -10207,7 +10649,7 @@ class Engine {
 `).slice(0, 60000);
     let summary;
     try {
-      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "zen/easydev-free-code", this.config);
+      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "easydev/easydev-free-code", this.config);
       summary = (await llm.chat([{ role: "user", content: `Summarize this coding session, keeping decisions, files changed and open tasks:
 ${transcript}` }], [])).content;
     } catch {
@@ -10238,7 +10680,7 @@ var SLASH_COMMANDS_CATALOG = [
   { name: "init", description: "Generate AGENTS.md for this project", status: "implemented", origin: "opencode" },
   { name: "models", description: "List available provider/model pairs", status: "implemented", cli: "easydev models", origin: "opencode" },
   { name: "agents", description: "List primary agents and subagents", status: "implemented", cli: "easydev agent list", origin: "claude-code" },
-  { name: "sessions", description: "List sessions for this directory (/resume picker planned)", status: "implemented", cli: "easydev session list", origin: "opencode" },
+  { name: "sessions", aliases: ["resume"], description: "Resume a previous session (picker)", status: "implemented", cli: "easydev session list", origin: "opencode" },
   { name: "new", description: "Start a new session", status: "implemented", origin: "opencode" },
   { name: "undo", description: "Undo last snapshot (git shadow index)", status: "implemented", origin: "opencode" },
   { name: "redo", description: "Redo an undone snapshot", status: "implemented", origin: "opencode" },
@@ -10255,23 +10697,23 @@ var SLASH_COMMANDS_CATALOG = [
   { name: "review", description: "Review the working-tree diff for bugs", usage: "/review [focus]", status: "implemented", cli: 'easydev run "/review"', origin: "codex" },
   { name: "security-review", description: "Security review of the working-tree diff", usage: "/security-review [focus]", status: "implemented", cli: 'easydev run "/security-review"', origin: "claude-code" },
   { name: "commit", description: "Stage and commit with a generated message", usage: "/commit [hint]", status: "implemented", cli: 'easydev run "/commit"', origin: "claude-code" },
-  { name: "diff", description: "Show working-tree diff incl. untracked files", status: "cli-only", cli: "easydev diff", origin: "codex" },
-  { name: "doctor", description: "Diagnose install, config, providers, MCP, skills", status: "cli-only", cli: "easydev doctor", origin: "claude-code" },
-  { name: "status", description: "Project, git, model, agents, MCP, latest session", status: "cli-only", cli: "easydev status", origin: "codex" },
-  { name: "cost", aliases: ["usage"], description: "Token usage and cost across sessions", status: "cli-only", cli: "easydev cost", origin: "claude-code" },
-  { name: "tools", description: "List built-in tools", status: "cli-only", cli: "easydev tools", origin: "easydev" },
-  { name: "skills", description: "List discovered skills", status: "cli-only", cli: "easydev skills list", origin: "claude-code" },
-  { name: "mcp", description: "List/add/enable/disable/remove MCP servers", status: "cli-only", cli: "easydev mcp list", origin: "claude-code" },
-  { name: "permissions", aliases: ["approvals"], description: "Show effective permission rules for an agent", status: "cli-only", cli: "easydev permissions [--agent plan]", origin: "claude-code" },
-  { name: "config", description: "Show effective config (secrets redacted)", status: "cli-only", cli: "easydev config", origin: "claude-code" },
-  { name: "commands", description: "List slash + custom + built-in prompt commands", status: "cli-only", cli: "easydev commands", origin: "easydev" },
-  { name: "clear", description: "Clear conversation (= /new in Claude Code; use /new)", status: "planned", origin: "claude-code" },
+  { name: "diff", description: "Show working-tree diff incl. untracked files", status: "implemented", cli: "easydev diff", origin: "codex" },
+  { name: "doctor", description: "Diagnose install, config, providers, MCP, skills", status: "implemented", cli: "easydev doctor", origin: "claude-code" },
+  { name: "status", description: "Project, git, model, agents, MCP, latest session", status: "implemented", cli: "easydev status", origin: "codex" },
+  { name: "cost", aliases: ["usage"], description: "Token usage and cost across sessions", status: "implemented", cli: "easydev cost", origin: "claude-code" },
+  { name: "tools", description: "List built-in tools", status: "implemented", cli: "easydev tools", origin: "easydev" },
+  { name: "skills", description: "List discovered skills", status: "implemented", cli: "easydev skills list", origin: "claude-code" },
+  { name: "mcp", description: "List/add/enable/disable/remove MCP servers", status: "implemented", cli: "easydev mcp list", origin: "claude-code" },
+  { name: "permissions", aliases: ["approvals"], description: "Show effective permission rules for an agent", status: "implemented", cli: "easydev permissions [--agent plan]", origin: "claude-code" },
+  { name: "config", description: "Show effective config (secrets redacted)", status: "implemented", cli: "easydev config", origin: "claude-code" },
+  { name: "commands", description: "List slash + custom + built-in prompt commands", status: "implemented", cli: "easydev commands", origin: "easydev" },
+  { name: "clear", description: "Clear the screen and start a fresh session (= /new)", status: "implemented", origin: "claude-code" },
   { name: "memory", description: "View/edit AGENTS.md memory files", status: "planned", origin: "claude-code" },
   { name: "hooks", description: "Manage lifecycle hooks from config", status: "planned", origin: "claude-code" },
   { name: "add-dir", description: "Add an extra working directory", status: "planned", origin: "claude-code" },
   { name: "vim", description: "Vim editing mode in the TUI", status: "planned", origin: "claude-code" },
   { name: "statusline", description: "Custom status line", status: "planned", origin: "claude-code" },
-  { name: "mention", description: "Fuzzy @file/@agent mention picker", status: "planned", origin: "codex" },
+  { name: "mention", description: "Fuzzy @file/@agent mention picker (type @ in the prompt)", status: "implemented", origin: "codex" },
   { name: "feedback", aliases: ["bug"], description: "File feedback/bug report", status: "planned", origin: "codex" }
 ];
 function formatSlashCatalog(commands = SLASH_COMMANDS_CATALOG) {
@@ -10620,10 +11062,45 @@ function globToRegExp2(glob) {
   }
   return new RegExp("^" + re + "$");
 }
-async function guard2(ctx, tool, target, pathArg) {
-  const res = await ctx.gate.check(tool, target, pathArg);
+async function guard2(ctx, tool, target, pathArg, detail) {
+  if (ctx.signal?.aborted)
+    throw new Error("Interrupted");
+  const res = await ctx.gate.check(tool, target, pathArg, detail);
   if (!res.ok)
     throw new Error(res.reason);
+}
+function shellArgv2(command, platform = process.platform) {
+  return platform === "win32" ? ["cmd", "/c", command] : ["bash", "-lc", command];
+}
+var MAX_DIFF_LINES2 = 60;
+function diffPreview2(path, before, after) {
+  const oldLines = before === null ? [] : before.split(`
+`);
+  const newLines = after.split(`
+`);
+  const out = [`--- ${before === null ? "/dev/null" : "a/" + path}`, `+++ b/${path}`];
+  let start = 0;
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start])
+    start++;
+  let endOld = oldLines.length, endNew = newLines.length;
+  while (endOld > start && endNew > start && oldLines[endOld - 1] === newLines[endNew - 1]) {
+    endOld--;
+    endNew--;
+  }
+  const ctxFrom = Math.max(0, start - 2);
+  for (let i = ctxFrom;i < start; i++)
+    out.push(" " + oldLines[i]);
+  for (let i = start;i < endOld; i++)
+    out.push("-" + oldLines[i]);
+  for (let i = start;i < endNew; i++)
+    out.push("+" + newLines[i]);
+  for (let i = endOld;i < Math.min(oldLines.length, endOld + 2); i++)
+    out.push(" " + oldLines[i]);
+  if (out.length > MAX_DIFF_LINES2 + 2)
+    return [...out.slice(0, MAX_DIFF_LINES2 + 2), `… diff truncated (${out.length - MAX_DIFF_LINES2 - 2} more lines)`].join(`
+`);
+  return out.join(`
+`);
 }
 var s2 = string2();
 function builtinTools2() {
@@ -10635,7 +11112,7 @@ function builtinTools2() {
       async execute(args, ctx) {
         const command = String(args.command);
         await guard2(ctx, "bash", command);
-        const proc = Bun.spawn(["bash", "-lc", command], { cwd: args.workdir ? resolve3(ctx.root, String(args.workdir)) : ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
+        const proc = Bun.spawn(shellArgv2(command), { cwd: args.workdir ? resolve3(ctx.root, String(args.workdir)) : ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
         const timeout = Number(args.timeout ?? 120000);
         const timer = setTimeout(() => proc.kill(), timeout);
         const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -10678,8 +11155,9 @@ ${out}${err ? `
       schema: object({ filePath: s2, content: s2 }),
       async execute(args, ctx) {
         const path = String(args.filePath);
-        await guard2(ctx, "edit", path, path);
         const full = resolve3(ctx.root, path);
+        const before = existsSync13(full) && statSync2(full).isFile() ? readFileSync10(full, "utf8") : null;
+        await guard2(ctx, "edit", path, path, diffPreview2(path, before, String(args.content)));
         mkdirSync8(dirname2(full), { recursive: true });
         writeFileSync5(full, String(args.content));
         ctx.onEvent?.("file.edited", { path });
@@ -10692,7 +11170,6 @@ ${out}${err ? `
       schema: object({ filePath: s2, oldString: s2, newString: s2, replaceAll: boolean2().optional() }),
       async execute(args, ctx) {
         const path = String(args.filePath);
-        await guard2(ctx, "edit", path, path);
         const full = resolve3(ctx.root, path);
         const text = readFileSync10(full, "utf8");
         const oldS = String(args.oldString), newS = String(args.newString);
@@ -10701,7 +11178,9 @@ ${out}${err ? `
           throw new Error(`oldString not found in ${path}. Read the file first and copy exact text.`);
         if (count > 1 && !args.replaceAll)
           throw new Error(`oldString occurs ${count} times in ${path}; add context or set replaceAll.`);
-        writeFileSync5(full, args.replaceAll ? text.split(oldS).join(newS) : text.replace(oldS, newS));
+        const next = args.replaceAll ? text.split(oldS).join(newS) : text.replace(oldS, newS);
+        await guard2(ctx, "edit", path, path, diffPreview2(path, text, next));
+        writeFileSync5(full, next);
         ctx.onEvent?.("file.edited", { path });
         return `Edited ${path}
 --- diff ---
@@ -10727,8 +11206,8 @@ ${out}${err ? `
       description: "Apply a unified diff patch via git apply.",
       schema: object({ patchText: s2 }),
       async execute(args, ctx) {
-        await guard2(ctx, "edit", "patch");
-        const proc = Bun.spawn(["git", "apply", "--whitespace=nowarn", "-"], { cwd: ctx.root, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+        await guard2(ctx, "edit", "patch", undefined, String(args.patchText).slice(0, 4000));
+        const proc = Bun.spawn(["git", "apply", "--whitespace=nowarn", "-"], { cwd: ctx.root, stdin: "pipe", stdout: "pipe", stderr: "pipe", signal: ctx.signal });
         proc.stdin.write(String(args.patchText));
         await proc.stdin.end();
         const err = await new Response(proc.stderr).text();
@@ -10757,7 +11236,7 @@ ${out}${err ? `
         const pattern = String(args.pattern);
         const rg = Bun.which("rg");
         if (rg) {
-          const proc = Bun.spawn([rg, "-n", "--max-count", "5", pattern, args.path ? String(args.path) : "."], { cwd: ctx.root, stdout: "pipe", stderr: "pipe" });
+          const proc = Bun.spawn([rg, "-n", "--max-count", "5", pattern, args.path ? String(args.path) : "."], { cwd: ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
           const out = await new Response(proc.stdout).text();
           await proc.exited;
           return truncate2(out || "No matches");
@@ -10811,7 +11290,7 @@ ${out}${err ? `
       schema: object({ query: s2 }),
       async execute(args, ctx) {
         await guard2(ctx, "websearch", String(args.query));
-        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(args.query))}`, { headers: { "user-agent": "Mozilla/5.0" } });
+        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(args.query))}`, { headers: { "user-agent": "Mozilla/5.0" }, signal: ctx.signal });
         const html = await res.text();
         const results = [...html.matchAll(/class="result__a" href="([^"]+)"[^>]*>([^<]+)</g)].slice(0, 8).map((mm) => `- ${mm[2]}
   ${decodeURIComponent(mm[1].split("uddg=")[1] ?? mm[1])}`);
@@ -10968,14 +11447,87 @@ var OPENAI_COMPAT2 = [
   ["gitee", "Gitee AI", "https://ai.gitee.com/v1", "GITEE_API_KEY", "DeepSeek-V3"],
   ["modelscope", "ModelScope", "https://api-inference.modelscope.cn/v1", "MODELSCOPE_API_KEY", "deepseek-ai/DeepSeek-V3"]
 ];
+var EASYDEV_MODELS2 = [
+  m2("easydev-free-code", 128000),
+  m2("easydev-free-fast", 128000),
+  m2("easydev-free-vision", 128000),
+  m2("easydev-free-reasoning", 128000),
+  m2("auto", 128000),
+  m2("easydev-local", 32768)
+];
 var BUILTIN_PROVIDERS2 = [
   {
-    id: "zen",
-    name: "Easy Dev Zen (free)",
+    id: "easydev",
+    name: "Easy Dev (free)",
     kind: "openai",
     baseURL: "https://easy-dev.aivern.online/v1",
-    env: ["EASYDEV_ZEN_KEY"],
-    models: [m2("easydev-free-code", 128000), m2("easydev-free-fast", 128000), m2("auto", 128000), m2("easydev-local", 32768)]
+    env: ["EASYDEV_API_KEY", "EASYDEV_ZEN_KEY"],
+    models: EASYDEV_MODELS2,
+    free: true,
+    note: "Free models via your personal edz_ key (website settings). Daily token quota applies to regular accounts."
+  },
+  {
+    id: "zen",
+    name: "Easy Dev Zen (free, legacy alias of easydev)",
+    kind: "openai",
+    baseURL: "https://easy-dev.aivern.online/v1",
+    env: ["EASYDEV_ZEN_KEY", "EASYDEV_API_KEY"],
+    models: EASYDEV_MODELS2,
+    free: true,
+    note: "Legacy alias of the easydev provider; prefer easydev/<model>."
+  },
+  {
+    id: "zai",
+    name: "Z.ai (GLM, free flash models)",
+    kind: "openai",
+    baseURL: "https://api.z.ai/api/paas/v4",
+    env: ["ZAI_API_KEY"],
+    models: [m2("glm-4.7-flash"), m2("glm-4.5-flash"), m2("glm-4.6v-flash")],
+    free: true,
+    note: "GLM flash models are priced Free; other GLM models on the same key are billed."
+  },
+  {
+    id: "kilo",
+    name: "Kilo AI Gateway (free models)",
+    kind: "openai",
+    baseURL: "https://ai-gateway.kilo.ai/api/v1",
+    env: ["KILO_API_KEY"],
+    models: [m2("kilo-auto/free")],
+    free: true,
+    keylessEnv: "KILO_KEYLESS_ENABLED",
+    note: "Anonymous free models are per-IP limited and free routes may log prompts/outputs. Keyless use needs KILO_KEYLESS_ENABLED=true."
+  },
+  {
+    id: "ovh",
+    name: "OVHcloud AI Endpoints",
+    kind: "openai",
+    baseURL: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    env: ["OVH_API_KEY"],
+    models: [m2("gpt-oss-20b"), m2("Meta-Llama-3_3-70B-Instruct")],
+    free: true,
+    keylessEnv: "OVH_KEYLESS_ENABLED",
+    note: "Anonymous tier is 2 requests/min per IP per model; keyed chat is billed per token. Keyless use needs OVH_KEYLESS_ENABLED=true."
+  },
+  {
+    id: "aihorde",
+    name: "AI Horde (keyless community)",
+    kind: "openai",
+    baseURL: "https://oai.aihorde.net/v1",
+    env: ["AIHORDE_API_KEY"],
+    models: [m2("koboldcpp/Meta-Llama-3.1-8B-Instruct")],
+    free: true,
+    keylessEnv: "AIHORDE_KEYLESS_ENABLED",
+    note: "Prompts are served by volunteer workers: never send personal/confidential data. Keyless use needs AIHORDE_KEYLESS_ENABLED=true."
+  },
+  {
+    id: "freellmapi",
+    name: "FreeLLMAPI (local sidecar, personal use only)",
+    kind: "openai",
+    baseURL: "http://127.0.0.1:3001/v1",
+    env: ["FREELLMAPI_API_KEY"],
+    models: [m2("auto")],
+    free: true,
+    note: "WARNING: personal experimentation only. Do not expose to public users without owner approval + upstream terms check."
   },
   {
     id: "anthropic",
@@ -11004,6 +11556,25 @@ var extra2 = {
 for (const p of BUILTIN_PROVIDERS2)
   if (extra2[p.id])
     p.models = extra2[p.id];
+var FREE_NOTES2 = {
+  groq: "Free plan with per-model daily limits; no card.",
+  google: "AI Studio free tier (rate/region limits); free-tier data may be used to improve Google products.",
+  openrouter: ":free models are $0 but capped; the free lineup rotates.",
+  cerebras: "Trial only (one-time credit after adding a card); no permanent free tier.",
+  cloudflare: "Workers Free: 10,000 Neurons/day shared across models.",
+  nvidia: "Free Endpoint models for prototyping under trial terms; no confidential data.",
+  sambanova: "Free tier 20 requests/day + 200k tokens/day per model; Preview/evaluation-only.",
+  huggingface: "No free credits for free accounts; needs bought/PRO credits.",
+  ollama: "Local models on your own machine; nothing leaves it.",
+  lmstudio: "Local models on your own machine; nothing leaves it.",
+  llamacpp: "Local models on your own machine; nothing leaves it.",
+  vllm: "Local/self-hosted endpoint."
+};
+for (const p of BUILTIN_PROVIDERS2)
+  if (FREE_NOTES2[p.id]) {
+    p.free = true;
+    p.note ??= FREE_NOTES2[p.id];
+  }
 function cachePath2() {
   return join17(homedir6(), ".cache", "easydev", "models.json");
 }
@@ -11017,6 +11588,9 @@ function loadProviders2(custom = {}) {
     }
   } catch {}
   const byId = new Map(list.map((p) => [p.id, { ...p }]));
+  for (const p of BUILTIN_PROVIDERS2)
+    if (!byId.has(p.id))
+      byId.set(p.id, { ...p });
   for (const [id, over] of Object.entries(custom)) {
     const base = byId.get(id) ?? { id, name: id, kind: "openai", env: [], models: [] };
     byId.set(id, { ...base, ...over, id });
@@ -11231,6 +11805,58 @@ async function askLine(question) {
     return line.trim();
   return "";
 }
+async function askSecret(question) {
+  const stdin = process.stdin;
+  if (!stdin.isTTY || typeof stdin.setRawMode !== "function")
+    return askLine(question);
+  process.stdout.write(question);
+  return new Promise((resolve) => {
+    let value = "";
+    stdin.setRawMode(true);
+    stdin.resume();
+    const onData = (data) => {
+      for (const ch of data.toString("utf8")) {
+        if (ch === "\r" || ch === `
+`) {
+          stdin.setRawMode(false);
+          stdin.off("data", onData);
+          stdin.pause();
+          process.stdout.write(`
+`);
+          resolve(value.trim());
+          return;
+        }
+        if (ch === "\x03") {
+          stdin.setRawMode(false);
+          process.stdout.write(`
+`);
+          process.exit(130);
+        }
+        if (ch === "\x7F" || ch === "\b")
+          value = value.slice(0, -1);
+        else if (ch >= " ")
+          value += ch;
+      }
+    };
+    stdin.on("data", onData);
+  });
+}
+var colorOn = () => !("NO_COLOR" in process.env) && process.env.TERM !== "dumb" && Boolean(process.stderr.isTTY);
+function printDiff(detail) {
+  const width = Math.max(40, Math.min(process.stderr.columns || 80, 200));
+  for (const line of detail.split(`
+`).slice(0, 80)) {
+    const shown = line.length > width ? line.slice(0, width - 1) + "\u2026" : line;
+    if (!colorOn()) {
+      process.stderr.write(shown + `
+`);
+      continue;
+    }
+    const code = /^\+(?!\+\+)/.test(line) ? "\x1B[32m" : /^-(?!--)/.test(line) ? "\x1B[31m" : line.startsWith("@@") ? "\x1B[36m" : "\x1B[2m";
+    process.stderr.write(code + shown + `\x1B[0m
+`);
+  }
+}
 var HELP = `easydev ${VERSION} \u2014 terminal-first AI coding agent
 Usage:
   easydev [path]                 Start TUI in directory
@@ -11238,8 +11864,9 @@ Usage:
   easydev serve [--port 4096] [--hostname 127.0.0.1]
   easydev web [--port 4096]      Server + web UI
   easydev attach <url>           TUI against a remote server
-  easydev auth login|list|logout [provider]
-  easydev models [provider] [--refresh]
+  easydev auth login|list|logout [provider]   (free models: easydev auth login easydev)
+  easydev resume [session-id]    Resume a session in the TUI (default: latest here)
+  easydev models [provider] [--free] [--refresh]
   easydev agent create|list
   easydev mcp add|list|auth|enable|disable|remove
   easydev session list|show|rename|fork|share|unshare|delete [id] [title]
@@ -11253,11 +11880,11 @@ Usage:
   easydev github install|run
   easydev acp                    Agent Client Protocol (stdio JSON-RPC)
   easydev --version | --help`;
-async function ensureZen() {
+async function ensureEasyDev() {
   const model = flag("model");
-  if (model && !model.startsWith("zen/"))
+  if (model && !model.startsWith("easydev/") && !model.startsWith("zen/"))
     return;
-  if (process.env.EASYDEV_ZEN_KEY || loadAuth()["zen"]?.key)
+  if (process.env.EASYDEV_API_KEY || process.env.EASYDEV_ZEN_KEY || loadAuth()["easydev"]?.key || loadAuth()["zen"]?.key)
     return;
   try {
     const base = "https://easy-dev.aivern.online";
@@ -11271,14 +11898,15 @@ async function ensureZen() {
     const keyData = await keyRes.json();
     const key = keyData.key ?? keyData.apiKey ?? keyData.token;
     if (key) {
+      setCredential("easydev", { type: "api", key });
       setCredential("zen", { type: "api", key });
-      console.error("Easy Dev Zen free models connected (zero setup).");
+      console.error("Easy Dev free models connected (zero setup). For your own account key: easydev auth login easydev");
     }
   } catch {}
 }
 async function main() {
   const cmd = args[0];
-  const cwd = resolve5(flag("dir") ?? (cmd && !cmd.startsWith("-") && existsSync17(cmd) ? cmd : "."));
+  const cwd = resolve5(flag("dir") ?? (cmd && !cmd.startsWith("-") && existsSync18(cmd) ? cmd : "."));
   if (cmd === "--version" || cmd === "-v" || cmd === "version")
     return console.log(VERSION);
   if (cmd === "--help" || cmd === "-h" || cmd === "help")
@@ -11289,10 +11917,12 @@ async function main() {
       const auth = loadAuth();
       const providers = loadProviders2();
       for (const p of providers) {
-        const source = auth[p.id] ? "auth.json" : p.env.some((e) => process.env[e]) ? "env" : "";
+        const source = auth[p.id] ? "auth.json" : p.env.some((e) => process.env[e]) ? "env" : p.keylessEnv && ["true", "1", "yes"].includes((process.env[p.keylessEnv] ?? "").toLowerCase()) ? "keyless (opt-in)" : "";
         if (source)
           console.log(`${p.id}	${source}`);
       }
+      if (!auth["easydev"] && !process.env.EASYDEV_API_KEY)
+        console.log("easydev\t(not connected \u2014 easydev auth login easydev)");
       return;
     }
     if (sub === "logout") {
@@ -11313,9 +11943,17 @@ async function main() {
       if (["github-copilot"].includes(provider)) {
         console.log("Device flow: open https://github.com/login/device and enter the code shown by GitHub CLI, then paste the token.");
       }
-      const key = process.env.EASYDEV_API_KEY ?? await askLine(`API key for ${found.name} (${found.env[0] ?? "key"}): `);
+      if (provider === "easydev" || provider === "zen") {
+        console.log("Free models: sign in at https://easy-dev.aivern.online, open Settings, create a personal API key (edz_...), and paste it here.");
+        console.log("Models: easydev/easydev-free-code (default), easydev/easydev-free-fast, easydev/auto");
+      }
+      if (found.note)
+        console.log(found.note);
+      const key = process.env.EASYDEV_API_KEY ?? await askSecret(`API key for ${found.name} (${found.env[0] ?? "key"}): `);
       if (!key)
         throw new Error("No key provided. Nothing saved.");
+      if ((provider === "easydev" || provider === "zen") && !key.startsWith("edz_"))
+        console.log("Warning: Easy Dev personal keys start with edz_ \u2014 saving anyway; if requests fail, create a key in the website settings.");
       setCredential(provider, { type: "api", key });
       console.log(`Saved credentials for ${provider} to ~/.local/share/easydev/auth.json (0600)`);
       return;
@@ -11329,8 +11967,12 @@ async function main() {
     for (const p of loadProviders2()) {
       if (filter && p.id !== filter)
         continue;
+      if (has("free") && !p.free)
+        continue;
       for (const m of p.models)
-        console.log(`${p.id}/${m.id}	ctx ${m.context}	$${m.inputCost}/$${m.outputCost} per 1M`);
+        console.log(`${p.id}/${m.id}	ctx ${m.context}	$${m.inputCost}/$${m.outputCost} per 1M${p.free ? "\tfree" : ""}`);
+      if (has("free") && p.note)
+        console.log(`  note: ${p.note}`);
     }
     return;
   }
@@ -11346,9 +11988,9 @@ async function main() {
       const description = await askLine("Description: ");
       const mode = await askLine("Mode (primary/subagent/all) [all]: ") || "all";
       const model = await askLine("Model (provider/model, blank = default): ");
-      const dir = join21(cwd, ".easydev", "agent");
+      const dir = join22(cwd, ".easydev", "agent");
       mkdirSync11(dir, { recursive: true });
-      writeFileSync7(join21(dir, `${name}.md`), `---
+      writeFileSync7(join22(dir, `${name}.md`), `---
 description: ${description}
 mode: ${mode}
 ${model ? `model: ${model}
@@ -11377,8 +12019,8 @@ You are the ${name} agent. ${description}
       const name = args[2];
       if (!name)
         throw new Error("Usage: easydev mcp add <name> <command...> | --url <url>");
-      const path = join21(cwd, "easydev.json");
-      const existing = existsSync17(path) ? JSON.parse(readFileSync14(path, "utf8")) : {};
+      const path = join22(cwd, "easydev.json");
+      const existing = existsSync18(path) ? JSON.parse(readFileSync14(path, "utf8")) : {};
       existing.mcp = existing.mcp ?? {};
       existing.mcp[name] = flag("url") ? { type: "remote", url: flag("url"), enabled: true } : { type: "local", command: args.slice(3), enabled: true };
       writeFileSync7(path, JSON.stringify(existing, null, 2));
@@ -11398,8 +12040,8 @@ You are the ${name} agent. ${description}
       const name = args[2];
       if (!name)
         throw new Error(`Usage: easydev mcp ${args[1]} <name>`);
-      const path = join21(cwd, "easydev.json");
-      const existing = existsSync17(path) ? JSON.parse(readFileSync14(path, "utf8")) : {};
+      const path = join22(cwd, "easydev.json");
+      const existing = existsSync18(path) ? JSON.parse(readFileSync14(path, "utf8")) : {};
       if (!existing.mcp?.[name])
         throw new Error(`MCP server ${name} is not in ${path} (only project easydev.json is edited)`);
       if (args[1] === "remove")
@@ -11490,7 +12132,7 @@ ${store.getTodos(id).map((t) => `[${t.status}] ${t.content}`).join(`
     }
     for (const c of report.checks)
       console.log(`${c.name}: ${c.detail}`);
-    console.log(latest ? `latest: ${latest.id} ${latest.title} \xB7 $${latest.cost.toFixed(4)} \xB7 ${latest.inputTokens + latest.outputTokens} tok` : "latest: (no sessions in this directory)");
+    console.log(latest ? `latest: ${latest.id} ${latest.title} \xB7 model ${latest.model ?? "easydev/easydev-free-code"} \xB7 $${latest.cost.toFixed(4)} \xB7 ${latest.inputTokens + latest.outputTokens} tok` : "latest: (no sessions in this directory)");
     return;
   }
   if (cmd === "diff") {
@@ -11585,9 +12227,9 @@ ${store.getTodos(id).map((t) => `[${t.status}] ${t.content}`).join(`
   }
   if (cmd === "github") {
     if (args[1] === "install") {
-      const dir = join21(cwd, ".github", "workflows");
+      const dir = join22(cwd, ".github", "workflows");
       mkdirSync11(dir, { recursive: true });
-      writeFileSync7(join21(dir, "easydev.yml"), GITHUB_WORKFLOW);
+      writeFileSync7(join22(dir, "easydev.yml"), GITHUB_WORKFLOW);
       console.log("Wrote .github/workflows/easydev.yml \u2014 mention /easydev or /ed in issues/PRs. Add ANTHROPIC_API_KEY or OPENAI_API_KEY secret.");
       return;
     }
@@ -11620,6 +12262,15 @@ ${store.getTodos(id).map((t) => `[${t.status}] ${t.content}`).join(`
     }
     return;
   }
+  if (cmd === "resume") {
+    await ensureEasyDev();
+    await Promise.resolve().then(() => init_src2());
+    const sessionID = args[1] && !args[1].startsWith("-") ? args[1] : new Store2().listSessions(cwd)[0]?.id;
+    if (!sessionID)
+      throw new Error("No session to resume in this directory yet. Start one with `easydev`.");
+    await runTui(cwd, { sessionID, model: flag("model"), agent: flag("agent") });
+    return;
+  }
   if (cmd === "acp")
     return acp(cwd);
   if (cmd === "run") {
@@ -11635,10 +12286,10 @@ ${store.getTodos(id).map((t) => `[${t.status}] ${t.content}`).join(`
     const prompt = positional.join(" ");
     if (!prompt)
       throw new Error('Usage: easydev run "<prompt>"');
-    await ensureZen();
+    await ensureEasyDev();
     return runPrompt(cwd, prompt);
   }
-  await ensureZen();
+  await ensureEasyDev();
   await Promise.resolve().then(() => init_src2());
   let sessionID = flag("session");
   if (has("continue") && !sessionID)
@@ -11673,7 +12324,9 @@ ${readFileSync14(resolve5(cwd, file), "utf8")}
     model: flag("model"),
     agent: flag("agent"),
     auto: has("auto") || !process.stdin.isTTY,
-    ask: async (tool, target) => {
+    ask: async (tool, target, detail) => {
+      if (detail)
+        printDiff(detail);
       process.stderr.write(`Allow ${tool} ${target}? [y/a/n] `);
       for await (const line of console)
         return line.toLowerCase().startsWith("a") ? "always" : line.toLowerCase().startsWith("y") ? "once" : "reject";

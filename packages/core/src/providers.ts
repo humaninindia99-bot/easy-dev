@@ -6,7 +6,9 @@ import { join } from "node:path";
 
 export type ProviderKind = "openai" | "anthropic" | "gemini" | "mock";
 export interface ModelInfo { id: string; name: string; context: number; inputCost: number; outputCost: number; toolCall: boolean }
-export interface ProviderInfo { id: string; name: string; kind: ProviderKind; baseURL?: string; env: string[]; models: ModelInfo[] }
+export interface ProviderInfo { id: string; name: string; kind: ProviderKind; baseURL?: string; env: string[]; models: ModelInfo[];
+  /** Free-tier terms / privacy caveat shown by `easydev models --free`. */
+  note?: string; free?: boolean; keylessEnv?: string }
 
 const m = (id: string, context = 128000, ic = 0, oc = 0): ModelInfo => ({ id, name: id, context, inputCost: ic, outputCost: oc, toolCall: true });
 const oa = (id: string, name: string, baseURL: string, env: string, models: ModelInfo[]): ProviderInfo =>
@@ -92,9 +94,41 @@ const OPENAI_COMPAT: [string, string, string, string, string][] = [
   ["modelscope", "ModelScope", "https://api-inference.modelscope.cn/v1", "MODELSCOPE_API_KEY", "deepseek-ai/DeepSeek-V3"],
 ];
 
+const EASYDEV_MODELS = [m("easydev-free-code", 128000), m("easydev-free-fast", 128000),
+  m("easydev-free-vision", 128000), m("easydev-free-reasoning", 128000), m("auto", 128000), m("easydev-local", 32768)];
 export const BUILTIN_PROVIDERS: ProviderInfo[] = [
-  { id: "zen", name: "Easy Dev Zen (free)", kind: "openai", baseURL: "https://easy-dev.aivern.online/v1", env: ["EASYDEV_ZEN_KEY"],
-    models: [m("easydev-free-code", 128000), m("easydev-free-fast", 128000), m("auto", 128000), m("easydev-local", 32768)] },
+  // Canonical free provider: personal `edz_...` key from the website
+  // settings (`easydev auth login easydev`). Tool calling is sent in the
+  // standard OpenAI shape; whether a given free upstream honours it depends
+  // on the route Zen picks, so it is not claimed per-model here.
+  { id: "easydev", name: "Easy Dev (free)", kind: "openai", baseURL: "https://easy-dev.aivern.online/v1",
+    env: ["EASYDEV_API_KEY", "EASYDEV_ZEN_KEY"], models: EASYDEV_MODELS, free: true,
+    note: "Free models via your personal edz_ key (website settings). Daily token quota applies to regular accounts." },
+  // Legacy alias kept so existing config/sessions with zen/... keep working.
+  { id: "zen", name: "Easy Dev Zen (free, legacy alias of easydev)", kind: "openai", baseURL: "https://easy-dev.aivern.online/v1",
+    env: ["EASYDEV_ZEN_KEY", "EASYDEV_API_KEY"], models: EASYDEV_MODELS, free: true,
+    note: "Legacy alias of the easydev provider; prefer easydev/<model>." },
+  // Free-tier / keyless catalog (terms verified Dec 2026; see docs/providers.md).
+  // Keyless entries stay off until their *_KEYLESS_ENABLED=true opt-in:
+  // anonymous quotas are per-IP and some routes log prompts.
+  { id: "zai", name: "Z.ai (GLM, free flash models)", kind: "openai", baseURL: "https://api.z.ai/api/paas/v4",
+    env: ["ZAI_API_KEY"], models: [m("glm-4.7-flash"), m("glm-4.5-flash"), m("glm-4.6v-flash")], free: true,
+    note: "GLM flash models are priced Free; other GLM models on the same key are billed." },
+  { id: "kilo", name: "Kilo AI Gateway (free models)", kind: "openai", baseURL: "https://ai-gateway.kilo.ai/api/v1",
+    env: ["KILO_API_KEY"], models: [m("kilo-auto/free")], free: true, keylessEnv: "KILO_KEYLESS_ENABLED",
+    note: "Anonymous free models are per-IP limited and free routes may log prompts/outputs. Keyless use needs KILO_KEYLESS_ENABLED=true." },
+  { id: "ovh", name: "OVHcloud AI Endpoints", kind: "openai", baseURL: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    env: ["OVH_API_KEY"], models: [m("gpt-oss-20b"), m("Meta-Llama-3_3-70B-Instruct")], free: true, keylessEnv: "OVH_KEYLESS_ENABLED",
+    note: "Anonymous tier is 2 requests/min per IP per model; keyed chat is billed per token. Keyless use needs OVH_KEYLESS_ENABLED=true." },
+  { id: "aihorde", name: "AI Horde (keyless community)", kind: "openai", baseURL: "https://oai.aihorde.net/v1",
+    env: ["AIHORDE_API_KEY"], models: [m("koboldcpp/Meta-Llama-3.1-8B-Instruct")], free: true, keylessEnv: "AIHORDE_KEYLESS_ENABLED",
+    note: "Prompts are served by volunteer workers: never send personal/confidential data. Keyless use needs AIHORDE_KEYLESS_ENABLED=true." },
+  // Optional local FreeLLMAPI sidecar (personal experimentation only, per
+  // its own README). Never a public/shared route without the site owner's
+  // explicit approval and a check of each upstream provider's terms.
+  { id: "freellmapi", name: "FreeLLMAPI (local sidecar, personal use only)", kind: "openai",
+    baseURL: "http://127.0.0.1:3001/v1", env: ["FREELLMAPI_API_KEY"], models: [m("auto")], free: true,
+    note: "WARNING: personal experimentation only. Do not expose to public users without owner approval + upstream terms check." },
   { id: "anthropic", name: "Anthropic", kind: "anthropic", baseURL: "https://api.anthropic.com/v1", env: ["ANTHROPIC_API_KEY"],
     models: [m("claude-sonnet-4-5", 200000, 3, 15), m("claude-opus-4-1", 200000, 15, 75), m("claude-haiku-4-5", 200000, 1, 5)] },
   { id: "google", name: "Google Gemini", kind: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", env: ["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
@@ -109,6 +143,22 @@ const extra: Record<string, ModelInfo[]> = {
   ollama: [m("llama3.3", 128000), m("qwen3-coder", 262144), m("deepseek-r1", 128000)],
 };
 for (const p of BUILTIN_PROVIDERS) if (extra[p.id]) p.models = extra[p.id];
+// Free-tier flags/notes for catalog entries that have a real free tier.
+const FREE_NOTES: Record<string, string> = {
+  groq: "Free plan with per-model daily limits; no card.",
+  google: "AI Studio free tier (rate/region limits); free-tier data may be used to improve Google products.",
+  openrouter: ":free models are $0 but capped; the free lineup rotates.",
+  cerebras: "Trial only (one-time credit after adding a card); no permanent free tier.",
+  cloudflare: "Workers Free: 10,000 Neurons/day shared across models.",
+  nvidia: "Free Endpoint models for prototyping under trial terms; no confidential data.",
+  sambanova: "Free tier 20 requests/day + 200k tokens/day per model; Preview/evaluation-only.",
+  huggingface: "No free credits for free accounts; needs bought/PRO credits.",
+  ollama: "Local models on your own machine; nothing leaves it.",
+  lmstudio: "Local models on your own machine; nothing leaves it.",
+  llamacpp: "Local models on your own machine; nothing leaves it.",
+  vllm: "Local/self-hosted endpoint.",
+};
+for (const p of BUILTIN_PROVIDERS) if (FREE_NOTES[p.id]) { p.free = true; p.note ??= FREE_NOTES[p.id]; }
 
 export function cachePath(): string { return join(homedir(), ".cache", "easydev", "models.json"); }
 
@@ -121,6 +171,9 @@ export function loadProviders(custom: Record<string, Partial<ProviderInfo>> = {}
     }
   } catch { /* fall back to builtin */ }
   const byId = new Map(list.map((p) => [p.id, { ...p }]));
+  // A cached models.dev registry predates builtin-only entries (easydev,
+  // zen, kilo, ovh, aihorde, freellmapi): always merge those back in.
+  for (const p of BUILTIN_PROVIDERS) if (!byId.has(p.id)) byId.set(p.id, { ...p });
   for (const [id, over] of Object.entries(custom)) {
     const base = byId.get(id) ?? { id, name: id, kind: "openai" as ProviderKind, env: [], models: [] };
     byId.set(id, { ...base, ...over, id });

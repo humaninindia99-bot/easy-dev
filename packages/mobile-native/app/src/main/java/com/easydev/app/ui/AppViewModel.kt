@@ -15,6 +15,7 @@ import com.easydev.app.CrashHandler
 import com.easydev.app.data.MsgRole
 import com.easydev.app.data.MessageAttachment
 import com.easydev.app.data.OfflineCache
+import com.easydev.app.data.ChatTarget
 import com.easydev.app.data.PermissionRequest
 import com.easydev.app.data.Screen
 import com.easydev.app.data.ServerProfile
@@ -24,7 +25,6 @@ import com.easydev.app.data.TodoItem
 import com.easydev.app.domain.Backoff
 import com.easydev.app.domain.CompanionDefaults
 import com.easydev.app.domain.CompanionServer
-import com.easydev.app.domain.AppMode
 import com.easydev.app.domain.AttachmentKind
 import com.easydev.app.domain.MediaUploadResult
 import com.easydev.app.domain.ProviderStatus
@@ -68,6 +68,12 @@ data class UiState(
     val profiles: List<ServerProfile> = emptyList(),
     val activeProfile: ServerProfile? = null,
     val screen: Screen = Screen.AUTH,
+    /** Which conversation the one chat shows (not a user mode). */
+    val target: ChatTarget = ChatTarget.ASSISTANT,
+    /** /run command waiting for the in-chat approval card. */
+    val pendingRunCommand: String? = null,
+    /** Text shared into the app, prefilled into the composer once. */
+    val sharedDraft: String? = null,
     val connected: Boolean = false,
     val serverVersion: String? = null,
     val error: String? = null,
@@ -143,8 +149,7 @@ data class UiState(
     val offlineBusy: Boolean = false,
     val offlineStatuses: List<OfflineAssetStore.AssetStatus> = emptyList(),
 ) {
-    val appMode: AppMode
-        get() = if (settings.appMode == "coding") AppMode.CODING else AppMode.ASSISTANT
+    val coding: Boolean get() = target == ChatTarget.CODING
     val zenModel: ZenModel? get() = Zen.defaultModel(zenModels, settings.zenModel)
     val currentSession: SessionInfo? get() = sessions.firstOrNull { it.id == currentSessionId }
     fun titleOf(session: SessionInfo): String = aliases[session.id] ?: session.title
@@ -221,10 +226,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     accountEmail = companionSession?.email,
                     accountName = companionSession?.name,
                     companionServerId = companionSession?.serverId,
+                    target = if (mode == "direct" && active != null) {
+                        ChatTarget.CODING
+                    } else ChatTarget.ASSISTANT,
                     screen = when {
                         mode == "direct" && active != null -> Screen.CHAT
-                        companionSession != null && settings.appMode != "coding" ->
-                            if (settings.connectAiSeen) Screen.ASSISTANT else Screen.CONNECT_AI
+                        companionSession != null && !settings.connectAiSeen ->
+                            Screen.CONNECT_AI
                         companionSession != null -> Screen.CHAT
                         else -> Screen.AUTH
                     },
@@ -290,7 +298,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun retryError() {
         val state = _state.value
         _state.update { it.copy(error = null) }
-        if (state.appMode == AppMode.ASSISTANT && state.accountEmail != null) {
+        if (state.target == ChatTarget.ASSISTANT && state.accountEmail != null) {
             loadZen()
             return
         }
@@ -384,8 +392,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(connected = false, offline = false, reconnecting = false,
                 screen = when {
-                    it.accountEmail != null && it.appMode == AppMode.ASSISTANT ->
-                        Screen.ASSISTANT
+                    it.accountEmail != null && it.target == ChatTarget.ASSISTANT ->
+                        Screen.CHAT
                     it.accountEmail != null -> Screen.SETTINGS
                     it.mode == "companion" -> Screen.AUTH
                     else -> Screen.CONNECT
@@ -549,18 +557,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 mode = "companion", accountEmail = session.email,
                 accountName = session.name, companionUrl = base, busy = false,
-                screen = when {
-                    !it.settings.connectAiSeen -> Screen.CONNECT_AI
-                    it.appMode == AppMode.CODING -> Screen.CHAT
-                    else -> Screen.ASSISTANT
-                },
+                target = ChatTarget.ASSISTANT,
+                screen = if (!it.settings.connectAiSeen) {
+                    Screen.CONNECT_AI
+                } else Screen.CHAT,
             )
         }
         scheduleRefresh(tokens.expiresInSeconds)
         loadZen()
         viewModelScope.launch {
             runCatching {
-                loadCompanionServers(session, navigate = _state.value.appMode == AppMode.CODING)
+                loadCompanionServers(session, navigate = _state.value.target == ChatTarget.CODING)
             }
         }
     }
@@ -570,16 +577,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             // Validate the token against /servers; Assistant opens either way
             // once we know the session is alive (coding server is optional).
-            loadCompanionServers(session, navigate = _state.value.appMode == AppMode.CODING)
+            loadCompanionServers(session, navigate = _state.value.target == ChatTarget.CODING)
             _state.update {
                 it.copy(
                     busy = false,
-                    screen = when {
-                        it.appMode == AppMode.CODING && it.connected -> Screen.CHAT
-                        !it.settings.connectAiSeen -> Screen.CONNECT_AI
-                        it.appMode == AppMode.CODING -> Screen.CHAT
-                        else -> Screen.ASSISTANT
-                    },
+                    screen = if (!it.settings.connectAiSeen) {
+                        Screen.CONNECT_AI
+                    } else Screen.CHAT,
                 )
             }
             loadZen()
@@ -598,13 +602,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 lastTokenExpiresInSeconds = refreshed.expiresInSeconds
                 scheduleRefresh(refreshed.expiresInSeconds)
                 runCatching {
-                    loadCompanionServers(next, navigate = _state.value.appMode == AppMode.CODING)
+                    loadCompanionServers(next, navigate = _state.value.target == ChatTarget.CODING)
                 }.onSuccess {
                     _state.update {
                         it.copy(
                             busy = false,
                             screen = if (it.settings.connectAiSeen) {
-                                if (it.appMode == AppMode.CODING) Screen.CHAT else Screen.ASSISTANT
+                                Screen.CHAT
                             } else Screen.CONNECT_AI,
                         )
                     }
@@ -643,7 +647,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectCompanionServer(server: CompanionServer) {
-        updateSettings { it.copy(appMode = "coding") }
+        _state.update { it.copy(target = ChatTarget.CODING) }
         viewModelScope.launch {
             val session = store.companionSession.first() ?: return@launch
             connectCompanionServer(session, server, navigate = true)
@@ -677,7 +681,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ?: throw ApiException(Strings.t(_state.value.settings.language, "invalid_url"))
                 val created = CompanionApi(session.url)
                     .createServer(session.accessToken, name.ifBlank { normalized }, normalized, token)
-                updateSettings { it.copy(appMode = "coding") }
+                _state.update { it.copy(target = ChatTarget.CODING) }
                 loadCompanionServers(session.copy(serverId = created.id), navigate = true)
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, error = e.message) }
@@ -802,31 +806,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---- Zen: modes / Connect AI / Assistant chat --------------------------
+    // ---- Zen: Connect AI / Assistant chat --------------------------------
 
     private var zenSendJob: Job? = null
     private var ttsSpeaker: TtsSpeaker? = null
 
-    /** Assistant <-> Coding agent switch (persisted). */
-    fun setAppMode(mode: AppMode) {
-        updateSettings { it.copy(appMode = if (mode == AppMode.CODING) "coding" else "assistant") }
-        if (mode == AppMode.CODING) ensureStrongCodingModel()
+    /**
+     * Open a conversation in the one chat: the assistant, a coding
+     * session, or team bots/channels. This is conversation selection
+     * (drawer / @mention), not a mode switch — nothing is persisted and
+     * the composer never asks the user to pick a mode.
+     */
+    fun openTarget(target: ChatTarget) {
+        if (target == ChatTarget.CODING) ensureStrongCodingModel()
         val state = _state.value
-        when (mode) {
-            AppMode.ASSISTANT -> {
+        when (target) {
+            ChatTarget.ASSISTANT -> {
                 if (state.accountEmail == null) {
                     _state.update { it.copy(screen = Screen.AUTH) }
                 } else {
-                    _state.update { it.copy(screen = Screen.ASSISTANT) }
+                    _state.update {
+                        it.copy(screen = Screen.CHAT, target = ChatTarget.ASSISTANT)
+                    }
                     loadZen()
                 }
             }
-            AppMode.CODING -> {
+            ChatTarget.TEAM -> {
+                if (state.accountEmail == null) {
+                    _state.update { it.copy(screen = Screen.AUTH) }
+                } else {
+                    _state.update {
+                        it.copy(screen = Screen.CHAT, target = ChatTarget.TEAM)
+                    }
+                }
+            }
+            ChatTarget.CODING -> {
                 when {
                     state.connected || state.offline ->
-                        _state.update { it.copy(screen = Screen.CHAT) }
+                        _state.update {
+                            it.copy(screen = Screen.CHAT, target = ChatTarget.CODING)
+                        }
                     state.accountEmail != null -> {
-                        _state.update { it.copy(screen = Screen.CHAT) }
+                        _state.update {
+                            it.copy(screen = Screen.CHAT, target = ChatTarget.CODING)
+                        }
                         viewModelScope.launch {
                             val session = store.companionSession.first() ?: return@launch
                             runCatching { loadCompanionServers(session, navigate = true) }
@@ -835,8 +858,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                         }
                     }
-                    state.activeProfile != null -> connect(state.activeProfile)
-                    else -> _state.update { it.copy(screen = Screen.CONNECT) }
+                    state.activeProfile != null -> {
+                        _state.update { it.copy(target = ChatTarget.CODING) }
+                        connect(state.activeProfile)
+                    }
+                    else -> _state.update {
+                        it.copy(screen = Screen.CONNECT, target = ChatTarget.CODING)
+                    }
                 }
             }
         }
@@ -849,8 +877,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Skip / finish Connect AI onboarding -> Assistant chat. */
     fun finishConnectAi() {
-        updateSettings { it.copy(connectAiSeen = true, appMode = "assistant") }
-        _state.update { it.copy(screen = Screen.ASSISTANT) }
+        updateSettings { it.copy(connectAiSeen = true) }
+        _state.update { it.copy(screen = Screen.CHAT, target = ChatTarget.ASSISTANT) }
         loadZen()
     }
 
@@ -1061,12 +1089,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadCatalog()
     }
 
-    /** Media lives inside both chats now — no separate studio screen. */
+    /** Media lives inside the chat now — no separate studio screen. */
     fun openMedia() {
-        val coding = _state.value.appMode == AppMode.CODING
-        _state.update {
-            it.copy(screen = if (coding) Screen.CHAT else Screen.ASSISTANT)
-        }
+        _state.update { it.copy(screen = Screen.CHAT) }
     }
 
     /**
@@ -1224,7 +1249,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** POST /media/generate-image; result lands inline in the current chat. */
     fun generateImage(prompt: String) {
         if (prompt.isBlank() || _state.value.mediaBusy) return
-        val coding = _state.value.appMode == AppMode.CODING
+        val coding = _state.value.target == ChatTarget.CODING
         val userMsg = ChatMessage(
             id = "img_user_" + UUID.randomUUID().toString(),
             role = MsgRole.USER, content = prompt.trim(),
@@ -1406,7 +1431,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Send the media result text to the assistant as a new message. */
     fun sendMediaResultToAssistant() {
         val text = _state.value.mediaResultText?.takeIf { it.isNotBlank() } ?: return
-        _state.update { it.copy(screen = Screen.ASSISTANT) }
+        _state.update { it.copy(screen = Screen.CHAT, target = ChatTarget.ASSISTANT) }
         sendAssistant(text)
     }
 
@@ -1478,6 +1503,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             mime = mime,
             uri = uri,
             sizeBytes = size,
+        )
+        _state.update {
+            if (coding) it.copy(codingAttachments = it.codingAttachments + pending)
+            else it.copy(pendingAttachments = it.pendingAttachments + pending)
+        }
+        uploadAttachment(pending, coding)
+    }
+
+    /** Photo taken with the in-app camera button (cache JPEG). */
+    fun addCameraPhoto(file: File, coding: Boolean = false) {
+        val pending = PendingAttachment(
+            id = UUID.randomUUID().toString(),
+            name = file.name,
+            kind = AttachmentKind.IMAGE,
+            mime = "image/jpeg",
+            file = file,
+            sizeBytes = file.length(),
         )
         _state.update {
             if (coding) it.copy(codingAttachments = it.codingAttachments + pending)
@@ -1635,6 +1677,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val prompt = text.trim()
         val attachments = _state.value.pendingAttachments
         if (prompt.isEmpty() && attachments.isEmpty()) return
+        // Unified-chat routing (spec section 3): the composer decides,
+        // the user never picks a mode. Attachments always go to the model.
+        if (attachments.isEmpty()) {
+            when {
+                prompt.startsWith("/run ") -> {
+                    requestRun(prompt.removePrefix("/run ").trim())
+                    return
+                }
+                prompt.startsWith("/image ") -> {
+                    generateImage(prompt.removePrefix("/image ").trim())
+                    return
+                }
+                prompt.startsWith("@") || prompt.startsWith("#") -> {
+                    routeTeamMention(prompt)
+                    return
+                }
+                isImageRequest(prompt) -> {
+                    generateImage(prompt)
+                    return
+                }
+            }
+        }
         if (_state.value.uploadingAttachment) {
             _state.update {
                 it.copy(notice = Strings.t(it.settings.language, "uploading"))
@@ -1815,11 +1879,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         busy = false, serverVersion = health.version,
                         agents = agents, models = models, defaultModel = defaultModel,
                         screen = if (navigate) Screen.CHAT else it.screen,
+                        target = if (navigate) ChatTarget.CODING else it.target,
                         notice = if (silent || !navigate) null
                         else Strings.t(it.settings.language, "connected"),
                     )
                 }
-                if (_state.value.appMode == AppMode.CODING) ensureStrongCodingModel()
+                if (_state.value.target == ChatTarget.CODING) ensureStrongCodingModel()
                 startEvents(client)
                 startPermissionPolling(client)
                 refreshSessions(openFirst = true)
@@ -1839,6 +1904,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             sessions = cached, currentSessionId = target.id,
                             messages = messages,
                             screen = if (navigate) Screen.CHAT else it.screen,
+                            target = if (navigate) ChatTarget.CODING else it.target,
                             error = if (navigate) e.message ?: "Connection failed" else null,
                         )
                     }
@@ -1847,8 +1913,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             connected = false, offline = false, busy = false,
                             screen = when {
-                                it.accountEmail != null && it.appMode == AppMode.ASSISTANT ->
-                                    Screen.ASSISTANT
+                                it.accountEmail != null &&
+                                    it.target == ChatTarget.ASSISTANT -> Screen.CHAT
                                 it.mode == "companion" -> Screen.AUTH
                                 else -> Screen.CONNECT
                             },
@@ -2304,7 +2370,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(codingAttachments = emptyList()) }
         }
         if (prompt.startsWith("!") && prompt.length > 1) {
-            runTerminal(prompt.drop(1).trim(), fromChat = true)
+            requestRun(prompt.drop(1).trim())
+            return
+        }
+        if (prompt.startsWith("/run ") && prompt.length > 5) {
+            requestRun(prompt.removePrefix("/run ").trim())
             return
         }
         lastPrompt = prompt
@@ -2511,6 +2581,128 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearTerminal() =
         _state.update { it.copy(terminalLog = emptyList(), terminalBusy = false) }
 
+    /**
+     * /run approval card: nothing executes until the user confirms in
+     * the chat (UnifiedChat shows the dialog for [UiState.pendingRunCommand]).
+     */
+    fun requestRun(command: String) {
+        val cmd = command.trim().removePrefix("!")
+        if (cmd.isBlank()) return
+        _state.update { it.copy(pendingRunCommand = cmd) }
+    }
+
+    fun confirmRun() {
+        val cmd = _state.value.pendingRunCommand ?: return
+        _state.update { it.copy(pendingRunCommand = null) }
+        runTerminal(cmd, fromChat = true)
+    }
+
+    fun cancelRun() = _state.update { it.copy(pendingRunCommand = null) }
+
+    /** Text shared into the app: prefill the composer, never auto-send. */
+    fun onSharedText(text: String) {
+        if (text.isBlank()) return
+        _state.update {
+            it.copy(
+                sharedDraft = text,
+                screen = if (it.screen == Screen.AUTH) it.screen else Screen.CHAT,
+                target = if (it.accountEmail != null) {
+                    ChatTarget.ASSISTANT
+                } else it.target,
+            )
+        }
+    }
+
+    fun consumeSharedDraft(): String? {
+        val draft = _state.value.sharedDraft
+        if (draft != null) _state.update { it.copy(sharedDraft = null) }
+        return draft
+    }
+
+    /**
+     * Clear image intent only («یه عکس از ... بساز/بکش», "draw/generate
+     * an image of ..."). Ambiguous mentions of a picture stay text chat.
+     */
+    private fun isImageRequest(prompt: String): Boolean {
+        val p = prompt.lowercase()
+        val fa = ("عکس" in p || "تصویر" in p) &&
+            ("بساز" in p || "بکش" in p || "درست کن" in p || "تولید کن" in p)
+        val en = Regex(
+            "^(please )?(draw|generate|create|make) (an? )?(image|picture|photo)\\b",
+        ).containsMatchIn(p)
+        return fa || en
+    }
+
+    /**
+     * @bot-name message / #channel-name message from the assistant
+     * composer: resolve by (longest) name against the team snapshot,
+     * send, and show the reply inline in this chat. Approvals the bot
+     * raises stay in the team conversation (drawer), as on the web.
+     */
+    private fun routeTeamMention(prompt: String) {
+        val isChannel = prompt.startsWith("#")
+        val body = prompt.drop(1).trim()
+        if (body.isBlank()) return
+        viewModelScope.launch {
+            val lang = _state.value.settings.language
+            try {
+                val team = teamApi() ?: throw ApiException(
+                    Strings.t(lang, "login_required_assistant"),
+                )
+                val snapshot = team.snapshot()
+                // Longest name that prefixes the text wins, so bot names
+                // with spaces still route; the rest is the message.
+                fun match(name: String): String? {
+                    if (!body.startsWith(name, ignoreCase = true)) return null
+                    val rest = body.drop(name.length)
+                    return if (rest.isEmpty() || rest.first().isWhitespace()) {
+                        rest.trim()
+                    } else null
+                }
+                val userMsg = ChatMessage(
+                    id = "team_user_" + UUID.randomUUID().toString(),
+                    role = MsgRole.USER, content = prompt,
+                    created = System.currentTimeMillis(),
+                )
+                val replies: List<com.easydev.app.data.TeamMessage>
+                val author: String
+                if (isChannel) {
+                    val channel = snapshot.channels
+                        .filter { match(it.name) != null }
+                        .maxByOrNull { it.name.length }
+                        ?: throw ApiException(Strings.t(lang, "team_not_found"))
+                    author = channel.name
+                    replies = team.sendChannelMessage(
+                        channel.id, match(channel.name).orEmpty(),
+                    )
+                } else {
+                    val bot = snapshot.bots
+                        .filter { match(it.name) != null }
+                        .maxByOrNull { it.name.length }
+                        ?: throw ApiException(Strings.t(lang, "team_not_found"))
+                    author = bot.name
+                    replies = team.sendBotMessage(bot.id, match(bot.name).orEmpty())
+                }
+                val replyText = replies
+                    .filter { it.role != "user" && it.content.isNotBlank() }
+                    .joinToString("\n\n") { it.content }
+                _state.update {
+                    it.copy(
+                        zenMessages = it.zenMessages + userMsg + ChatMessage(
+                            id = "team_reply_" + UUID.randomUUID().toString(),
+                            role = MsgRole.ASSISTANT,
+                            content = replyText.ifBlank { "…" },
+                            created = System.currentTimeMillis(),
+                            routeModel = author,
+                        ),
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
     fun runTerminal(command: String, fromChat: Boolean = false) {
         val cmd = command.trim().removePrefix("!")
         if (cmd.isBlank() || _state.value.terminalBusy) return
@@ -2519,8 +2711,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val client = api
-        val assistantTerminal = !fromChat &&
-            _state.value.appMode == AppMode.ASSISTANT &&
+        // Assistant conversation: run on the companion shell
+        // (POST /terminal/run). Coding conversation: the session server.
+        val assistantTerminal =
+            _state.value.target == ChatTarget.ASSISTANT &&
             _state.value.accountEmail != null
         _state.update {
             it.copy(
@@ -2549,6 +2743,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             terminalLog = it.terminalLog + lines,
                             terminalCwd = result.cwd?.takeIf { c -> c.isNotBlank() }
                                 ?: it.terminalCwd,
+                            zenMessages = if (fromChat) {
+                                it.zenMessages + ChatMessage(
+                                    id = "term_" + UUID.randomUUID().toString(),
+                                    role = MsgRole.TOOL,
+                                    content = lines.joinToString("\n"),
+                                    toolName = "\$ $cmd",
+                                    toolOutput = lines.joinToString("\n"),
+                                )
+                            } else it.zenMessages,
                         )
                     }
                     return@launch

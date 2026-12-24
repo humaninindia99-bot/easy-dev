@@ -27,6 +27,40 @@ async function askLine(question: string): Promise<string> {
   for await (const line of console) return line.trim();
   return "";
 }
+/** Read a secret without echoing it (TTY raw mode); falls back to askLine. */
+async function askSecret(question: string): Promise<string> {
+  const stdin = process.stdin;
+  if (!stdin.isTTY || typeof stdin.setRawMode !== "function") return askLine(question);
+  process.stdout.write(question);
+  return new Promise((resolve) => {
+    let value = "";
+    stdin.setRawMode(true); stdin.resume();
+    const onData = (data: Buffer) => {
+      for (const ch of data.toString("utf8")) {
+        if (ch === "\r" || ch === "\n") {
+          stdin.setRawMode(false); stdin.off("data", onData); stdin.pause();
+          process.stdout.write("\n"); resolve(value.trim()); return;
+        }
+        if (ch === "\x03") { stdin.setRawMode(false); process.stdout.write("\n"); process.exit(130); }
+        if (ch === "\x7f" || ch === "\b") value = value.slice(0, -1);
+        else if (ch >= " ") value += ch;
+      }
+    };
+    stdin.on("data", onData);
+  });
+}
+const colorOn = () => !("NO_COLOR" in process.env) && process.env.TERM !== "dumb" && Boolean(process.stderr.isTTY);
+/** Print a diff preview for an approval prompt (green/red unless NO_COLOR). */
+function printDiff(detail: string): void {
+  const width = Math.max(40, Math.min(process.stderr.columns || 80, 200));
+  for (const line of detail.split("\n").slice(0, 80)) {
+    const shown = line.length > width ? line.slice(0, width - 1) + "…" : line;
+    if (!colorOn()) { process.stderr.write(shown + "\n"); continue; }
+    const code = /^\+(?!\+\+)/.test(line) ? "\x1b[32m" : /^-(?!--)/.test(line) ? "\x1b[31m"
+      : line.startsWith("@@") ? "\x1b[36m" : "\x1b[2m";
+    process.stderr.write(code + shown + "\x1b[0m\n");
+  }
+}
 const HELP = `easydev ${VERSION} — terminal-first AI coding agent
 Usage:
   easydev [path]                 Start TUI in directory
@@ -34,8 +68,9 @@ Usage:
   easydev serve [--port 4096] [--hostname 127.0.0.1]
   easydev web [--port 4096]      Server + web UI
   easydev attach <url>           TUI against a remote server
-  easydev auth login|list|logout [provider]
-  easydev models [provider] [--refresh]
+  easydev auth login|list|logout [provider]   (free models: easydev auth login easydev)
+  easydev resume [session-id]    Resume a session in the TUI (default: latest here)
+  easydev models [provider] [--free] [--refresh]
   easydev agent create|list
   easydev mcp add|list|auth|enable|disable|remove
   easydev session list|show|rename|fork|share|unshare|delete [id] [title]
@@ -50,10 +85,11 @@ Usage:
   easydev acp                    Agent Client Protocol (stdio JSON-RPC)
   easydev --version | --help`;
 
-async function ensureZen(): Promise<void> {
+async function ensureEasyDev(): Promise<void> {
   const model = flag("model");
-  if (model && !model.startsWith("zen/")) return;
-  if (process.env.EASYDEV_ZEN_KEY || loadAuth()["zen"]?.key) return;
+  if (model && !model.startsWith("easydev/") && !model.startsWith("zen/")) return;
+  if (process.env.EASYDEV_API_KEY || process.env.EASYDEV_ZEN_KEY ||
+      loadAuth()["easydev"]?.key || loadAuth()["zen"]?.key) return;
   try {
     const base = "https://easy-dev.aivern.online";
     const id = Math.random().toString(36).slice(2, 12);
@@ -64,7 +100,7 @@ async function ensureZen(): Promise<void> {
     const keyRes = await fetch(`${base}/me/api-keys`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ name: "cli" }) });
     const keyData = await keyRes.json() as any;
     const key = keyData.key ?? keyData.apiKey ?? keyData.token;
-    if (key) { setCredential("zen", { type: "api", key }); console.error("Easy Dev Zen free models connected (zero setup)."); }
+    if (key) { setCredential("easydev", { type: "api", key }); setCredential("zen", { type: "api", key }); console.error("Easy Dev free models connected (zero setup). For your own account key: easydev auth login easydev"); }
   } catch { /* offline: local/mock still available */ }
 }
 async function main(): Promise<void> {
@@ -79,9 +115,12 @@ async function main(): Promise<void> {
       const auth = loadAuth();
       const providers = loadProviders();
       for (const p of providers) {
-        const source = auth[p.id] ? "auth.json" : p.env.some((e) => process.env[e]) ? "env" : "";
+        const source = auth[p.id] ? "auth.json" : p.env.some((e) => process.env[e]) ? "env"
+          : p.keylessEnv && ["true", "1", "yes"].includes((process.env[p.keylessEnv] ?? "").toLowerCase()) ? "keyless (opt-in)" : "";
         if (source) console.log(`${p.id}\t${source}`);
       }
+      if (!auth["easydev"] && !process.env.EASYDEV_API_KEY)
+        console.log("easydev\t(not connected — easydev auth login easydev)");
       return;
     }
     if (sub === "logout") { console.log(removeCredential(args[2]) ? `Logged out of ${args[2]}` : `No credential for ${args[2]}`); return; }
@@ -97,8 +136,15 @@ async function main(): Promise<void> {
       if (["github-copilot"].includes(provider)) {
         console.log("Device flow: open https://github.com/login/device and enter the code shown by GitHub CLI, then paste the token.");
       }
-      const key = process.env.EASYDEV_API_KEY ?? await askLine(`API key for ${found.name} (${found.env[0] ?? "key"}): `);
+      if (provider === "easydev" || provider === "zen") {
+        console.log("Free models: sign in at https://easy-dev.aivern.online, open Settings, create a personal API key (edz_...), and paste it here.");
+        console.log("Models: easydev/easydev-free-code (default), easydev/easydev-free-fast, easydev/auto");
+      }
+      if (found.note) console.log(found.note);
+      const key = process.env.EASYDEV_API_KEY ?? await askSecret(`API key for ${found.name} (${found.env[0] ?? "key"}): `);
       if (!key) throw new Error("No key provided. Nothing saved.");
+      if ((provider === "easydev" || provider === "zen") && !key.startsWith("edz_"))
+        console.log("Warning: Easy Dev personal keys start with edz_ — saving anyway; if requests fail, create a key in the website settings.");
       setCredential(provider, { type: "api", key });
       console.log(`Saved credentials for ${provider} to ~/.local/share/easydev/auth.json (0600)`);
       return;
@@ -110,7 +156,9 @@ async function main(): Promise<void> {
     const filter = args[1] && !args[1].startsWith("-") ? args[1] : undefined;
     for (const p of loadProviders()) {
       if (filter && p.id !== filter) continue;
-      for (const m of p.models) console.log(`${p.id}/${m.id}\tctx ${m.context}\t$${m.inputCost}/$${m.outputCost} per 1M`);
+      if (has("free") && !p.free) continue;
+      for (const m of p.models) console.log(`${p.id}/${m.id}\tctx ${m.context}\t$${m.inputCost}/$${m.outputCost} per 1M${p.free ? "\tfree" : ""}`);
+      if (has("free") && p.note) console.log(`  note: ${p.note}`);
     }
     return;
   }
@@ -210,7 +258,7 @@ async function main(): Promise<void> {
       stats: store.stats() };
     if (has("json")) { console.log(JSON.stringify(status, null, 2)); return; }
     for (const c of report.checks) console.log(`${c.name}: ${c.detail}`);
-    console.log(latest ? `latest: ${latest.id} ${latest.title} · $${latest.cost.toFixed(4)} · ${latest.inputTokens + latest.outputTokens} tok` : "latest: (no sessions in this directory)");
+    console.log(latest ? `latest: ${latest.id} ${latest.title} · model ${latest.model ?? "easydev/easydev-free-code"} · $${latest.cost.toFixed(4)} · ${latest.inputTokens + latest.outputTokens} tok` : "latest: (no sessions in this directory)");
     return;
   }
   if (cmd === "diff") {
@@ -311,6 +359,14 @@ async function main(): Promise<void> {
     }
     return;
   }
+  if (cmd === "resume") {
+    await ensureEasyDev();
+    const { runTui } = await import("../../tui/src/index.ts");
+    const sessionID = args[1] && !args[1].startsWith("-") ? args[1] : new Store().listSessions(cwd)[0]?.id;
+    if (!sessionID) throw new Error("No session to resume in this directory yet. Start one with `easydev`.");
+    await runTui(cwd, { sessionID, model: flag("model"), agent: flag("agent") });
+    return;
+  }
   if (cmd === "acp") return acp(cwd);
   if (cmd === "run") {
     const positional: string[] = [];
@@ -320,10 +376,10 @@ async function main(): Promise<void> {
     }
     const prompt = positional.join(" ");
     if (!prompt) throw new Error('Usage: easydev run "<prompt>"');
-    await ensureZen(); return runPrompt(cwd, prompt);
+    await ensureEasyDev(); return runPrompt(cwd, prompt);
   }
   // default: TUI (optionally in given path), --continue / --session resume
-  await ensureZen(); const { runTui } = await import("../../tui/src/index.ts");
+  await ensureEasyDev(); const { runTui } = await import("../../tui/src/index.ts");
   let sessionID = flag("session");
   if (has("continue") && !sessionID) sessionID = new Store().listSessions(cwd)[0]?.id;
   await runTui(cwd, { sessionID, model: flag("model"), agent: flag("agent") });
@@ -348,7 +404,8 @@ async function runPrompt(cwd: string, prompt: string): Promise<void> {
   const events: unknown[] = [];
   const result = await engine.prompt(session.id, text, {
     model: flag("model"), agent: flag("agent"), auto: has("auto") || !process.stdin.isTTY,
-    ask: async (tool, target) => {
+    ask: async (tool, target, detail) => {
+      if (detail) printDiff(detail);
       process.stderr.write(`Allow ${tool} ${target}? [y/a/n] `);
       for await (const line of console) return line.toLowerCase().startsWith("a") ? "always" : line.toLowerCase().startsWith("y") ? "once" : "reject";
       return "reject";

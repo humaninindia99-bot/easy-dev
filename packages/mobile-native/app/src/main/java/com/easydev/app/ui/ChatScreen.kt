@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,7 +83,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
     val lang = state.settings.language
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     var mentionSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var showTodos by remember { mutableStateOf(true) }
@@ -118,7 +119,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
             }
         }
     }
-    fun runSlash(command: SlashCommand) {
+    fun runSlash(command: SlashCommand, argument: String = "") {
         input = ""
         val session = state.currentSession
         when (command.action) {
@@ -141,12 +142,15 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
             SlashAction.TOOLS -> vm.openTools("tools")
             SlashAction.MEDIA -> showGenerate = true
             SlashAction.NEW -> vm.newSession()
+            SlashAction.RUN ->
+                if (argument.isNotBlank()) vm.requestRun(argument)
+                else vm.go(Screen.TERMINAL)
+            SlashAction.IMAGE ->
+                if (argument.isNotBlank()) vm.generateImage(argument)
+                else showGenerate = true
         }
     }
 
-    val filePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris -> uris.forEach { vm.addAttachment(it, coding = true) } }
     val recorder = remember { VoiceRecorder(context) }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { recorder.cancel() }
@@ -411,11 +415,20 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                         retryLabel = Strings.t(lang, "retry"),
                         onRetry = { vm.retryError() },
                     )
-                state.messages.isEmpty() -> EmptyState(
-                    Strings.t(lang, "no_messages"),
-                    actionLabel = Strings.t(lang, "new_session"),
-                    onAction = { vm.newSession() },
-                )
+                state.messages.isEmpty() -> Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    EmptyState(
+                        Strings.t(lang, "no_messages"),
+                        actionLabel = Strings.t(lang, "new_session"),
+                        onAction = { vm.newSession() },
+                    )
+                    CyrusScene(
+                        modifier = Modifier.padding(horizontal = 28.dp),
+                    )
+                }
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -526,7 +539,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.heightIn(min = 40.dp)
                     .clickable(role = Role.Button) { showAgentPicker = true },
             ) {
@@ -551,7 +564,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 40.dp)
                     .clickable(role = Role.Button) { showModelPicker = true },
             ) {
@@ -588,28 +601,24 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
         // Composer: one soft rounded bar — attach, mic, text, round send.
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(6.dp),
             modifier = Modifier.fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
                 .border(
                     1.dp, MaterialTheme.colorScheme.outlineVariant,
-                    RoundedCornerShape(26.dp),
+                    RoundedCornerShape(6.dp),
                 ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(
-                    onClick = { filePicker.launch(com.easydev.app.domain.Zen.PICKER_MIME_TYPES) },
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    GlyphIcon(
-                        Glyph.IMAGE, size = 20.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        description = Strings.t(lang, "attach_file"),
-                    )
-                }
+                AttachButton(
+                    lang = lang,
+                    onFiles = { uris -> uris.forEach { vm.addAttachment(it, coding = true) } },
+                    onGallery = { vm.addAttachment(it, coding = true) },
+                    onCameraFile = { vm.addCameraPhoto(it, coding = true) },
+                )
                 IconButton(
                     onClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
                     modifier = Modifier.size(44.dp),
@@ -639,7 +648,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                     placeholder = { Text(Strings.t(lang, "ask")) },
                     modifier = Modifier.weight(1f).heightIn(max = 140.dp),
                     maxLines = 6,
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(6.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                         unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -657,7 +666,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(6.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         modifier = Modifier.size(44.dp),
                     ) {
@@ -674,7 +683,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                                 SlashCommands.parseSubmitted(input)
                             } else null
                             if (slash != null) {
-                                runSlash(slash.first)
+                                runSlash(slash.first, slash.second)
                             } else {
                                 vm.send(input, imageUri)
                                 input = ""
@@ -682,7 +691,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel) {
                             }
                         },
                         enabled = input.isNotBlank() || imageUri != null || state.codingAttachments.isNotEmpty(),
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(6.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         modifier = Modifier.size(44.dp),
                     ) {
@@ -830,7 +839,7 @@ private fun CodingModelPickerDialog(
                         )
                     },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(6.dp),
                 )
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     items(filtered, key = { it.first.ifBlank { "__default" } }) { (id, label) ->

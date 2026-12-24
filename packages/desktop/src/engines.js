@@ -1,9 +1,10 @@
 'use strict';
 /**
- * Local agent-engine bridge for the desktop app (Team workspace).
+ * Local agent-engine bridge for the desktop app (unified chat).
  *
- * The web UI (https://easy-dev.aivern.online/#/team) can ask the desktop
- * shell to run a *locally installed* coding-agent CLI — Claude Code, Codex,
+ * The web UI (https://easy-dev.aivern.online/#/chat) can ask the desktop
+ * shell, by @mention in the one chat, to run a *locally installed*
+ * coding-agent CLI — Claude Code, Codex,
  * Grok, OpenCode, Easy Dev — or one custom binary the user picked through a
  * native file dialog. Safety rules:
  *
@@ -13,9 +14,11 @@
  *    exception is Windows .cmd/.bat shims, which cannot be spawned directly;
  *    those go through a fixed `cmd.exe /d /s /c` wrapper with every argument
  *    double-quoted and prompts containing `"` `%` CR LF rejected outright.
- *  - Approval is UI-side: the Team UI must get the user's allow/deny before
- *    calling runEngine (same approval cards as server bots). This module
- *    only executes what it is handed, after validating shape and limits.
+ *  - Approval is enforced by the main process (native Run/Cancel dialog
+ *    in main.js) before runEngine is reached, so a renderer can never
+ *    execute a local engine without the user confirming that exact run.
+ *    This module only executes what it is handed, after validating
+ *    shape and limits.
  *  - Bounded: prompt length cap, timeout (default 180s, max 600s), stdout /
  *    stderr caps, max 2 concurrent runs, process-tree kill on timeout.
  *  - cwd is the user-picked workspace folder, else userData/workspace.
@@ -318,8 +321,8 @@ function createEngineBridge({ userDataDir }) {
   }
 
   /**
-   * Run one prompt on an allowlisted engine. The caller (Team UI) is
-   * responsible for the approval card before invoking this.
+   * Run one prompt on an allowlisted engine. The caller (main.js) has
+   * already shown the native approval dialog for this exact run.
    * payload: { engineId, prompt, model?, timeoutMs? }
    */
   async function runEngine(payload) {
@@ -344,7 +347,7 @@ function createEngineBridge({ userDataDir }) {
     if (engineId === 'custom') {
       const custom = readSettings().customEngine;
       if (!custom || typeof custom.path !== 'string' || !custom.path) {
-        return { ok: false, error: 'No custom engine binary chosen yet (Team menu → Choose Custom Engine Binary).' };
+        return { ok: false, error: 'No custom engine binary chosen yet (Engines menu → Choose Custom Engine Binary).' };
       }
       try {
         if (!fs.statSync(custom.path).isFile()) throw new Error('not a file');
@@ -424,4 +427,9 @@ function createEngineBridge({ userDataDir }) {
   return { detectEngines, runEngine, setCustomBinary, setWorkspace, workspaceDir };
 }
 
-module.exports = { createEngineBridge, KNOWN_ENGINES };
+module.exports = {
+  createEngineBridge,
+  KNOWN_ENGINES,
+  // Exposed for unit tests (test/engines.test.js); not used by the app.
+  _internals: { spawnSpec, quoteCmdArg, isWindowsBatch },
+};

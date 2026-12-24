@@ -108,5 +108,42 @@ describe("server + sdk", () => {
     } finally { html.stop(); }
   });
 
+  test("abort cancels a prompt parked on a permission card", async () => {
+    const started = await startServer({ directory: root, port: 0 });
+    try {
+      const client = new EasyDevClient(started.url);
+      const session = await client.createSession({ model: "mock/mock-1", agent: "plan" });
+      const promptPromise = fetch(`${started.url}/session/${session.id}/message`, { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "create file abort-me.txt with content x", agent: "plan", auto: false }) })
+        .then((r) => r.json()) as Promise<{ aborted?: boolean; content: string }>;
+      let pending: unknown[] = [];
+      for (let i = 0; i < 50 && !pending.length; i++) {
+        pending = await fetch(`${started.url}/permission`).then((r) => r.json()) as unknown[];
+        if (!pending.length) await Bun.sleep(50);
+      }
+      expect(pending.length).toBe(1);
+      const aborted = await fetch(`${started.url}/session/${session.id}/abort`, { method: "POST" })
+        .then((r) => r.json()) as { ok: boolean; aborted: boolean };
+      expect(aborted).toMatchObject({ ok: true, aborted: true });
+      const result = await promptPromise;
+      expect(result.aborted).toBe(true);
+      expect(await fetch(`${started.url}/permission`).then((r) => r.json())).toEqual([]);
+      // second abort with nothing running reports honestly
+      const again = await fetch(`${started.url}/session/${session.id}/abort`, { method: "POST" })
+        .then((r) => r.json()) as { aborted: boolean };
+      expect(again.aborted).toBe(false);
+    } finally { started.stop(); }
+  });
+  test("refuses non-loopback bind without a password; /config redacts secrets", async () => {
+    await expect(startServer({ directory: root, port: 0, hostname: "0.0.0.0" }))
+      .rejects.toThrow("without a password");
+    const started = await startServer({ directory: root, port: 0 });
+    try {
+      const cfg = await fetch(`${started.url}/config`).then((r) => r.text());
+      expect(cfg).not.toContain("edz_");
+    } finally { started.stop(); }
+  });
+
 });
 afterAll(() => stop?.());

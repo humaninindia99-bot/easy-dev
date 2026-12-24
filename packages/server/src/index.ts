@@ -5,6 +5,8 @@ import { Engine } from "../../core/src/engine.ts";
 import { loadProviders } from "../../core/src/providers.ts";
 import { loadCommands } from "../../core/src/extensions.ts";
 import { setCredential } from "../../core/src/auth.ts";
+import { redactConfig } from "../../core/src/doctor.ts";
+import { shellArgv } from "../../core/src/tools.ts";
 
 export interface ServerOptions { port?: number; hostname?: string; password?: string; directory: string; web?: boolean }
 type Listener = (event: string) => void;
@@ -32,19 +34,38 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
     for (const l of listeners) l(line);
   };
   const password = opts.password ?? engine.config.server?.password ?? process.env.EASYDEV_SERVER_PASSWORD;
+  const hostname = opts.hostname ?? engine.config.server?.hostname ?? "127.0.0.1";
+  // This server can run shell commands and edit files: never expose it on a
+  // non-loopback interface without a password (explicit opt-out only).
+  if (!password && !["127.0.0.1", "localhost", "::1"].includes(hostname) &&
+      process.env.EASYDEV_ALLOW_INSECURE !== "1")
+    throw new Error(`Refusing to bind ${hostname} without a password: set EASYDEV_SERVER_PASSWORD (or EASYDEV_ALLOW_INSECURE=1 if you really mean it).`);
   // CORS: the Android app (Capacitor, https://localhost origin) and web clients
   // call this server cross-origin; auth is still enforced below when set.
   const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "access-control-allow-headers": "content-type,authorization" };
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...cors } });
   type Reply = "once" | "always" | "reject";
-  const pendingPermissions = new Map<string, { id: string; sessionID: string; tool: string; target: string; created: number;
+  const pendingPermissions = new Map<string, { id: string; sessionID: string; tool: string; target: string; detail?: string; created: number;
     resolve: (r: Reply) => void }>();
-  const askPermission = (sessionID: string) => (tool: string, target: string): Promise<Reply> => new Promise((resolve) => {
+  // In-flight prompts per session, so POST /session/:id/abort (and Esc in a
+  // client) really cancels the engine/provider/tool, not just broadcasts.
+  const activeRuns = new Map<string, AbortController>();
+  const abortSession = (sessionID: string): boolean => {
+    const controller = activeRuns.get(sessionID);
+    // Reject any approval card still open for this session.
+    for (const entry of [...pendingPermissions.values()])
+      if (entry.sessionID === sessionID) { pendingPermissions.delete(entry.id); entry.resolve("reject"); }
+    if (!controller) return false;
+    controller.abort();
+    broadcast("session.abort", sessionID, {});
+    return true;
+  };
+  const askPermission = (sessionID: string) => (tool: string, target: string, detail?: string): Promise<Reply> => new Promise((resolve) => {
     const id = "perm_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-    const entry = { id, sessionID, tool, target, created: Date.now(), resolve };
+    const entry = { id, sessionID, tool, target, detail, created: Date.now(), resolve };
     pendingPermissions.set(id, entry);
-    broadcast("permission.request", sessionID, { id, tool, target });
+    broadcast("permission.request", sessionID, { id, tool, target, detail });
     setTimeout(() => { if (pendingPermissions.delete(id)) { broadcast("permission.resolved", sessionID, { id, reply: "reject", timeout: true }); resolve("reject"); } }, 5 * 60_000);
   });
   const webHtml = () => {
@@ -77,7 +98,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
 
   const server = Bun.serve({
     port: opts.port ?? engine.config.server?.port ?? 4096,
-    hostname: opts.hostname ?? engine.config.server?.hostname ?? "127.0.0.1",
+    hostname,
     idleTimeout: 120,
     async fetch(req) {
       const url = new URL(req.url);
@@ -107,7 +128,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
         }
         if (path === "/agent") return json(engine.agents);
         if (path === "/provider") return json(loadProviders().filter((p) => !(engine.config.disabled_providers ?? []).includes(p.id)));
-        if (path === "/config") return json(engine.config);
+        if (path === "/config") return json(redactConfig(engine.config)); // never leak api keys
         if (path === "/config/provider" && req.method === "POST") { const b = await req.json().catch(() => ({})) as { provider?: string; apiKey?: string; key?: string }; const k = b.apiKey ?? b.key; if (!b.provider || !k) return json({ error: "provider and apiKey required" }, 400); setCredential(b.provider, { type: "api", key: k }); return json({ ok: true, provider: b.provider }); }
         if (path === "/command") return json(loadCommands(opts.directory, engine.config));
         if (path === "/stats") return json(engine.store.stats());
@@ -250,10 +271,10 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
             return json({ error: `permission denied: ${body.command}` }, 403);
           const timeoutMs = Math.min(600_000, Math.max(1000, body.timeout ?? 120_000));
           if (url.searchParams.get("stream") === "0") {
-            const r = await run(["bash", "-lc", body.command], timeoutMs);
+            const r = await run(shellArgv(body.command), timeoutMs);
             return json({ code: r.code, stdout: r.stdout.slice(0, 200_000), stderr: r.stderr.slice(0, 200_000) });
           }
-          const proc = Bun.spawn(["bash", "-lc", body.command], { cwd: opts.directory, stdout: "pipe", stderr: "pipe" });
+          const proc = Bun.spawn(shellArgv(body.command), { cwd: opts.directory, stdout: "pipe", stderr: "pipe" });
           const timer = setTimeout(() => proc.kill(), timeoutMs);
           const enc = new TextEncoder();
           const stream = new ReadableStream({
@@ -295,16 +316,23 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
           if (!sub && req.method === "GET") return json(session);
           if (!sub && req.method === "DELETE") { engine.store.deleteSession(id); return json({ deleted: true }); }
           if (!sub && (req.method === "PATCH" || req.method === "PUT")) { const b = await req.json().catch(() => ({})) as { title?: string }; if (b.title) engine.store.updateSession(id, { title: b.title }); return json(engine.store.getSession(id)); }
-          if (sub === "abort") { broadcast("session.abort", id, {}); return json({ ok: true, aborted: true }); }
+          if (sub === "abort") { const aborted = abortSession(id); return json({ ok: true, aborted }); }
           if (sub === "message" && req.method === "GET") return json(engine.store.messages(id));
           if (sub === "message" && req.method === "POST") {
             const body = await req.json() as { text?: string; parts?: { type: string; text?: string }[]; agent?: string; model?: string; auto?: boolean };
             const text = body.text ?? (body.parts ?? []).filter((p) => p.type === "text").map((p) => p.text).join("\n");
             if (!text) return json({ error: "text required" }, 400);
-            const result = await engine.prompt(id, text, { agent: body.agent, model: body.model, auto: body.auto ?? true,
-              ask: askPermission(id),
-              onEvent: (e) => broadcast(e.type, e.sessionID, e.data) });
-            return json({ content: result.content, session: result.session });
+            const controller = new AbortController();
+            activeRuns.set(id, controller);
+            try {
+              const result = await engine.prompt(id, text, { agent: body.agent, model: body.model, auto: body.auto ?? true,
+                ask: askPermission(id), signal: controller.signal,
+                onEvent: (e) => broadcast(e.type, e.sessionID, e.data) });
+              return json({ content: result.content, session: result.session });
+            } catch (e) {
+              if (controller.signal.aborted) return json({ content: "", aborted: true, session: engine.store.getSession(id) });
+              throw e;
+            } finally { if (activeRuns.get(id) === controller) activeRuns.delete(id); }
           }
           if (sub === "fork") { const body = await req.json().catch(() => ({})) as { messageID?: string }; return json(engine.store.fork(id, body.messageID)); }
           if (sub === "share" && req.method === "POST") return json({ shareID: engine.store.share(id), url: `/share/${engine.store.getSession(id)?.shareID}` });
@@ -334,10 +362,19 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; s
           const reply = (result: unknown) => json({ jsonrpc: "2.0", id: rpc.id, result });
           if (rpc.method === "initialize") return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: "easydev", version: "0.1.0" } });
           if (rpc.method === "session/new") { const s = engine.store.createSession(opts.directory); return reply({ sessionId: s.id }); }
+          if (rpc.method === "session/cancel") return reply({ cancelled: abortSession(String(rpc.params?.sessionId)) });
           if (rpc.method === "session/prompt") {
             const parts = (rpc.params?.prompt as { type: string; text?: string }[]) ?? [];
-            const result = await engine.prompt(String(rpc.params?.sessionId), parts.map((p) => p.text ?? "").join("\n"), { auto: true });
-            return reply({ stopReason: "end_turn", content: result.content });
+            const sid = String(rpc.params?.sessionId);
+            const controller = new AbortController();
+            activeRuns.set(sid, controller);
+            try {
+              const result = await engine.prompt(sid, parts.map((p) => p.text ?? "").join("\n"), { auto: true, signal: controller.signal });
+              return reply({ stopReason: "end_turn", content: result.content });
+            } catch (e) {
+              if (controller.signal.aborted) return reply({ stopReason: "cancelled", content: "" });
+              throw e;
+            } finally { if (activeRuns.get(sid) === controller) activeRuns.delete(sid); }
           }
           return json({ jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: `method not found: ${rpc.method}` } });
         }

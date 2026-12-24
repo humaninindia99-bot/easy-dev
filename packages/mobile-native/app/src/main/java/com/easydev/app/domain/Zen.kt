@@ -20,8 +20,6 @@ import org.json.JSONObject
  * so every field is read with opt* and several alias spellings are accepted.
  */
 
-enum class AppMode { ASSISTANT, CODING }
-
 enum class ProviderStatus { CONNECTED, NOT_CONNECTED, ERROR }
 
 enum class ModelGroup { CONNECTED, FREE, LOCAL }

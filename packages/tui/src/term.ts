@@ -253,3 +253,41 @@ export class InputTokenizer {
     return [];
   }
 }
+
+// ---------- color / layout policy ----------
+/** NO_COLOR (any value, per no-color.org) and TERM=dumb disable color. */
+export function colorEnabled(env: Record<string, string | undefined>, isTTY = true): boolean {
+  if (!isTTY) return false;
+  if ("NO_COLOR" in env) return false;
+  if (env.TERM === "dumb") return false;
+  return true;
+}
+/** Effective frame width: never wider than the terminal, sane at 80 cols. */
+export function frameWidth(columns: number | undefined): number {
+  return Math.max(40, columns || 80);
+}
+/** One status line: model, tokens, cost (plus dir/agent when they fit). */
+export function statusLine(parts: { dir: string; branch?: string; agent: string; model: string;
+    tokens: number; cost: number }, width: number): string {
+  const tail = `${parts.model} · ${parts.tokens.toLocaleString()} tok · $${parts.cost.toFixed(4)}`;
+  const full = `easy_dev ${parts.dir}${parts.branch ? " ⎇ " + parts.branch : ""} · ${parts.agent} · ${tail}`;
+  if (textWidth(full) <= width) return full;
+  const short = `${parts.agent} · ${tail}`;
+  if (textWidth(short) <= width) return short;
+  return tail.length <= width ? tail : tail.slice(0, Math.max(0, width - 1)) + "…";
+}
+/** Collapsed one-line tool summary; details expand with /details or Ctrl+O. */
+export function collapsedToolLine(done: boolean, title: string, arg: string, output?: string): string {
+  const lines = output ? output.split("\n").filter((l) => l.trim()).length : 0;
+  const suffix = done && lines > 1 ? ` (${lines} lines, /details to expand)` : "";
+  return `${done ? "✓" : "◐"} ${title} ${arg}${suffix}`.trimEnd();
+}
+/** Subsequence fuzzy match (for the / and @ pickers), case-insensitive. */
+export function fuzzyMatch(query: string, candidate: string): boolean {
+  const q = query.toLowerCase(), c = candidate.toLowerCase();
+  if (!q) return true;
+  if (c.includes(q)) return true;
+  let i = 0;
+  for (const ch of c) if (ch === q[i]) { i++; if (i === q.length) return true; }
+  return false;
+}

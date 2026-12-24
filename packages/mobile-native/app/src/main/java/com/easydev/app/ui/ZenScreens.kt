@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +72,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easydev.app.data.Screen
-import com.easydev.app.domain.AppMode
 import com.easydev.app.domain.SlashAction
 import com.easydev.app.domain.SlashCommand
 import com.easydev.app.domain.SlashCommands
@@ -81,80 +80,6 @@ import com.easydev.app.domain.ProviderStatus
 import com.easydev.app.domain.Zen
 import com.easydev.app.domain.ZenModel
 import com.easydev.app.domain.ZenProvider
-
-/** Assistant | Coding agent segmented switch (Settings panel; the chat
- * itself switches targets from the unified target row / drawer). */
-@Composable
-fun ModeSwitch(state: UiState, vm: AppViewModel) {
-    val lang = state.settings.language
-    val haptics = LocalHapticFeedback.current
-    val assistant = state.appMode == AppMode.ASSISTANT
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        shape = RoundedCornerShape(999.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-    ) {
-        Row(modifier = Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            ModeCell(
-                label = Strings.t(lang, "mode_assistant"),
-                selected = assistant,
-                modifier = Modifier.weight(1f),
-                icon = {
-                    Icon(
-                        Icons.Filled.Star, contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                vm.setAppMode(AppMode.ASSISTANT)
-            }
-            ModeCell(
-                label = Strings.t(lang, "mode_coding"),
-                selected = !assistant,
-                modifier = Modifier.weight(1f),
-                icon = { GlyphIcon(Glyph.CODE, size = 16.dp) },
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                vm.setAppMode(AppMode.CODING)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModeCell(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit,
-) {
-    Surface(
-        color = if (selected) MaterialTheme.colorScheme.surface
-        else androidx.compose.ui.graphics.Color.Transparent,
-        contentColor = if (selected) MaterialTheme.colorScheme.onSurface
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = RoundedCornerShape(999.dp),
-        modifier = modifier.heightIn(min = 44.dp)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { contentDescription = label },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            icon()
-            Spacer(Modifier.width(7.dp))
-            Text(
-                label, fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
-    }
-}
 
 /**
  * Connect AI: provider cards (Connected / Not connected / Error), paste-a-key
@@ -427,7 +352,7 @@ fun ConnectAiScreen(state: UiState, vm: AppViewModel) {
                     Text(Strings.t(lang, "copy_key_now"))
                     Surface(color = CodeBg, shape = MaterialTheme.shapes.small) {
                         Text(
-                            secret, color = AccentLime, fontFamily = JetBrainsMono,
+                            secret, color = AccentMono, fontFamily = JetBrainsMono,
                             fontSize = 12.sp, modifier = Modifier.padding(12.dp),
                         )
                     }
@@ -658,7 +583,7 @@ fun ModelPickerDialog(state: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
                         )
                     },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(6.dp),
                 )
             if (groups.isEmpty()) {
                 Text(Strings.t(lang, "no_models"))
@@ -824,7 +749,13 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
     val lang = state.settings.language
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
+    // Text shared into the app lands in the composer (never auto-sent).
+    LaunchedEffect(state.sharedDraft) {
+        if (state.sharedDraft != null) {
+            vm.consumeSharedDraft()?.let { input = it }
+        }
+    }
     var showModels by remember { mutableStateOf(false) }
     var showSlashHelp by remember { mutableStateOf(false) }
     var showTodosDialog by remember { mutableStateOf(false) }
@@ -844,7 +775,7 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
         }
         pendingExport = null
     }
-    fun runSlash(command: SlashCommand) {
+    fun runSlash(command: SlashCommand, argument: String = "") {
         input = ""
         when (command.action) {
             SlashAction.HELP -> showSlashHelp = true
@@ -852,11 +783,11 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
             SlashAction.AGENT -> vm.openTools("agents")
             SlashAction.TERMINAL -> vm.go(Screen.TERMINAL)
             SlashAction.GIT -> {
-                vm.setAppMode(AppMode.CODING)
+                vm.openTarget(com.easydev.app.data.ChatTarget.CODING)
                 vm.go(Screen.GIT)
             }
             SlashAction.FILES -> {
-                vm.setAppMode(AppMode.CODING)
+                vm.openTarget(com.easydev.app.data.ChatTarget.CODING)
                 vm.go(Screen.FILES)
             }
             SlashAction.SHARE -> {
@@ -880,14 +811,16 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
             SlashAction.TOOLS -> vm.openTools("tools")
             SlashAction.MEDIA -> showGenerate = true
             SlashAction.NEW -> vm.newAssistantChat()
+            SlashAction.RUN ->
+                if (argument.isNotBlank()) vm.requestRun(argument)
+                else vm.go(Screen.TERMINAL)
+            SlashAction.IMAGE ->
+                if (argument.isNotBlank()) vm.generateImage(argument)
+                else showGenerate = true
         }
     }
     val recorder = remember { VoiceRecorder(context) }
     DisposableEffect(Unit) { onDispose { recorder.cancel() } }
-
-    val filePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris -> uris.forEach { vm.addAttachment(it) } }
 
     fun toggleRecording() {
         if (recording) {
@@ -918,7 +851,7 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.clickable(role = Role.Button) { showModels = true }
                     .heightIn(min = 44.dp)
                     .semantics {
@@ -1036,11 +969,11 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                     listOf("suggestion_1", "suggestion_2", "suggestion_3").forEach { key ->
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(6.dp),
                             modifier = Modifier.padding(vertical = 4.dp)
                                 .border(
                                     1.dp, MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(999.dp),
+                                    RoundedCornerShape(6.dp),
                                 )
                                 .clickable(role = Role.Button) {
                                     vm.sendAssistant(Strings.t(lang, key))
@@ -1054,6 +987,10 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                             )
                         }
                     }
+                    // Cyrus scene: empty chat only, below the greeting;
+                    // it leaves composition with the first message.
+                    Spacer(Modifier.height(18.dp))
+                    CyrusScene()
                     if (state.zenModels.isEmpty() && !state.zenBusy) {
                         Spacer(Modifier.height(14.dp))
                         Text(
@@ -1144,28 +1081,24 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
         // Composer: one soft rounded bar — attach, mic, text, round send.
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(6.dp),
             modifier = Modifier.fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
                 .border(
                     1.dp, MaterialTheme.colorScheme.outlineVariant,
-                    RoundedCornerShape(26.dp),
+                    RoundedCornerShape(6.dp),
                 ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(
-                    onClick = { filePicker.launch(Zen.PICKER_MIME_TYPES) },
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    GlyphIcon(
-                        Glyph.ATTACH, size = 20.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        description = Strings.t(lang, "attach_file"),
-                    )
-                }
+                AttachButton(
+                    lang = lang,
+                    onFiles = { uris -> uris.forEach { vm.addAttachment(it) } },
+                    onGallery = { vm.addAttachment(it) },
+                    onCameraFile = { vm.addCameraPhoto(it) },
+                )
                 IconButton(
                     onClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
                     modifier = Modifier.size(44.dp),
@@ -1185,7 +1118,7 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                     placeholder = { Text(Strings.t(lang, "ask_assistant")) },
                     modifier = Modifier.weight(1f).heightIn(max = 140.dp),
                     maxLines = 6,
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(6.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                         unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -1203,7 +1136,7 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(6.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         modifier = Modifier.size(44.dp),
                     ) {
@@ -1220,14 +1153,14 @@ fun AssistantScreen(state: UiState, vm: AppViewModel) {
                                 SlashCommands.parseSubmitted(input)
                             } else null
                             if (slash != null) {
-                                runSlash(slash.first)
+                                runSlash(slash.first, slash.second)
                             } else {
                                 vm.sendAssistant(input)
                                 input = ""
                             }
                         },
                         enabled = input.isNotBlank() || state.pendingAttachments.isNotEmpty(),
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(6.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         modifier = Modifier.size(44.dp),
                     ) {

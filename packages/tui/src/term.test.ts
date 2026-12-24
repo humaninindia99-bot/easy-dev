@@ -64,3 +64,36 @@ describe("mouse + input tokenizer", () => {
     expect(new InputTokenizer().push("سلام")).toEqual(["س", "ل", "ا", "م"]);
   });
 });
+
+import { colorEnabled, frameWidth, statusLine, collapsedToolLine, fuzzyMatch } from "./term.ts";
+describe("monochrome / 80-col policy", () => {
+  test("NO_COLOR and TERM=dumb disable color", () => {
+    expect(colorEnabled({ NO_COLOR: "" }, true)).toBe(false);
+    expect(colorEnabled({ NO_COLOR: "1" }, true)).toBe(false);
+    expect(colorEnabled({ TERM: "dumb" }, true)).toBe(false);
+    expect(colorEnabled({}, false)).toBe(false);
+    expect(colorEnabled({ TERM: "xterm-256color" }, true)).toBe(true);
+  });
+  test("frame width floors at 40 and respects 80", () => {
+    expect(frameWidth(80)).toBe(80);
+    expect(frameWidth(undefined)).toBe(80);
+    expect(frameWidth(20)).toBe(40);
+  });
+  test("status line fits 80 cols with model/tokens/cost", () => {
+    const s = statusLine({ dir: "a-very-long-project-directory-name", branch: "feature/long-branch",
+      agent: "Build", model: "easydev/easydev-free-code", tokens: 12345, cost: 0.0123 }, 80);
+    expect(textWidth(s)).toBeLessThanOrEqual(80);
+    expect(s).toContain("easydev/easydev-free-code");
+    expect(s).toContain("tok"); expect(s).toContain("$0.0123");
+  });
+  test("collapsed tool line is one line with a line count", () => {
+    const s = collapsedToolLine(true, "bash", "bun test", "a\nb\nc");
+    expect(s).not.toContain("\n");
+    expect(s).toContain("3 lines");
+  });
+  test("fuzzy subsequence match for @ picker", () => {
+    expect(fuzzyMatch("srcap", "src/app.ts")).toBe(true);
+    expect(fuzzyMatch("xyz", "src/app.ts")).toBe(false);
+    expect(fuzzyMatch("", "anything")).toBe(true);
+  });
+});

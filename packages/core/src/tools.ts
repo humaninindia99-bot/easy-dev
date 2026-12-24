@@ -59,9 +59,33 @@ function globToRegExp(glob: string): RegExp {
   }
   return new RegExp("^" + re + "$");
 }
-async function guard(ctx: ToolContext, tool: string, target: string, pathArg?: string): Promise<void> {
-  const res = await ctx.gate.check(tool, target, pathArg);
+async function guard(ctx: ToolContext, tool: string, target: string, pathArg?: string, detail?: string): Promise<void> {
+  if (ctx.signal?.aborted) throw new Error("Interrupted");
+  const res = await ctx.gate.check(tool, target, pathArg, detail);
   if (!res.ok) throw new Error(res.reason);
+}
+/** Shell argv for a command string: bash on POSIX, cmd.exe on Windows. */
+export function shellArgv(command: string, platform: string = process.platform): string[] {
+  return platform === "win32" ? ["cmd", "/c", command] : ["bash", "-lc", command];
+}
+const MAX_DIFF_LINES = 60;
+/** Unified-diff-ish preview shown on the approval card before an edit runs. */
+export function diffPreview(path: string, before: string | null, after: string): string {
+  const oldLines = before === null ? [] : before.split("\n");
+  const newLines = after.split("\n");
+  const out = [`--- ${before === null ? "/dev/null" : "a/" + path}`, `+++ b/${path}`];
+  // Common prefix/suffix trim keeps the preview to the changed hunk.
+  let start = 0;
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start++;
+  let endOld = oldLines.length, endNew = newLines.length;
+  while (endOld > start && endNew > start && oldLines[endOld - 1] === newLines[endNew - 1]) { endOld--; endNew--; }
+  const ctxFrom = Math.max(0, start - 2);
+  for (let i = ctxFrom; i < start; i++) out.push(" " + oldLines[i]);
+  for (let i = start; i < endOld; i++) out.push("-" + oldLines[i]);
+  for (let i = start; i < endNew; i++) out.push("+" + newLines[i]);
+  for (let i = endOld; i < Math.min(oldLines.length, endOld + 2); i++) out.push(" " + oldLines[i]);
+  if (out.length > MAX_DIFF_LINES + 2) return [...out.slice(0, MAX_DIFF_LINES + 2), `… diff truncated (${out.length - MAX_DIFF_LINES - 2} more lines)`].join("\n");
+  return out.join("\n");
 }
 const s = z.string();
 
@@ -71,7 +95,7 @@ export function builtinTools(): ToolDef[] {
       async execute(args, ctx) {
         const command = String(args.command);
         await guard(ctx, "bash", command);
-        const proc = Bun.spawn(["bash", "-lc", command], { cwd: args.workdir ? resolve(ctx.root, String(args.workdir)) : ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
+        const proc = Bun.spawn(shellArgv(command), { cwd: args.workdir ? resolve(ctx.root, String(args.workdir)) : ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
         const timeout = Number(args.timeout ?? 120000);
         const timer = setTimeout(() => proc.kill(), timeout);
         const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -94,22 +118,27 @@ export function builtinTools(): ToolDef[] {
       } },
     { name: "write", description: "Write a whole file (creates parent dirs).", schema: z.object({ filePath: s, content: s }),
       async execute(args, ctx) {
-        const path = String(args.filePath); await guard(ctx, "edit", path, path);
-        const full = resolve(ctx.root, path); mkdirSync(dirname(full), { recursive: true });
+        const path = String(args.filePath);
+        const full = resolve(ctx.root, path);
+        const before = existsSync(full) && statSync(full).isFile() ? readFileSync(full, "utf8") : null;
+        await guard(ctx, "edit", path, path, diffPreview(path, before, String(args.content)));
+        mkdirSync(dirname(full), { recursive: true });
         writeFileSync(full, String(args.content));
         ctx.onEvent?.("file.edited", { path });
         return `Wrote ${path} (${String(args.content).length} chars)`;
       } },
     { name: "edit", description: "Exact string replacement in a file. oldString must be unique unless replaceAll.", schema: z.object({ filePath: s, oldString: s, newString: s, replaceAll: z.boolean().optional() }),
       async execute(args, ctx) {
-        const path = String(args.filePath); await guard(ctx, "edit", path, path);
+        const path = String(args.filePath);
         const full = resolve(ctx.root, path);
         const text = readFileSync(full, "utf8");
         const oldS = String(args.oldString), newS = String(args.newString);
         const count = text.split(oldS).length - 1;
         if (count === 0) throw new Error(`oldString not found in ${path}. Read the file first and copy exact text.`);
         if (count > 1 && !args.replaceAll) throw new Error(`oldString occurs ${count} times in ${path}; add context or set replaceAll.`);
-        writeFileSync(full, args.replaceAll ? text.split(oldS).join(newS) : text.replace(oldS, newS));
+        const next = args.replaceAll ? text.split(oldS).join(newS) : text.replace(oldS, newS);
+        await guard(ctx, "edit", path, path, diffPreview(path, text, next));
+        writeFileSync(full, next);
         ctx.onEvent?.("file.edited", { path });
         return `Edited ${path}\n--- diff ---\n-${oldS.slice(0, 500)}\n+${newS.slice(0, 500)}`;
       } },
@@ -122,8 +151,8 @@ export function builtinTools(): ToolDef[] {
       } },
     { name: "patch", description: "Apply a unified diff patch via git apply.", schema: z.object({ patchText: s }),
       async execute(args, ctx) {
-        await guard(ctx, "edit", "patch");
-        const proc = Bun.spawn(["git", "apply", "--whitespace=nowarn", "-"], { cwd: ctx.root, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+        await guard(ctx, "edit", "patch", undefined, String(args.patchText).slice(0, 4000));
+        const proc = Bun.spawn(["git", "apply", "--whitespace=nowarn", "-"], { cwd: ctx.root, stdin: "pipe", stdout: "pipe", stderr: "pipe", signal: ctx.signal });
         proc.stdin.write(String(args.patchText)); await proc.stdin.end();
         const err = await new Response(proc.stderr).text(); const code = await proc.exited;
         if (code !== 0) throw new Error(`git apply failed: ${err}`);
@@ -140,7 +169,7 @@ export function builtinTools(): ToolDef[] {
         const pattern = String(args.pattern);
         const rg = Bun.which("rg");
         if (rg) {
-          const proc = Bun.spawn([rg, "-n", "--max-count", "5", pattern, args.path ? String(args.path) : "."], { cwd: ctx.root, stdout: "pipe", stderr: "pipe" });
+          const proc = Bun.spawn([rg, "-n", "--max-count", "5", pattern, args.path ? String(args.path) : "."], { cwd: ctx.root, stdout: "pipe", stderr: "pipe", signal: ctx.signal });
           const out = await new Response(proc.stdout).text(); await proc.exited;
           return truncate(out || "No matches");
         }
@@ -168,7 +197,7 @@ export function builtinTools(): ToolDef[] {
     { name: "websearch", description: "Search the web (DuckDuckGo HTML endpoint, no key needed).", schema: z.object({ query: s }),
       async execute(args, ctx) {
         await guard(ctx, "websearch", String(args.query));
-        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(args.query))}`, { headers: { "user-agent": "Mozilla/5.0" } });
+        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(args.query))}`, { headers: { "user-agent": "Mozilla/5.0" }, signal: ctx.signal });
         const html = await res.text();
         const results = [...html.matchAll(/class="result__a" href="([^"]+)"[^>]*>([^<]+)</g)].slice(0, 8)
           .map((mm) => `- ${mm[2]}\n  ${decodeURIComponent(mm[1].split("uddg=")[1] ?? mm[1])}`);

@@ -736,4 +736,31 @@ class ZenTest {
         assertTrue(connect["vercel"]!!.note!!.contains("payment card"))
         assertTrue(connect["dashscope"]!!.note!!.contains("Billing warning"))
     }
+
+    @Test fun freellmapiIsDoubleGatedAndOperatorOnly() {
+        val def = providerCatalog(emptyMap()).first { it.id == "freellmapi" }
+        assertEquals("http://127.0.0.1:3001/v1", def.defaultBaseUrl)
+        assertEquals("auto", def.models["fast"])
+        assertEquals("auto", def.models["code"])
+        assertTrue(def.note!!.contains("personal experimentation"))
+        assertTrue(def.note!!.contains("FREELLMAPI_ENABLED=true"))
+        for (alias in listOf("fast", "code", "reasoning"))
+            assertTrue("freellmapi" in ALIAS_PROVIDER_ORDER[alias]!!, alias)
+        assertFalse("freellmapi" in ALIAS_PROVIDER_ORDER["vision"]!!)
+        // A key alone never enables it for public users.
+        assertFalse(ProviderPool(mapOf("FREELLMAPI_API_KEY" to "k"))
+            .provider("freellmapi")!!.configured)
+        assertFalse(ProviderPool(mapOf("FREELLMAPI_ENABLED" to "true"))
+            .provider("freellmapi")!!.configured)
+        val enabled = ProviderPool(mapOf(
+            "FREELLMAPI_ENABLED" to "true", "FREELLMAPI_API_KEY" to "k",
+        ))
+        assertTrue(enabled.provider("freellmapi")!!.configured)
+        assertEquals(
+            listOf("freellmapi"),
+            enabled.candidatesFor("code", emptyMap()).map { it.providerId },
+        )
+        // Operator-only: never offered in Connect AI as BYOK.
+        assertFalse(connectCatalog(testConfig()).any { it.id == "freellmapi" })
+    }
 }

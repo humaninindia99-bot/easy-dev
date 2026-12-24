@@ -37,7 +37,7 @@ fun EasyDevWordmark(
     val text = buildAnnotatedString {
         withStyle(SpanStyle(color = color)) { append("easy") }
         withStyle(SpanStyle(color = accentColor)) { append("dev") }
-        withStyle(SpanStyle(color = AccentLime)) { append("_") }
+        withStyle(SpanStyle(color = AccentMono)) { append("_") }
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Text(

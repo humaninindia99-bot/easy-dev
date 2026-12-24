@@ -37,7 +37,6 @@ class Store(private val context: Context) {
         val refreshToken = stringPreferencesKey("companion_refresh_token")
         val companionServerId = stringPreferencesKey("companion_server_id")
         val providerKeys = stringPreferencesKey("provider_keys_json")
-        val appMode = stringPreferencesKey("app_mode")
         val zenModel = stringPreferencesKey("zen_model")
         val ttsEnabled = booleanPreferencesKey("tts_enabled")
         val connectAiSeen = booleanPreferencesKey("connect_ai_seen")
@@ -68,7 +67,6 @@ class Store(private val context: Context) {
             autoApprove = prefs[Keys.autoApprove] ?: false,
             agent = prefs[Keys.agent] ?: "build",
             model = prefs[Keys.model] ?: "",
-            appMode = prefs[Keys.appMode] ?: "assistant",
             zenModel = prefs[Keys.zenModel] ?: "",
             ttsEnabled = prefs[Keys.ttsEnabled] ?: false,
             connectAiSeen = prefs[Keys.connectAiSeen] ?: false,
@@ -172,7 +170,6 @@ class Store(private val context: Context) {
             prefs[Keys.autoApprove] = s.autoApprove
             prefs[Keys.agent] = s.agent
             prefs[Keys.model] = s.model
-            prefs[Keys.appMode] = s.appMode
             prefs[Keys.zenModel] = s.zenModel
             prefs[Keys.ttsEnabled] = s.ttsEnabled
             prefs[Keys.connectAiSeen] = s.connectAiSeen

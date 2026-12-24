@@ -44,6 +44,13 @@ class SlashCommandsTest {
             SlashAction.MODEL,
             SlashCommands.parseSubmitted("/models")?.first?.action,
         )
+        // /run and /image carry their argument into the chat.
+        val run = SlashCommands.parseSubmitted("/run ls -la")
+        assertEquals(SlashAction.RUN, run?.first?.action)
+        assertEquals("ls -la", run?.second)
+        val image = SlashCommands.parseSubmitted("/image a red car")
+        assertEquals(SlashAction.IMAGE, image?.first?.action)
+        assertEquals("a red car", image?.second)
         assertNull(SlashCommands.parseSubmitted("/unknownthing"))
         assertNull(SlashCommands.parseSubmitted("just a message"))
         assertNull(SlashCommands.parseSubmitted("/"))

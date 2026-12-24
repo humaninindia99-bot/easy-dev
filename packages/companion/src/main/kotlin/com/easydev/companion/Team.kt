@@ -1005,6 +1005,8 @@ private class TeamService(private val deps: ZenDeps) {
             ?: return TeamCompletion.Err("برای موتور CLI باید یک Engine با command بسازی.")
         if (bot.approvalLevel != "full")
             return TeamCompletion.Err("موتور CLI فقط با سطح تأیید «full» اجرا می‌شود (اجرای برنامه روی سرور است).")
+        if (!terminalEnabled(config.env))
+            return TeamCompletion.Err("اجرای برنامه روی سرور غیرفعال است (TERMINAL_ENABLED=false).")
         val prompt = messages.joinToString("\n\n") { (role, content) -> "[$role]\n$content" }
         return withContext(Dispatchers.IO) {
             try {
@@ -1083,6 +1085,8 @@ private class TeamService(private val deps: ZenDeps) {
                 "فایل `${target.relativeTo(sandbox).path}` نوشته شد (${bytes.size} بایت)."
             }
             else -> { // run | terminal
+                if (!terminalEnabled(config.env))
+                    throw TeamValidation("terminal is disabled (TERMINAL_ENABLED=false)")
                 val command = approval.command?.takeIf { it.isNotBlank() }
                     ?: throw TeamValidation("command is required")
                 val result = runTerminalCommand(sandbox, command, 30_000, config.env)
@@ -1908,6 +1912,11 @@ fun Route.teamRoutes(deps: ZenDeps) {
                 return@post call.respondError(
                     HttpStatusCode.Conflict, "computer_unavailable",
                     "bot computer is '${bot.computer}'; set computer=server to run commands",
+                )
+            if (!terminalEnabled(config.env))
+                return@post call.respondError(
+                    HttpStatusCode.ServiceUnavailable, "terminal_disabled",
+                    "terminal is disabled (TERMINAL_ENABLED=false)",
                 )
             if (bot.approvalLevel != "full") {
                 val approval = TeamApprovalRow(

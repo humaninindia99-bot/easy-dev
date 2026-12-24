@@ -81,10 +81,10 @@ fun AttachmentThumbs(
                     contentDescription = Strings.t(lang, "generated_image"),
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .border(
                             1.dp, MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(18.dp),
+                            RoundedCornerShape(6.dp),
                         ),
                 )
             } else {
@@ -100,9 +100,9 @@ private fun AttachmentThumb(att: MessageAttachment, lang: String) {
     val bitmap = rememberBitmap(att)
     Box(
         modifier = Modifier.size(76.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
@@ -346,4 +346,89 @@ fun GenerateImageDialog(
             TextButton(onClick = onDismiss) { Text(Strings.t(lang, "close")) }
         },
     )
+}
+
+/**
+ * The composer's "+" attach button (spec section 9): file, gallery or
+ * camera, in both the assistant and coding conversations. Gallery uses
+ * the system photo picker (no storage permission); camera uses the
+ * preview contract and writes a JPEG to cache, so no FileProvider or
+ * CAMERA permission grant is needed for the capture itself.
+ */
+@Composable
+fun AttachButton(
+    lang: String,
+    onFiles: (List<Uri>) -> Unit,
+    onGallery: (Uri) -> Unit,
+    onCameraFile: (java.io.File) -> Unit,
+) {
+    val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> if (uris.isNotEmpty()) onFiles(uris) }
+    val galleryPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) onGallery(uri) }
+    val cameraLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            val file = java.io.File(
+                context.cacheDir,
+                "camera-${System.currentTimeMillis()}.jpg",
+            )
+            runCatching {
+                file.outputStream().use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+            }.onSuccess { onCameraFile(file) }
+        }
+    }
+    Box {
+        androidx.compose.material3.IconButton(
+            onClick = { menuOpen = true },
+            modifier = Modifier.size(44.dp),
+        ) {
+            GlyphIcon(
+                Glyph.PLUS, size = 20.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                description = Strings.t(lang, "attach_file"),
+            )
+        }
+        androidx.compose.material3.DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(Strings.t(lang, "attach_gallery")) },
+                leadingIcon = { GlyphIcon(Glyph.IMAGE, size = 18.dp) },
+                onClick = {
+                    menuOpen = false
+                    galleryPicker.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts
+                                .PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(Strings.t(lang, "attach_camera")) },
+                leadingIcon = { GlyphIcon(Glyph.IMAGE, size = 18.dp) },
+                onClick = {
+                    menuOpen = false
+                    cameraLauncher.launch(null)
+                },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(Strings.t(lang, "attach_document")) },
+                leadingIcon = { GlyphIcon(Glyph.FILE, size = 18.dp) },
+                onClick = {
+                    menuOpen = false
+                    filePicker.launch(com.easydev.app.domain.Zen.PICKER_MIME_TYPES)
+                },
+            )
+        }
+    }
 }

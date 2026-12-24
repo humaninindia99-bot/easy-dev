@@ -137,13 +137,13 @@ internal fun TeamIconPicker(selected: String, onSelect: (String) -> Unit) {
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        RoundedCornerShape(14.dp),
+                        RoundedCornerShape(6.dp),
                     )
                     .border(
                         width = if (isSelected) 2.dp else 1.dp,
                         color = if (isSelected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.outlineVariant,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(6.dp),
                     )
                     .clickable(role = Role.RadioButton) { onSelect(key) }
                     .semantics {

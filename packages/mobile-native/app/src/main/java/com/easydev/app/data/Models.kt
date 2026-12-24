@@ -80,8 +80,6 @@ data class AppSettings(
     val autoApprove: Boolean = false,
     val agent: String = "build",
     val model: String = "",
-    /** Zen: "assistant" (gateway chat) | "coding" (Easy Dev agent). */
-    val appMode: String = "assistant",
     /** Selected Zen gateway model id ("" = auto free model). */
     val zenModel: String = "",
     /** Read assistant answers aloud (Android TTS, fa/en). */
@@ -90,10 +88,23 @@ data class AppSettings(
     val connectAiSeen: Boolean = false,
 )
 
+/**
+ * Top-level routing. There is exactly one chat surface ([CHAT]); the
+ * assistant, the coding agent and team bots/channels are conversations
+ * inside it (see [ChatTarget]), not screens. Everything else is a panel
+ * over the chat, and [AUTH] is the only pre-chat gate.
+ */
 enum class Screen {
-    AUTH, CONNECT, CONNECT_AI, ASSISTANT, CHAT, SESSIONS, FILES, TERMINAL,
-    GIT, SETTINGS, TOOLS, TEAM,
+    AUTH, CHAT, SESSIONS, FILES, TERMINAL,
+    GIT, SETTINGS, TOOLS, CONNECT, CONNECT_AI,
 }
+
+/**
+ * Which conversation the single chat is showing. This is conversation
+ * selection (like picking a contact/session in the drawer), not a mode
+ * the user configures: @bot / #channel / /run route inside the chat.
+ */
+enum class ChatTarget { ASSISTANT, CODING, TEAM }
 
 /** One row of the agents/tools/MCP/skills/commands catalogue. */
 data class CatalogItem(

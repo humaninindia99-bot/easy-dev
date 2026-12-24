@@ -97,7 +97,7 @@ fun HealthDot(color: Color, description: String? = null, size: Int = 8) {
 }
 
 /**
- * Instrument chip: FREE is the one loud lime fill; LOCAL/CONNECTED and
+ * Instrument chip: FREE is the one loud filled chip; LOCAL/CONNECTED and
  * capability tags are quiet outlines. Mono, tabular, small radius.
  */
 @Composable
@@ -108,9 +108,9 @@ fun StatusChip(
     showCheck: Boolean = false,
 ) {
     val chipColor = color ?: MaterialTheme.colorScheme.onSurfaceVariant
-    val fg = if (filled) OnAccentLime else chipColor
+    val fg = if (filled) OnAccentMono else chipColor
     Surface(
-        color = if (filled) AccentLime else Color.Transparent,
+        color = if (filled) AccentMono else Color.Transparent,
         shape = RoundedCornerShape(4.dp),
         modifier = if (filled) Modifier
         else Modifier.border(
@@ -341,12 +341,12 @@ fun MarkdownText(text: String, lang: String, modifier: Modifier = Modifier) {
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
                                     GlyphIcon(
-                                        Glyph.COPY, size = 14.dp, tint = AccentLime,
+                                        Glyph.COPY, size = 14.dp, tint = AccentMono,
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         if (copied) Strings.t(lang, "copied") else Strings.t(lang, "copy"),
-                                        fontSize = 11.sp, color = AccentLime,
+                                        fontSize = 11.sp, color = AccentMono,
                                     )
                                 }
                             }
@@ -382,7 +382,7 @@ fun MarkdownText(text: String, lang: String, modifier: Modifier = Modifier) {
                 is MdBlockQuote -> Row {
                     Box(
                         Modifier.width(3.dp).height(20.dp)
-                            .background(AccentLime, RoundedCornerShape(2.dp))
+                            .background(AccentMono, RoundedCornerShape(2.dp))
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -472,7 +472,7 @@ private fun formatLatency(ms: Long): String =
 
 /**
  * Signature route strip on every assistant answer (DESIGN.md): inset mono
- * readout with a 3dp lime start border, always LTR even in the RTL UI.
+ * readout with a 3dp mono start border, always LTR even in the RTL UI.
  * Model that actually answered · badge (free/local/your key, outline) ·
  * latency / first token / tok/s / tokens · fallback hop chips. While
  * streaming it shows a live "routing…" timer — waiting is instrumented too.
@@ -524,7 +524,7 @@ fun RouteStrip(message: ChatMessage, lang: String, fallbackModel: String? = null
                 .semantics(mergeDescendants = true) { contentDescription = description },
         ) {
             Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Box(Modifier.width(3.dp).fillMaxHeight().background(AccentLime))
+                Box(Modifier.width(3.dp).fillMaxHeight().background(AccentMono))
                 Column(
                     modifier = Modifier.weight(1f)
                         .padding(horizontal = 9.dp, vertical = 7.dp),
@@ -666,7 +666,7 @@ fun MessageBubble(message: ChatMessage, lang: String, fallbackRouteModel: String
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.fillMaxWidth(0.86f),
             ) {
                 Column(
@@ -753,7 +753,7 @@ fun DiffView(diff: String, lang: String, modifier: Modifier = Modifier) {
                     // jank or OOM; the full text stays copyable via export.
                     for (line in lines.take(MAX_DIFF_LINES)) {
                         val color = when (line.kind) {
-                            DiffLines.Kind.FILE -> AccentLime
+                            DiffLines.Kind.FILE -> AccentMono
                             DiffLines.Kind.HUNK -> LocalStatusColors.current.info
                             DiffLines.Kind.ADD -> LocalStatusColors.current.ok
                             DiffLines.Kind.DEL -> LocalStatusColors.current.err
@@ -784,14 +784,14 @@ fun DiffView(diff: String, lang: String, modifier: Modifier = Modifier) {
 
 private const val MAX_DIFF_LINES = 2_000
 
-/** Instrument section header: mono label with a lime tick. */
+/** Instrument section header: mono label with a mono tick. */
 @Composable
 fun SectionTitle(text: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
     ) {
-        Box(Modifier.size(width = 3.dp, height = 14.dp).background(AccentLime))
+        Box(Modifier.size(width = 3.dp, height = 14.dp).background(AccentMono))
         Spacer(Modifier.width(8.dp))
         Text(
             text,

@@ -126,7 +126,7 @@ val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
         "siliconflow", "cohere", "aion", "llm7", "amd-tokenlab", "scaleway", "vercel",
         "fireworks", "baseten", "huggingface", "pollinations-text", "ovh", "aihorde",
         "mistral", "dashscope", "openai", "anthropic", "deepseek", "xai", "opencode-zen",
-        "packet", "ollama",
+        "freellmapi", "packet", "ollama",
     ),
     "code" to listOf(
         "coarena", "groq", "gemini", "zai", "openrouter", "kilo", "nvidia", "aihubmix",
@@ -134,7 +134,7 @@ val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
         "siliconflow", "cohere", "scaleway", "amd-tokenlab", "vercel", "fireworks",
         "baseten", "huggingface", "llm7", "aion", "pollinations-text", "ovh", "aihorde",
         "mistral", "dashscope", "openai", "anthropic", "deepseek", "xai", "opencode-zen",
-        "packet", "ollama",
+        "freellmapi", "packet", "ollama",
     ),
     "vision" to listOf(
         "gemini", "zai", "openrouter", "kilo", "nvidia", "sambanova", "aihubmix",
@@ -147,7 +147,7 @@ val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
         "siliconflow", "aion", "llm7", "amd-tokenlab", "scaleway", "vercel", "fireworks",
         "baseten", "huggingface", "pollinations-text", "ovh", "aihorde", "mistral",
         "dashscope", "openai", "anthropic", "deepseek", "xai", "opencode-zen", "packet",
-        "coarena", "ollama",
+        "freellmapi", "coarena", "ollama",
     ),
 )
 
@@ -402,6 +402,20 @@ fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
             "deepseek-ai-deepseek-v4-1-flash-1214", "deepseek-ai-deepseek-v4-1-flash-1214", null, "deepseek-ai-deepseek-v4-1-flash-1214"),
         def("coarena", "Coarena", "https://coarena.ai/api/v1", listOf("COARENA_API_KEY", "COARENA_API_KEYS"),
             "gpt-6-luna", "deepseek-v4-1-flash-1017", null, "deepseek-v4-1-flash-1017"),
+        // Optional FreeLLMAPI sidecar (github.com/tashfeenahmed/freellmapi),
+        // localhost only. Its own README says it is for personal
+        // experimentation: it must NOT serve public users without the site
+        // owner's explicit approval and a check of every upstream
+        // provider's terms. Double-gated below: a key alone never enables
+        // it, FREELLMAPI_ENABLED=true is also required, and it is excluded
+        // from the Connect AI catalog (operator-only, never BYOK).
+        def("freellmapi", "FreeLLMAPI (local sidecar, personal use only)",
+            "http://127.0.0.1:3001/v1", listOf("FREELLMAPI_API_KEYS", "FREELLMAPI_API_KEY"),
+            "auto", "auto", null, "auto",
+            docs = "https://github.com/tashfeenahmed/freellmapi",
+            note = "WARNING: personal experimentation only, per the upstream project. " +
+                "Do not enable for public users without the site owner's approval and an upstream-terms check. " +
+                "Requires FREELLMAPI_ENABLED=true plus FREELLMAPI_API_KEY; runs on 127.0.0.1:3001 only."),
         def("ollama", "Ollama (local)", ollamaBase, listOf("OLLAMA_API_KEY"),
             "llama3.1", "qwen3-coder", "llama3.2-vision", "deepseek-r1",
             needsKey = false, docs = "https://ollama.com"),
@@ -446,6 +460,13 @@ data class Candidate(
 )
 
 class ProviderPool(env: Map<String, String>) {
+    init {
+        if (env["FREELLMAPI_ENABLED"]?.trim()?.lowercase() in setOf("true", "1", "yes"))
+            zenLog.warn(
+                "FreeLLMAPI sidecar ENABLED: upstream says personal experimentation only; " +
+                    "do not serve public users with it without owner approval + upstream terms check",
+            )
+    }
     val providers: List<ProviderState> = providerCatalog(env).map { def ->
         val keys = def.keyEnvVars.flatMap { varName ->
             env[varName]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
@@ -455,6 +476,9 @@ class ProviderPool(env: Map<String, String>) {
         val configured = when {
             def.id == "ollama" -> env["OLLAMA_BASE_URL"]?.isNotBlank() == true
             def.id == "cloudflare" -> keys.isNotEmpty() && env["CLOUDFLARE_ACCOUNT_ID"]?.isNotBlank() == true
+            // FreeLLMAPI: key + explicit operator opt-in, never key alone.
+            def.id == "freellmapi" -> keys.isNotEmpty() &&
+                env["FREELLMAPI_ENABLED"]?.trim()?.lowercase() in setOf("true", "1", "yes")
             // Official keyless tiers (Kilo/OVHcloud/AI Horde) join the pool only
             // when the operator opts in or supplies a key: anonymous
             // quotas are per-IP and some routes log prompts, so this is

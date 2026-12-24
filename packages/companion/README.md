@@ -99,8 +99,10 @@ easydev port (4096) to the internet**:
   session subdir, `cd` persists in-session), 30s hard timeout with
   process-tree kill, capped stdout/stderr, and an allow-listed environment
   (companion secrets/provider keys are never inherited). `GET /terminal`
-  describes the sandbox. `TERMINAL_ENABLED=false` disables it. It is not a
-  VM jail — run the companion unprivileged (the Docker image does).
+  describes the sandbox. `TERMINAL_ENABLED=false` disables it (and Team
+  bot run/terminal actions + CLI engines). It is not a VM jail — run the
+  companion unprivileged (the Docker image does); see `docs/SECURITY.md`
+  for the assessment and the pending owner decision (disable vs isolate).
 - **Media pipeline**: `POST /media/upload` (auth, size limit, magic-byte
   MIME sniffing, retention cleanup) plus typed aliases
   `POST /media/analyze-image|analyze-video|analyze-voice` (kind enforced
@@ -193,7 +195,8 @@ Requires JDK 17+ for `./run.sh` (Gradle wrapper downloads Gradle 8.2.1).
 | `MEDIA_MAX_BYTES` / `MEDIA_RETENTION_HOURS` / `MEDIA_DIR` | 25MB / 72 / `<db dir>/media` | media upload limits + cleanup |
 | `WHISPER_URL` | `http://127.0.0.1:18098/transcribe` | host whisper service for local transcription fallback (POST raw audio -> `{text,language}`); `off` disables |
 | `WHISPER_TOKEN` / `WHISPER_CMD` / `WHISPER_MODEL` / `WHISPER_TIMEOUT_MS` | unset / unset / `base` / `300000` | bearer token for the whisper service; local whisper command (audio path as last arg, text or JSON out); faster-whisper model; local transcription timeout |
-| `TERMINAL_ENABLED` / `TERMINAL_BASE_DIR` / `TERMINAL_TIMEOUT_MS` | `true` / `/tmp/easydev-terminal` / `30000` | terminal kill switch, sandbox base dir, timeout cap (max 30s) |
+| `TERMINAL_ENABLED` / `TERMINAL_BASE_DIR` / `TERMINAL_TIMEOUT_MS` | `true` / `/tmp/easydev-terminal` / `30000` | terminal kill switch (also disables Team bot run/terminal + CLI engines), sandbox base dir, timeout cap (max 30s). Default stays on because web/Android `/run` depends on it; it is not a container jail — owner decision in `docs/SECURITY.md` |
+| `FREELLMAPI_ENABLED` / `FREELLMAPI_API_KEY` | unset | optional FreeLLMAPI sidecar on `127.0.0.1:3001` (model `auto`). **Personal experimentation only** per upstream: double-gated (both vars required), excluded from Connect AI, never for public users without owner approval + upstream terms check |
 
 ### Zen free-provider pool (verified Dec 2026)
 

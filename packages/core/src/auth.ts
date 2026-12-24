@@ -22,11 +22,16 @@ export function resolveKey(provider: ProviderInfo, configKey?: string): string |
   if (cred?.key) return cred.key;
   if (cred?.access && (!cred.expires || cred.expires > Date.now())) return cred.access;
   for (const env of provider.env) if (process.env[env]) return process.env[env];
+  // Keyless anonymous tiers are opt-in only (per-IP quota, some routes log
+  // prompts): without *_KEYLESS_ENABLED=true there is no credential.
+  if (provider.keylessEnv && ["true", "1", "yes"].includes((process.env[provider.keylessEnv] ?? "").trim().toLowerCase()))
+    return "keyless";
   if (["ollama", "lmstudio", "llamacpp", "vllm", "mock"].includes(provider.id)) return "local";
   return undefined;
 }
 export function redact(text: string): string {
   return text
+    .replace(/(edz_[A-Za-z0-9_-]{8,})/g, "edz_***")
     .replace(/(sk-[A-Za-z0-9_-]{8,})/g, "sk-***")
     .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1***")
     .replace(/((?:api[_-]?key|token|secret|password)["']?\s*[:=]\s*["'])[^"']+/gi, "$1***");

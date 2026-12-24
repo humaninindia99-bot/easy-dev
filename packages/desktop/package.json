@@ -42,7 +42,7 @@
       "signAndEditExecutable": true
     }
   },
-  "description": "Easy Dev AI coding agent for Windows",
+  "description": "Easy Dev unified chat for Windows (assistant, coding agent and team bots in one conversation)",
   "devDependencies": {
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8"
@@ -53,7 +53,9 @@
   "scripts": {
     "dist": "electron-builder --win nsis --x64 --publish never",
     "pack": "electron-builder --win dir --x64",
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test test/engines.test.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/engines.js && node --test test/engines.test.js"
   },
-  "version": "1.0.3"
+  "version": "1.0.4"
 }

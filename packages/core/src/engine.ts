@@ -13,7 +13,7 @@ import { builtinTools, walk, type ToolContext, type ToolDef } from "./tools.ts";
 export interface EngineEvent { type: string; sessionID: string; data: unknown }
 export interface RunOptions {
   model?: string; agent?: string; auto?: boolean;
-  ask?: (tool: string, target: string) => Promise<"once" | "always" | "reject">;
+  ask?: (tool: string, target: string, detail?: string) => Promise<"once" | "always" | "reject">;
   askQuestion?: (q: string, options: string[]) => Promise<string>;
   onEvent?: (e: EngineEvent) => void; signal?: AbortSignal; images?: string[];
 }
@@ -49,7 +49,7 @@ export class Engine {
     });
   }
   defaultModel(agent: AgentDef, session?: Session): string {
-    return session?.model ?? agent.model ?? this.config.model ?? "zen/easydev-free-code";
+    return session?.model ?? agent.model ?? this.config.model ?? "easydev/easydev-free-code";
   }
   async prompt(sessionID: string, text: string, opts: RunOptions = {}): Promise<{ content: string; session: Session }> {
     const session = this.store.getSession(sessionID);
@@ -80,15 +80,15 @@ export class Engine {
     if (opts.images?.length) history[history.length - 1].images = opts.images;
 
     const rules = { ...agent.permission, ...(this.config.permission ?? {}) };
-    const gate = new PermissionGate(rules, this.root, opts.auto ? async () => "always" : async (tool, target) => {
+    const gate = new PermissionGate(rules, this.root, opts.auto ? async () => "always" : async (tool, target, detail) => {
       for (const p of this.plugins) {
         const verdict = await p.hooks["permission.ask"]?.(tool, target);
         if (verdict === "allow") return "once";
         if (verdict === "deny") return "reject";
       }
-      emit("permission.asked", { tool, target });
-      return opts.ask ? opts.ask(tool, target) : "reject";
-    });
+      emit("permission.asked", { tool, target, detail });
+      return opts.ask ? opts.ask(tool, target, detail) : "reject";
+    }, opts.signal);
     if (!this.todos.has(sessionID)) this.todos.set(sessionID, this.store.getTodos(sessionID));
     const tools = this.toolsFor(agent);
     const ctx: ToolContext = {
@@ -115,6 +115,7 @@ export class Engine {
     const modelInfo = findModel(loadProviders(), modelRef)?.model;
     let finalContent = "";
     for (let step = 0; step < 50; step++) {
+      if (opts.signal?.aborted) throw new Error("Interrupted");
       const result = await llm.chat(history, tools, (token) => emit("message.token", { token }),
         { temperature: agent.temperature, signal: opts.signal });
       const cost = modelInfo ? costOf(modelInfo, result.inputTokens, result.outputTokens) : 0;
@@ -125,6 +126,7 @@ export class Engine {
       this.store.addMessage(sessionID, "assistant", result.content, result.toolCalls.length ? { calls: result.toolCalls } : undefined);
       if (!result.toolCalls.length) { finalContent = result.content; break; }
       for (const call of result.toolCalls) {
+        if (opts.signal?.aborted) throw new Error("Interrupted");
         emit("tool.called", call);
         const tool = tools.find((t) => t.name === call.name);
         let output: string;
@@ -162,7 +164,7 @@ export class Engine {
     const transcript = msgs.map((m) => `${m.role}: ${m.content}`).join("\n").slice(0, 60000);
     let summary: string;
     try {
-      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "zen/easydev-free-code", this.config);
+      const llm = new LLM(modelRef ?? this.config.small_model ?? this.config.model ?? "easydev/easydev-free-code", this.config);
       summary = (await llm.chat([{ role: "user", content: `Summarize this coding session, keeping decisions, files changed and open tasks:\n${transcript}` }], [])).content;
     } catch { summary = transcript.slice(0, 2000); }
     const session = this.store.getSession(sessionID)!;

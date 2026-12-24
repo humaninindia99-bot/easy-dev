@@ -66,7 +66,8 @@ fun oauthConfigured(config: AppConfig, provider: String): Boolean = when (provid
 
 /** Providers a user can connect with their own key / OAuth (Connect AI). */
 fun connectCatalog(config: AppConfig): List<ProviderCatalogEntry> {
-    val fromPool = providerCatalog(config.env).map { def ->
+    // freellmapi is operator-only (localhost sidecar): never offered as BYOK.
+    val fromPool = providerCatalog(config.env).filter { it.id != "freellmapi" }.map { def ->
         val oauthProvider = when (def.id) {
             "openrouter" -> "openrouter"
             "github" -> "github"

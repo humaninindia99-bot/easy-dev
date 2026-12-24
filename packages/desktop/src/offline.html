@@ -3,23 +3,27 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Easy Dev — آفلاین</title>
 <style>
-:root{--bg:#171512;--border:#4A4438;--text:#EDE8DC;--muted:#ACA28F;
- --accent:#C8F542;--on-accent:#1B2104}
+/* Black-and-white tokens, same as the web UI (spec section 6). */
+:root{--bg:#FCFCFB;--surface:#F2F3F4;--border:#E2E4E7;--text:#16181D;
+ --muted:#666B73;--on-primary:#FCFCFB}
+@media (prefers-color-scheme:dark){
+ :root{--bg:#101217;--surface:#191C23;--border:#282C35;--text:#E9EAEE;
+  --muted:#9A9FA9;--on-primary:#101217}}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--text);margin:0;min-height:100dvh;display:grid;place-items:center;
  padding:24px;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;line-height:1.7}
 main{width:min(420px,100%);text-align:center}
-.brand{font-family:Consolas,ui-monospace,monospace;font-weight:700;font-size:15px;color:var(--accent);
+.brand{font-family:Consolas,ui-monospace,monospace;font-weight:700;font-size:15px;
  direction:ltr;margin-bottom:28px}
 .ic{width:40px;height:40px;fill:none;stroke:var(--muted);stroke-width:1.5;
  stroke-linecap:round;stroke-linejoin:round}
 h1{font-size:22px;line-height:1.4;margin:14px 0 8px;text-wrap:balance}
 p{margin:0 0 24px;color:var(--muted);font-size:15px}
-button{background:var(--accent);color:var(--on-accent);border:0;border-radius:10px;
- padding:12px 28px;min-height:48px;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
-button:hover{filter:brightness(1.06)}
-button:active{transform:translateY(1px)}
-button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button{background:var(--text);color:var(--on-primary);border:1px solid var(--text);
+ border-radius:6px;padding:12px 28px;min-height:48px;font:inherit;font-size:16px;
+ font-weight:700;cursor:pointer}
+button:hover{background:var(--surface);color:var(--text)}
+button:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head>
 <body><main>
@@ -27,5 +31,16 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 2 20 20M8.5 16.5a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.8M22 8.8a15 15 0 0 0-8.4-3.3M12 20h.01"/></svg>
 <h1>اتصال اینترنت برقرار نیست</h1>
 <p>Easy Dev برای بارگذاری به اینترنت نیاز داره. اتصالت رو چک کن و دوباره تلاش کن.</p>
-<button type="button" onclick="location.href='https://easy-dev.aivern.online'">تلاش دوباره</button>
-</main></body></html>
+<button type="button" id="retry">تلاش دوباره</button>
+</main>
+<script>
+// Main passes the real chat URL (?url=...) so EASYDEV_URL overrides and
+// the retry target always match the window that failed to load.
+document.getElementById('retry').addEventListener('click', () => {
+  const url = new URLSearchParams(location.search).get('url');
+  location.href = url && /^https?:\/\//.test(url)
+    ? url
+    : 'https://easy-dev.aivern.online/#/chat';
+});
+</script>
+</body></html>

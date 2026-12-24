@@ -12,39 +12,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Clean, calm, Claude-like premium surface: warm near-black / warm paper,
- * generous soft radii, quiet borders, ONE acid-lime accent reserved for
- * the primary action and live status. Every M3 color role is pinned so no
- * default purple (or purple-tinted container) can leak in. Dark and light
- * are both first-class.
+ * Black-and-white theme (spec section 6, same tokens as the web UI).
+ * The primary action is filled with the text color; red is only for
+ * errors. Every M3 color role is pinned to a gray so no default purple
+ * (or any hue) can leak in. Corners are 6dp everywhere.
  */
 private val DarkScheme = darkColorScheme(
-    primary = AccentLime,
-    onPrimary = OnAccentLime,
-    primaryContainer = Color(0xFF3A4A12),
-    onPrimaryContainer = Color(0xFFDFF79A),
-    inversePrimary = AccentLimeDeep,
-    secondary = Color(0xFFCFC4A8),
-    onSecondary = Color(0xFF2A2415),
-    secondaryContainer = Color(0xFF3A3324),
-    onSecondaryContainer = Color(0xFFEDE4CC),
-    tertiary = Color(0xFF9DB38A),
-    onTertiary = Color(0xFF1E2A18),
-    tertiaryContainer = Color(0xFF2E3A26),
-    onTertiaryContainer = Color(0xFFD6E4C4),
+    primary = TextDark,
+    onPrimary = BgDark,
+    primaryContainer = Panel2Dark,
+    onPrimaryContainer = TextDark,
+    inversePrimary = AccentMonoDeep,
+    secondary = MutedDark,
+    onSecondary = BgDark,
+    secondaryContainer = Panel2Dark,
+    onSecondaryContainer = TextDark,
+    tertiary = FaintDark,
+    onTertiary = BgDark,
+    tertiaryContainer = PanelDark,
+    onTertiaryContainer = MutedDark,
     background = BgDark,
     onBackground = TextDark,
     surface = PanelDark,
     onSurface = TextDark,
     surfaceVariant = Panel2Dark,
     onSurfaceVariant = MutedDark,
-    surfaceTint = AccentLime,
+    surfaceTint = TextDark,
     inverseSurface = BgLight,
     inverseOnSurface = TextLight,
     error = DarkStatus.err,
-    onError = Color(0xFF2B0E08),
-    errorContainer = Color(0xFF4A211A),
-    onErrorContainer = Color(0xFFF2C4B8),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFF3A1719),
+    onErrorContainer = Color(0xFFF2C4C6),
     outline = BorderDark,
     outlineVariant = BorderVariantDark,
     scrim = Color.Black,
@@ -58,53 +57,51 @@ private val DarkScheme = darkColorScheme(
 )
 
 private val LightScheme = lightColorScheme(
-    // Deep lime for text/fills on paper; the bright lime is reserved for
-    // filled chips/dots with near-black text (see AccentLime).
-    primary = AccentLimeDeep,
-    onPrimary = Color(0xFFF7FBEA),
-    primaryContainer = Color(0xFFDFF79A),
-    onPrimaryContainer = Color(0xFF2A3806),
-    inversePrimary = AccentLime,
-    secondary = Color(0xFF6B5F45),
-    onSecondary = Color(0xFFFBF8F1),
-    secondaryContainer = Color(0xFFEAE2D0),
-    onSecondaryContainer = Color(0xFF3A3324),
-    tertiary = Color(0xFF4E6340),
-    onTertiary = Color(0xFFF2F7EC),
-    tertiaryContainer = Color(0xFFD6E4C4),
-    onTertiaryContainer = Color(0xFF24331C),
+    primary = TextLight,
+    onPrimary = BgLight,
+    primaryContainer = Panel2Light,
+    onPrimaryContainer = TextLight,
+    inversePrimary = TextDark,
+    secondary = MutedLight,
+    onSecondary = BgLight,
+    secondaryContainer = Panel2Light,
+    onSecondaryContainer = TextLight,
+    tertiary = FaintLight,
+    onTertiary = BgLight,
+    tertiaryContainer = PanelLight,
+    onTertiaryContainer = MutedLight,
     background = BgLight,
     onBackground = TextLight,
     surface = PanelLight,
     onSurface = TextLight,
     surfaceVariant = Panel2Light,
     onSurfaceVariant = MutedLight,
-    surfaceTint = AccentLimeDeep,
-    inverseSurface = Panel2Dark,
+    surfaceTint = TextLight,
+    inverseSurface = PanelDark,
     inverseOnSurface = TextDark,
-    error = Color(0xFFB23A2C),
-    onError = Color(0xFFFFF4F0),
-    errorContainer = Color(0xFFF6D9D2),
-    onErrorContainer = Color(0xFF571F16),
+    error = LightStatus.err,
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF6D9DA),
+    onErrorContainer = Color(0xFF5C1417),
     outline = BorderLight,
     outlineVariant = BorderVariantLight,
     scrim = Color.Black,
-    surfaceBright = PanelLight,
-    surfaceDim = Color(0xFFE2D8C2),
-    surfaceContainerLowest = InsetLight,
-    surfaceContainerLow = Color(0xFFF8F3E8),
-    surfaceContainer = Color(0xFFF1EADA),
-    surfaceContainerHigh = Color(0xFFEAE2D0),
-    surfaceContainerHighest = Color(0xFFE2D8C2),
+    surfaceBright = BgLight,
+    surfaceDim = Panel2Light,
+    surfaceContainerLowest = BgLight,
+    surfaceContainerLow = PanelLight,
+    surfaceContainer = Panel2Light,
+    surfaceContainerHigh = Panel2Light,
+    surfaceContainerHighest = Panel2Light,
 )
 
-/** Soft premium radii: cards and sheets breathe, chips stay compact. */
-private val InstrumentShapes = Shapes(
+/** Spec section 6: 6px corners. */
+private val MonoShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(6.dp),
+    large = RoundedCornerShape(6.dp),
+    extraLarge = RoundedCornerShape(6.dp),
 )
 
 @Composable
@@ -120,7 +117,7 @@ fun EasyDevTheme(themeSetting: String, fontScale: Float, content: @Composable ()
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,
             typography = easyDevTypography(fontScale),
-            shapes = InstrumentShapes,
+            shapes = MonoShapes,
             content = content,
         )
     }

@@ -114,7 +114,7 @@ fun ToolsScreen(state: UiState, vm: AppViewModel) {
                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.heightIn(min = 44.dp)
                         .clickable(role = Role.Tab) { vm.openTools(id) },
                 ) {
@@ -203,7 +203,7 @@ private fun AgentList(state: UiState, vm: AppViewModel, lang: String) {
                 ) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(6.dp),
                         modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -483,7 +483,7 @@ private fun AddCatalogForm(kind: String, lang: String, vm: AppViewModel) {
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                             },
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(6.dp),
                             modifier = Modifier.heightIn(min = 40.dp)
                                 .clickable(role = Role.RadioButton) { mode = value },
                         ) {

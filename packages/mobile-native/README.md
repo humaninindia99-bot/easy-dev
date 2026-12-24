@@ -1,9 +1,10 @@
 # Easy Dev — native Android app
 
 Kotlin + Jetpack Compose (Material 3), single module, minSdk 26 / targetSdk 34.
-FA/EN with RTL flip. Design: clean, calm, Claude-like premium — warm
-near-black/paper, one acid-lime accent, bundled Vazirmatn + JetBrains Mono
-(`res/font`, OFL in `assets/licenses/`), soft radii, and a
+FA/EN with RTL flip. Design: black and white only (light `#FCFCFB` /
+`#16181D`, dark `#101217` / `#E9EAEE`, 6dp corners, red only for
+errors), bundled Vazirmatn + JetBrains Mono
+(`res/font`, OFL in `assets/licenses/`), and a
 mono **route strip** under every assistant answer (model that answered,
 free/local/your-key badge, latency/TTFT/tokens, fallback hops from
 `X-EasyDev-Model`/`X-EasyDev-Hops` headers when the gateway sends them).
@@ -23,6 +24,11 @@ cd packages/mobile-native
 gradle wrapper --gradle-version 8.7   # first time only, creates gradle-wrapper.jar
 ./gradlew testDebugUnitTest assembleDebug
 ```
+
+Release signing (fixed key, GitHub Secrets, one-time uninstall for
+debug-APK users): see [SIGNING.md](SIGNING.md). The signed-release
+workflow template lives in `.github/workflows/android-release.yml` in
+this folder and must be copied to the repo root to run.
 
 Pinned, mutually compatible versions: AGP 8.5.2, Kotlin 2.0.20 (+ Compose
 compiler plugin), Compose BOM 2024.09.00, OkHttp 4.12.0, DataStore 1.1.1,
@@ -59,22 +65,39 @@ Multiple server profiles are stored in DataStore. QR import accepts JSON
 (`{"url":…,"token":…,"name":…}`), `easydev://connect?url=…&token=…`, or a
 plain URL.
 
-## Easy Dev Zen — Assistant mode
+## One unified chat (no modes)
 
-Two modes, switchable at the top of the app (persisted):
+After login there is exactly one chat surface. The assistant (Zen
+gateway), coding-agent sessions and team bots/channels are
+conversations in it, picked from the drawer (sessions / bots /
+channels) — there is no Assistant/Coding mode switch and nothing to
+configure. Inside the composer: `/run <command>` shows an approval card
+then runs and prints output in the chat, `/image <prompt>` (or a clear
+"draw an image of ..." request) generates inline, `@bot-name message`
+and `#channel-name message` route to team, files attach from the `+`
+button (gallery / camera / file), and sessions, files, terminal, git,
+tools, Connect AI and settings open as panels over the chat. The Tomb
+of Cyrus scene shows only in the empty chat. Drafts survive rotation
+and process death; the keyboard never covers the composer
+(`imePadding`); back closes the drawer/panel first. Text and files can
+be shared into the app (prefilled/attached, never auto-sent). Direct
+mode (`easydev serve`) works from the same chat. Phone features kept:
+offline Whisper/Piper assets, voice input + TTS read-aloud, QR scan in
+settings, biometric lock, completion notifications, offline-cached
+conversations.
 
-- **Assistant** — Zen gateway chat. After login/register (email or
-  *Continue with Google*) free models work with zero setup: streaming
-  `POST /v1/chat/completions`, grouped model picker (**Connected / Free /
-  Local**, capability badges like 👁 vision / 🛠 tools / 🧠 reasoning),
-  multimodal attach (photo/video/audio/PDF/doc/zip + in-app voice recording,
-  uploaded to `POST /media/upload`; extracted text/transcript becomes chat
-  context and images are sent as `image_url` parts), and optional Android
-  TTS read-aloud for answers (FA/EN).
-- **💻 Coding agent** — the existing Easy Dev agent UI (sessions, files,
-  terminal, git, permissions), unchanged.
+- **Assistant conversation** — Zen gateway chat. After login/register
+  (email or *Continue with Google*) free models work with zero setup:
+  streaming `POST /v1/chat/completions`, grouped model picker
+  (**Connected / Free / Local**, capability badges as text),
+  multimodal attach (photo/video/audio/PDF/doc/zip + in-app voice
+  recording, uploaded to `POST /media/upload`; extracted
+  text/transcript becomes chat context and images are sent as
+  `image_url` parts), and optional Android TTS read-aloud (FA/EN).
+- **Coding conversation** — the Easy Dev agent (sessions, files,
+  terminal, git, permissions) in the same chat shell.
 
-Onboarding: login/register → **Connect AI** (skippable) → Assistant chat.
+Onboarding: login/register → **Connect AI** (skippable) → chat.
 Connect AI shows provider cards (Connected / Not connected / Error):
 paste-an-API-key with backend validation (`POST /me/providers`), OpenRouter
 OAuth in the browser (`/me/providers/openrouter/oauth/start`, returns via
@@ -123,11 +146,11 @@ servers are typically self-hosted on a LAN/VPS; prefer HTTPS remotely.
   (`/help /model /agent /terminal /git /files /share /export /fork /undo
   /mcp /skills /todos /tools /media /new`); sending the exact command runs
   it too. Logic in `domain/SlashCommands.kt` (unit-tested).
-- **Agents & tools** (`Screen.TOOLS`): agents (`GET /agent`, tap to use),
+- **Agents & tools** (tools panel over the chat): agents (`GET /agent`, tap to use),
   custom commands (`GET /command`), tools/MCP/skills (probed `/tool`,
   `/mcp`, `/skill` with a `GET /config` fallback for declared MCP servers
   and tool toggles).
-- **Media studio** (`Screen.MEDIA`): generate image
+- **Media in chat**: generate image
   (`POST /media/generate-image`), analyze file (`POST /media/upload`),
   transcribe voice (`POST /v1/audio/transcriptions`); results can be copied,
   sent to the assistant, or attached to the next message.

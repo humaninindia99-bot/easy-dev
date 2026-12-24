@@ -57,12 +57,13 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.easydev.app.data.Screen
-import com.easydev.app.domain.AppMode
+import com.easydev.app.data.ChatTarget
 import java.util.concurrent.Executor
 
 class MainActivity : FragmentActivity() {
 
     private var pendingDeepLink by androidx.compose.runtime.mutableStateOf<String?>(null)
+    private var pendingShare by androidx.compose.runtime.mutableStateOf<Intent?>(null)
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* best effort */ }
@@ -71,6 +72,11 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingDeepLink = intent?.dataString
+        if (intent?.action == Intent.ACTION_SEND ||
+            intent?.action == Intent.ACTION_SEND_MULTIPLE
+        ) {
+            pendingShare = intent
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -80,6 +86,14 @@ class MainActivity : FragmentActivity() {
         setContent {
             val vm: AppViewModel = viewModel()
             val state by vm.state.collectAsState()
+
+            LaunchedEffect(state.loading, pendingShare) {
+                val share = pendingShare
+                if (!state.loading && share != null) {
+                    pendingShare = null
+                    handleShare(share, vm)
+                }
+            }
 
             LaunchedEffect(state.loading, pendingDeepLink) {
                 val link = pendingDeepLink
@@ -111,6 +125,31 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingDeepLink = intent.dataString
+        if (intent.action == Intent.ACTION_SEND ||
+            intent.action == Intent.ACTION_SEND_MULTIPLE
+        ) {
+            pendingShare = intent
+        }
+    }
+
+    /**
+     * Shared text prefills the composer; shared files become pending
+     * attachments. Nothing is sent without the user pressing send.
+     */
+    private fun handleShare(intent: Intent, vm: AppViewModel) {
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (!text.isNullOrBlank()) vm.onSharedText(text)
+        val uris = mutableListOf<android.net.Uri>()
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                ?.let { uris.addAll(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                ?.let { uris.add(it) }
+        }
+        uris.forEach { vm.addAttachment(it) }
     }
 
     /** Shows the system biometric / device-credential prompt. */
@@ -210,7 +249,7 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
     // git/tools/skills/MCP/models/Connect/settings open as panels over
     // the chat. Auth is the only pre-chat gate. Windows gets the same
     // unified chat through the web UI its Electron shell loads.
-    val coding = state.appMode == AppMode.CODING
+    val coding = state.target == ChatTarget.CODING
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->

@@ -54,6 +54,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1123,7 +1124,7 @@ private fun TeamChat(
     colorHex: String,
     onProfile: () -> Unit,
 ) {
-    var draft by remember(team.route.kind, team.route.id) { mutableStateOf("") }
+    var draft by rememberSaveable(team.route.kind, team.route.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
     val pendingApprovals = team.snapshot.approvals.filter {
         it.pending && (team.route.kind != "botChat" || it.botId == team.route.id)
@@ -1242,7 +1243,7 @@ private fun TeamBubble(lang: String, msg: TeamMessage, onSpeak: () -> Unit) {
         Surface(
             color = if (mine) MaterialTheme.colorScheme.primaryContainer
             else MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(6.dp),
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -1297,7 +1298,7 @@ private fun TeamBubble(lang: String, msg: TeamMessage, onSpeak: () -> Unit) {
 internal fun TeamCard(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(6.dp),
         tonalElevation = 1.dp,
         modifier = Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),

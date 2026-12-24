@@ -11,7 +11,7 @@ package com.easydev.app.domain
  */
 enum class SlashAction {
     HELP, MODEL, AGENT, TERMINAL, GIT, FILES, SHARE, EXPORT, FORK, UNDO,
-    MCP, SKILLS, TODOS, TOOLS, MEDIA, NEW,
+    MCP, SKILLS, TODOS, TOOLS, MEDIA, NEW, RUN, IMAGE,
 }
 
 data class SlashCommand(
@@ -45,6 +45,11 @@ object SlashCommands {
         SlashCommand("tools", SlashAction.TOOLS, "slash_tools", listOf("tool")),
         SlashCommand("media", SlashAction.MEDIA, "slash_media", listOf("image", "generate")),
         SlashCommand("new", SlashAction.NEW, "slash_new", listOf("clear")),
+        // /run <command>: approval card first, then the command runs and
+        // its output lands in this same chat (spec section 3).
+        SlashCommand("run", SlashAction.RUN, "slash_run", listOf("exec")),
+        // /image <prompt>: generate an image inline in this chat.
+        SlashCommand("image", SlashAction.IMAGE, "slash_image", listOf("img", "draw")),
     )
 
     /**

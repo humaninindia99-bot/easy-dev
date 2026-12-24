@@ -23,14 +23,15 @@ export class LLM {
   }
   async chat(messages: ChatMessage[], tools: ToolDef[], onToken?: (t: string) => void, opts: LLMOptions = {}): Promise<LLMResult> {
     switch (this.provider.kind) {
-      case "mock": return this.mock(messages, onToken);
+      case "mock": return this.mock(messages, onToken, opts);
       case "anthropic": return this.anthropic(messages, tools, onToken, opts);
       case "gemini": return this.gemini(messages, tools, onToken, opts);
       default: return this.openai(messages, tools, onToken, opts);
     }
   }
   /** Deterministic offline provider: understands simple file/command intents, else echoes. */
-  private async mock(messages: ChatMessage[], onToken?: (t: string) => void): Promise<LLMResult> {
+  private async mock(messages: ChatMessage[], onToken?: (t: string) => void, opts: LLMOptions = {}): Promise<LLMResult> {
+    if (opts.signal?.aborted) throw new Error("Interrupted");
     const lastTool = [...messages].reverse().find((m) => m.role === "tool");
     const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
     const done = messages.some((m) => m.role === "assistant" && m.toolCalls?.length) && lastTool;
@@ -58,8 +59,10 @@ export class LLM {
             ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args) } })) } : {}) }),
       tools: tools.length ? tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: toolJsonSchema(t) } })) : undefined,
     };
+    const authHeader: Record<string, string> = this.apiKey && !["keyless", "local"].includes(this.apiKey)
+      ? { authorization: `Bearer ${this.apiKey}` } : {};
     const res = await fetch(`${this.baseURL}/chat/completions`, { method: "POST", signal: opts.signal,
-      headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}`, ...(this.config.provider?.[this.provider.id]?.headers ?? {}) },
+      headers: { "content-type": "application/json", ...authHeader, ...(this.config.provider?.[this.provider.id]?.headers ?? {}) },
       body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`${this.provider.id} HTTP ${res.status}: ${(await res.text()).slice(0, 400)}`);
     if (!onToken || !res.body) {

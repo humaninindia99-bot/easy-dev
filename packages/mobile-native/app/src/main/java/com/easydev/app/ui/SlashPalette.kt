@@ -44,10 +44,10 @@ fun SlashPalette(
     if (commands.isEmpty()) return
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(6.dp),
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             Text(
@@ -77,7 +77,7 @@ private fun SlashRow(command: SlashCommand, lang: String, onClick: () -> Unit) {
     ) {
         Surface(
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(6.dp),
         ) {
             LtrIsolate {
                 Text(

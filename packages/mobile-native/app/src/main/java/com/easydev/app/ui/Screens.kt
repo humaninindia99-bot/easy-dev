@@ -45,7 +45,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -383,7 +382,7 @@ fun SessionsScreen(state: UiState, vm: AppViewModel) {
                             if (active) {
                                 Box(
                                     Modifier.width(3.dp).fillMaxHeight()
-                                        .background(AccentLime)
+                                        .background(AccentMono)
                                 )
                             }
                             Column(
@@ -724,7 +723,7 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
         }
         Spacer(Modifier.height(8.dp))
         Surface(
-            color = CodeBg, shape = RoundedCornerShape(14.dp),
+            color = CodeBg, shape = RoundedCornerShape(6.dp),
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             LazyColumn(
@@ -750,7 +749,7 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
                     Text(
                         line,
                         color = when {
-                            line.startsWith("$") -> AccentLime
+                            line.startsWith("$") -> AccentMono
                             line.startsWith("[exit") -> DarkStatus.err
                             else -> CodeText
                         },
@@ -763,7 +762,7 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(
                                 Modifier.height(14.dp).width(14.dp),
-                                strokeWidth = 2.dp, color = AccentLime,
+                                strokeWidth = 2.dp, color = AccentMono,
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -796,7 +795,7 @@ fun TerminalScreen(state: UiState, vm: AppViewModel) {
                     fontFamily = JetBrainsMono, fontSize = 13.sp,
                 ),
                 modifier = Modifier.weight(1f), singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(6.dp),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
@@ -899,7 +898,6 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
             fontWeight = FontWeight.Bold)
 
         SectionTitle(Strings.t(lang, "settings_ai"))
-        ModeSwitch(state, vm)
         if (state.accountEmail != null) {
             OutlinedButton(
                 onClick = { vm.showConnectAi() },
@@ -910,7 +908,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
                 Text(Strings.t(lang, "connect_ai"))
             }
             OutlinedButton(
-                onClick = { vm.go(Screen.TEAM) },
+                onClick = { vm.openTarget(com.easydev.app.data.ChatTarget.TEAM) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) {
                 GlyphIcon(Glyph.ROBOT, size = 17.dp)
