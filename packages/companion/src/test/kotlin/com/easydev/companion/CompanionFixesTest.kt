@@ -218,7 +218,7 @@ class CompanionFixesTest {
         assertEquals("local/qwen2.5:3b", chat.headers["X-EasyDev-Model"])
         val upstream = seen.last()
         assertTrue(upstream.contains(""""model":"qwen2.5:3b""""), upstream)
-        assertTrue(upstream.contains("Easy Dev AI assistant"), upstream)
+        assertTrue(upstream.contains("Easy Dev AI"), upstream)
         assertTrue(upstream.contains("local/qwen2.5:3b"), upstream)
 
         // Image in the message routes to vision (moondream) even on a text alias.

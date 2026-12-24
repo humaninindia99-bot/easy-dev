@@ -124,13 +124,13 @@ internal fun TeamChoiceRow(
  * selected state carried by border + tint + semantics, not color alone.
  */
 @Composable
-internal fun TeamIconPicker(selected: String, onSelect: (String) -> Unit) {
+internal fun TeamIconPicker(selectedKey: String, onSelect: (String) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
     ) {
         TEAM_ICON_KEYS.forEach { key ->
-            val isSelected = key == selected
+            val isSelected = key == selectedKey
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(48.dp)
@@ -314,7 +314,7 @@ internal fun TeamBotProfile(
             SectionTitle(Strings.t(lang, "team_profile"))
             TeamField(Strings.t(lang, "team_name"), name, { name = it })
             SectionTitle(Strings.t(lang, "team_icon"))
-            TeamIconPicker(selected = emoji, onSelect = { emoji = it })
+            TeamIconPicker(selectedKey = emoji, onSelect = { emoji = it })
             TeamField(
                 Strings.t(lang, "team_role"), description,
                 { description = it }, singleLine = false,
