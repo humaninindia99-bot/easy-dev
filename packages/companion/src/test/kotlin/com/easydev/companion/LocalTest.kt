@@ -41,6 +41,21 @@ class LocalTest {
         assertEquals("http://ollama:11434", ollamaBaseUrl(mapOf("OLLAMA_BASE_URL" to "http://ollama:11434/v1")))
     }
 
+    @Test fun fastLocalTuningAndTrim() {
+        val fast = localTuning(emptyMap(), "qwen2.5:3b", null, false)
+        assertEquals(2048, fast.numCtx); assertEquals(512, fast.maxTokens); assertEquals("24h", fast.keepAlive)
+        val code = localTuning(emptyMap(), "qwen2.5-coder:7b", 99999, true)
+        assertEquals(4096, code.numCtx); assertEquals(1024, code.maxTokens) // tools
+        assertEquals("coarena", ALIAS_PROVIDER_ORDER["fast"]!!.first())
+        assertEquals("gpt-6-luna", providerCatalog(emptyMap()).first { it.id == "coarena" }.models["fast"])
+        val msgs = kotlinx.serialization.json.Json.parseToJsonElement(
+            (listOf("{\"role\":\"system\",\"content\":\"s\"}") +
+                (1..10).map { "{\"role\":\"user\",\"content\":\"$it\"}" })
+                .joinToString(",", "[", "]")
+        ) as kotlinx.serialization.json.JsonArray
+        assertEquals(7, trimLocalMessages(msgs, false).size)
+    }
+
     @Test fun localQueueOneConcurrentBounded() = runBlocking {
         val q = LocalQueue(maxWaiting = 1)
         assertTrue(q.acquire(100))
@@ -73,6 +88,10 @@ class LocalTest {
         when {
             path.endsWith("/api/tags") -> respond(
                 """{"models":[{"name":"qwen2.5-coder:7b"},{"name":"qwen2.5:3b"},{"name":"moondream:latest"}]}""",
+                HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+            request.url.host == "ollama.stub" && path.endsWith("/api/chat") -> respond(
+                """{"model":"local","message":{"role":"assistant","content":"local hello"},"done":true,"prompt_eval_count":3,"eval_count":2}""",
                 HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"),
             )
             request.url.host == "ollama.stub" && path.endsWith("/chat/completions") -> respond(

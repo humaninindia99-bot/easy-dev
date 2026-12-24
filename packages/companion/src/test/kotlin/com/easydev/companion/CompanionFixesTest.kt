@@ -64,6 +64,13 @@ class CompanionFixesTest {
                     """{"models":[${tags.joinToString(",") { """{"name":"$it"}""" }}]}""",
                     HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"),
                 )
+                request.url.host == "ollama.stub" && path.endsWith("/api/chat") -> {
+                    seen += body
+                    respond(
+                        """{"model":"local","message":{"role":"assistant","content":"local hello"},"done":true,"prompt_eval_count":3,"eval_count":2}""",
+                        HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
                 request.url.host == "ollama.stub" && path.endsWith("/chat/completions") -> {
                     seen += body
                     respond(

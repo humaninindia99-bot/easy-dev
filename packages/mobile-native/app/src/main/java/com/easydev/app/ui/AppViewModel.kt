@@ -38,6 +38,7 @@ import com.easydev.app.network.Api
 import com.easydev.app.network.ApiException
 import com.easydev.app.network.CompanionApi
 import com.easydev.app.network.SseEvent
+import com.easydev.app.network.TeamApi
 import com.easydev.app.network.ZenApi
 import com.easydev.app.network.TodoParser
 import com.easydev.app.work.MonitorWorker
@@ -873,6 +874,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             onUnauthorized = { stale -> refreshCompanionToken(stale) },
         )
     }
+
+    /**
+     * Team workspace client on the same companion session as Zen.
+     * Null when signed out (Team needs an account).
+     */
+    suspend fun teamApi(): TeamApi? {
+        val session = store.companionSession.first() ?: return null
+        if (companionAccessToken.isBlank()) companionAccessToken = session.accessToken
+        return TeamApi(
+            companionUrl = session.url,
+            tokenProvider = { companionAccessToken.ifBlank { session.accessToken } },
+            onUnauthorized = { stale -> refreshCompanionToken(stale) },
+        )
+    }
+
+    /** Snackbar notice from the Team screen (shares the app notice channel). */
+    fun teamNotice(message: String) = _state.update { it.copy(notice = message) }
 
     /** Providers + models + usage + API keys; each part fails independently. */
     fun loadZen() {

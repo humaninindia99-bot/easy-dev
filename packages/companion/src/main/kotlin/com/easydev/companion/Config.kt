@@ -13,7 +13,7 @@ data class AppConfig(
     val encryptionKey: String,
     /** Filesystem path of the SQLite database. */
     val dbPath: String,
-    val apkUrl: String = "https://github.com/humaninindia99-bot/easy-dev/releases/latest",
+    val apkUrl: String = "https://github.com/humaninindia99-bot/easy-dev-release/releases/tag/v1.0.3",
     val trustProxy: Boolean = false,
     val defaultEasydevUrl: String? = null,
     val defaultEasydevToken: String? = null,
@@ -158,7 +158,7 @@ fun loadConfig(env: Map<String, String> = System.getenv()): AppConfig {
         encryptionKey = secret("ENCRYPTION_KEY"),
         dbPath = dbPath,
         apkUrl = env["APK_URL"]?.takeIf { it.isNotBlank() }
-            ?: "https://github.com/humaninindia99-bot/easy-dev/releases/latest",
+            ?: "https://github.com/humaninindia99-bot/easy-dev-release/releases/tag/v1.0.3",
         trustProxy = env["TRUST_PROXY"] == "true" || env["TRUST_PROXY"] == "1",
         defaultEasydevUrl = env["DEFAULT_EASYDEV_URL"]?.takeIf { it.isNotBlank() }?.trimEnd('/'),
         defaultEasydevToken = env["DEFAULT_EASYDEV_TOKEN"]?.takeIf { it.isNotBlank() },

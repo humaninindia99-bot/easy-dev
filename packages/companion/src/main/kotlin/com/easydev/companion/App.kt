@@ -34,6 +34,7 @@ import io.ktor.server.auth.principal
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.autohead.AutoHeadResponse
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
@@ -230,6 +231,27 @@ fun Application.module(config: AppConfig) {
         zenPool.configuredProviders().map { it.def.id },
         zenPool.availableAliases(),
     )
+    // Keep the fast local model resident (HRMP-style): warm at startup and
+    // every 10 minutes so the first app answer never pays model load time.
+    val localWarm = Thread {
+        while (!Thread.currentThread().isInterrupted) {
+            runCatching {
+                kotlinx.coroutines.runBlocking {
+                    val models = zenDeps.discovery.models()
+                    val aliases = resolveLocalAliases(models)
+                    val warm = config.env["LOCAL_WARM_MODELS"]?.split(",")?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        ?: listOfNotNull(aliases.general)
+                    for (model in warm) {
+                        val ok = warmLocalModel(client, zenDeps.ollamaBase, model,
+                            config.env["LOCAL_KEEP_ALIVE"]?.takeIf { it.isNotBlank() } ?: "24h")
+                        log.info("local model warm model={} ok={}", model, ok)
+                    }
+                }
+            }.onFailure { log.warn("local warm failed: {}", it.message) }
+            try { Thread.sleep(600_000) } catch (e: InterruptedException) { break }
+        }
+    }.apply { isDaemon = true; name = "local-warm"; start() }
     // Media retention cleanup: once at startup, then hourly.
     val mediaCleanup = Thread {
         while (!Thread.currentThread().isInterrupted) {
@@ -240,12 +262,13 @@ fun Application.module(config: AppConfig) {
     }.apply { isDaemon = true; name = "media-cleanup"; start() }
     environment.monitor.subscribe(ApplicationStopped) {
         log.info("application stopping: closing http client and db pool")
-        mediaCleanup.interrupt()
+        mediaCleanup.interrupt(); localWarm.interrupt()
         client.close(); db.close()
     }
 
     // encodeDefaults: structured-error/health fields (code/message/status/service)
     // must always be present, not only when they differ from the default.
+    install(AutoHeadResponse)
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
@@ -318,7 +341,7 @@ fun Application.module(config: AppConfig) {
         if (path.startsWith("/auth/") || path.startsWith("/me") || path.startsWith("/servers") ||
             path.startsWith("/proxy/") || path.startsWith("/v1/") || path.startsWith("/media/") ||
             path.startsWith("/terminal") || path.startsWith("/admin/") || path.startsWith("/chat/") ||
-            path == "/metrics"
+            path.startsWith("/team") || path == "/metrics"
         ) call.response.header(HttpHeaders.CacheControl, "no-store")
 
         var statusForMetrics: Int? = null
@@ -365,7 +388,8 @@ fun Application.module(config: AppConfig) {
 
             // Overall timeout for companion API calls. Proxy/SSE streams are
             // governed by upstream connect/socket timeouts instead.
-            if (isProxy || isGateway || isMedia || path.startsWith("/terminal") || config.requestTimeoutMs <= 0) {
+            // /team bot chats run a model completion (own candidate timeouts).
+            if (isProxy || isGateway || isMedia || path.startsWith("/terminal") || path.startsWith("/team") || config.requestTimeoutMs <= 0) {
                 proceed()
             } else {
                 try {
@@ -608,7 +632,15 @@ fun Application.module(config: AppConfig) {
                 "POST /chat/sessions/{id}/messages|fork|share|undo, GET /chat/sessions/{id}/export, GET /chat/shared/{token}":"append/fork/share/export/undo + public shared read",
                 "GET|PUT /me/settings, PUT /me/settings/{section}":"organized settings (general/chat/connect/media/privacy)",
                 "POST /admin/login":"{username,password} admin panel login (ADMIN_USERNAME/ADMIN_PASSWORD_HASH)",
-                "GET /admin/overview|/admin/users, POST /admin/users/{id}/ban|premium":"admin token or ADMIN_EMAILS role; premium = no Zen quota"},
+                "GET /admin/overview|/admin/users, POST /admin/users/{id}/ban|premium":"admin token or ADMIN_EMAILS role; premium = no Zen quota",
+                "GET /team":"Team bootstrap {bots,channels,triggers,runs,approvals,engines,apps} (Bearer <redacted>; seeds 4 bots)",
+                "POST|PATCH|DELETE /team/bots[/{id}], POST /team/bots/{id}/duplicate|messages, GET|PUT /team/bots/{id}/memory":"team bots; /run & /write in chat go through approvals unless approvalLevel=full",
+                "GET|POST /team/bots/{id}/computer[/terminal]":"bot server-computer workspace files + terminal (full, else approval)",
+                "POST|PATCH|DELETE /team/channels[/{id}], GET|POST /team/channels/{id}/messages":"channels with auto|lead|mention responders",
+                "POST|PATCH|DELETE /team/triggers[/{id}], POST /team/triggers/{id}/run|pause|resume, POST /team/hooks/{id}":"schedule|webhook|app_event triggers; webhook secret shown once, X-EasyDev-Secret header",
+                "POST /team/approvals/{id}/decide":"{decision:allow|deny} executes in the bot sandbox",
+                "POST|PATCH|DELETE /team/engines[/{id}], POST|DELETE /team/apps/{id}/connect":"zen|openai|acp|cli engines (keys encrypted, never returned) + apps catalog connect",
+                "GET /team/search?q=, GET /team/export, POST /team/import":"search, markdown export (no secrets), import (routines paused)"},
                 "errors":"{error,code,message,requestId} + X-Request-Id header"}""",
                 ContentType.Application.Json,
             )
@@ -821,6 +853,7 @@ fun Application.module(config: AppConfig) {
 
         // Easy Dev Zen gateway + Connect AI + media + Google auth.
         zenRoutes(zenDeps)
+        teamRoutes(zenDeps)
         terminalRoutes(zenDeps)
         connectAiRoutes(zenDeps)
         mediaRoutes(zenDeps)

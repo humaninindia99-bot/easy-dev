@@ -117,7 +117,8 @@ class Db(
 
     override fun close() = dataSource.close()
 
-    private fun <T> withConn(block: (Connection) -> T): T = dataSource.connection.use(block)
+    /** Internal: Team.kt shares this pool (its tables live in the same DB). */
+    internal fun <T> withConn(block: (Connection) -> T): T = dataSource.connection.use(block)
 
     private fun migrate() = withConn { conn ->
         conn.createStatement().use { st ->
@@ -312,6 +313,9 @@ class Db(
                     PRIMARY KEY(upstream_url, session_id))"""
             )
             st.execute("CREATE INDEX IF NOT EXISTS idx_coding_owners_user ON coding_session_owners(upstream_url, user_id)")
+            // Team (bots/channels/triggers/approvals/engines/apps): schema
+            // lives in Team.kt so this file stays the core store.
+            teamMigrate(conn)
         }
     }
 

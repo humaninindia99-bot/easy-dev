@@ -3,6 +3,10 @@ package com.easydev.companion
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -12,7 +16,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -119,3 +126,52 @@ class LocalQueue(private val maxWaiting: Int = 4) {
         runCatching { semaphore.release() }
     }
 }
+
+/** Fast local defaults, mirroring HRMP: warm model, small context, capped output. */
+data class LocalTuning(val numCtx: Int, val maxTokens: Int, val keepAlive: String)
+
+fun localTuning(env: Map<String, String>, model: String, requestedMaxTokens: Int?, hasTools: Boolean): LocalTuning {
+    val heavy = hasTools || isCodeModel(model) || isVisionModel(model)
+    val numCtx = env["LOCAL_NUM_CTX"]?.toIntOrNull()?.coerceIn(512, 32768)
+        ?: if (heavy) 4096 else 2048
+    val cap = env["LOCAL_MAX_TOKENS"]?.toIntOrNull()?.coerceIn(64, 8192)
+        ?: if (hasTools) 1024 else 512
+    return LocalTuning(
+        numCtx = numCtx,
+        maxTokens = (requestedMaxTokens ?: cap).coerceIn(1, cap),
+        keepAlive = env["LOCAL_KEEP_ALIVE"]?.takeIf { it.isNotBlank() } ?: "24h",
+    )
+}
+
+/** Keep system prompt + recent turns only; huge histories are the main local latency killer. */
+fun trimLocalMessages(messages: JsonArray, hasTools: Boolean): JsonArray {
+    val limit = if (hasTools) 12 else 6
+    val system = messages.filter {
+        ((it as? JsonObject)?.get("role") as? JsonPrimitive)?.contentOrNull == "system"
+    }
+    val rest = messages.filterNot { it in system }
+    if (rest.size <= limit) return messages
+    return JsonArray(system + rest.takeLast(limit))
+}
+
+/** Load/keep a model resident without generating text. */
+suspend fun warmLocalModel(client: HttpClient, baseUrl: String, model: String, keepAlive: String = "24h"): Boolean =
+    runCatching {
+        val resp = client.post("$baseUrl/api/chat") {
+            contentType(ContentType.Application.Json)
+            timeout { connectTimeoutMillis = 2_000; requestTimeoutMillis = 120_000; socketTimeoutMillis = 120_000 }
+            setBody(buildJsonObject {
+                put("model", model); put("stream", false); put("keep_alive", keepAlive)
+                put("messages", kotlinx.serialization.json.buildJsonArray {
+                    add(buildJsonObject { put("role", "system"); put("content", "You are Easy Dev AI inside the Easy Dev app. Warm, friendly, direct.") })
+                    add(buildJsonObject { put("role", "user"); put("content", "hi") })
+                })
+                putJsonObject("options") {
+                    put("num_ctx", if (isCodeModel(model) || isVisionModel(model)) 4096 else 2048)
+                    put("num_predict", 1)
+                }
+            }.toString())
+        }
+        resp.bodyAsText()
+        resp.status.value in 200..299
+    }.getOrDefault(false)

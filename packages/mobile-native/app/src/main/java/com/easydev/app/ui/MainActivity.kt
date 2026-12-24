@@ -218,6 +218,8 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
     val assistant = state.appMode == AppMode.ASSISTANT
     val showNav = when {
         state.screen == Screen.AUTH || state.screen == Screen.CONNECT -> false
+        // Team only needs the account, like Assistant mode.
+        state.screen == Screen.TEAM -> state.accountEmail != null
         assistant -> state.accountEmail != null
         else -> state.connected || state.offline
     }
@@ -236,6 +238,12 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                                     Icons.Filled.Star,
                                     contentDescription = Strings.t(lang, "chat"),
                                     modifier = Modifier.size(21.dp),
+                                )
+                            },
+                            Triple(Screen.TEAM, Strings.t(lang, "team")) {
+                                GlyphIcon(
+                                    Glyph.ROBOT, size = 21.dp,
+                                    description = Strings.t(lang, "team"),
                                 )
                             },
                             Triple(Screen.TERMINAL, Strings.t(lang, "terminal")) {
@@ -262,6 +270,12 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                                 GlyphIcon(
                                     Glyph.CHAT, size = 21.dp,
                                     description = Strings.t(lang, "chat"),
+                                )
+                            },
+                            Triple(Screen.TEAM, Strings.t(lang, "team")) {
+                                GlyphIcon(
+                                    Glyph.ROBOT, size = 21.dp,
+                                    description = Strings.t(lang, "team"),
                                 )
                             },
                             Triple(Screen.SESSIONS, Strings.t(lang, "sessions")) {
@@ -352,6 +366,7 @@ private fun EasyDevRoot(state: UiState, vm: AppViewModel, activity: MainActivity
                     state.screen == Screen.AUTH -> AuthScreen(state, vm)
                     state.screen == Screen.CONNECT_AI -> ConnectAiScreen(state, vm)
                     state.screen == Screen.ASSISTANT -> AssistantScreen(state, vm)
+                    state.screen == Screen.TEAM -> TeamScreen(state, vm)
                     state.screen == Screen.CONNECT ||
                         (!state.connected && !state.offline && !assistant) ->
                         ConnectScreen(state, vm)

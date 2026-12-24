@@ -92,7 +92,7 @@ data class AppSettings(
 
 enum class Screen {
     AUTH, CONNECT, CONNECT_AI, ASSISTANT, CHAT, SESSIONS, FILES, TERMINAL,
-    GIT, SETTINGS, TOOLS,
+    GIT, SETTINGS, TOOLS, TEAM,
 }
 
 /** One row of the agents/tools/MCP/skills/commands catalogue. */

@@ -909,6 +909,14 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, onBiometricToggle: (Boolean
                 Spacer(Modifier.width(8.dp))
                 Text(Strings.t(lang, "connect_ai"))
             }
+            OutlinedButton(
+                onClick = { vm.go(Screen.TEAM) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) {
+                GlyphIcon(Glyph.ROBOT, size = 17.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(Strings.t(lang, "team"))
+            }
             state.zenUsage?.let { usage ->
                 Text(
                     "${Strings.t(lang, "usage")}: $usage",

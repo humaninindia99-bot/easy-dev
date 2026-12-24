@@ -34,6 +34,7 @@ import io.ktor.server.routing.route
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.core.readBytes
 import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.readUTF8Line
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -47,6 +48,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -105,8 +107,10 @@ val ALIAS_META: Map<String, Triple<String, List<String>, List<String>>> = mapOf(
 val ALIAS_PROVIDER_ORDER: Map<String, List<String>> = mapOf(
     // A user's own connected key always goes first (see candidatesFor);
     // this order only ranks providers within the own/pooled groups.
-    "fast" to listOf("groq", "cerebras", "gemini", "cloudflare", "mistral", "openrouter", "github", "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama"),
-    "code" to listOf("groq", "gemini", "openrouter", "cerebras", "mistral", "cloudflare", "github", "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama"),
+    // Coarena first: it is the proven fast route on this deployment (HRMP
+    // answers in ~1s through it); Packet is a late fallback (403-prone).
+    "fast" to listOf("coarena", "groq", "cerebras", "gemini", "cloudflare", "mistral", "openrouter", "github", "openai", "anthropic", "deepseek", "xai", "packet", "ollama"),
+    "code" to listOf("coarena", "groq", "gemini", "openrouter", "cerebras", "mistral", "cloudflare", "github", "openai", "anthropic", "deepseek", "xai", "packet", "ollama"),
     "vision" to listOf("gemini", "groq", "openrouter", "cloudflare", "mistral", "github", "openai", "anthropic", "xai", "ollama"),
     "reasoning" to listOf("openrouter", "gemini", "groq", "cloudflare", "cerebras", "github", "mistral", "openai", "anthropic", "deepseek", "xai", "packet", "coarena", "ollama"),
 )
@@ -192,7 +196,7 @@ fun providerCatalog(env: Map<String, String>): List<ProviderDef> {
         def("packet", "Packet", "https://api.packet.ai/v1", listOf("PACKET_API_KEY", "PACKET_API_KEYS"),
             "deepseek-ai-deepseek-v4-1-flash-1214", "deepseek-ai-deepseek-v4-1-flash-1214", null, "deepseek-ai-deepseek-v4-1-flash-1214"),
         def("coarena", "Coarena", "https://coarena.ai/api/v1", listOf("COARENA_API_KEY", "COARENA_API_KEYS"),
-            "deepseek-v4-1-flash-1017", "deepseek-v4-1-flash-1017", null, "deepseek-v4-1-flash-1017"),
+            "gpt-6-luna", "deepseek-v4-1-flash-1017", null, "deepseek-v4-1-flash-1017"),
         def("ollama", "Ollama (local)", ollamaBase, listOf("OLLAMA_API_KEY"),
             "llama3.1", "qwen3-coder", "llama3.2-vision", "deepseek-r1",
             needsKey = false, docs = "https://ollama.com"),
@@ -387,7 +391,7 @@ class ZenDeps(
     val demoOffline: Boolean = demoOffline(config.env)
     /** Per-candidate timeout for cloud providers (hop on timeout/429/5xx). */
     val candidateTimeoutMs: Long =
-        config.env["ZEN_CANDIDATE_TIMEOUT_MS"]?.toLongOrNull()?.coerceIn(5_000, 300_000) ?: 45_000
+        config.env["ZEN_CANDIDATE_TIMEOUT_MS"]?.toLongOrNull()?.coerceIn(5_000, 300_000) ?: 25_000
     fun localCandidate(model: String?): Candidate? =
         model?.takeIf { it.isNotBlank() }?.let { Candidate("ollama", "$ollamaBase/v1", it, null, local = true) }
 }
@@ -482,6 +486,133 @@ private fun markCandidateResult(candidate: Candidate, status: Int, retryAfterSec
  * Non-streaming and streaming share the candidate loop; streaming only
  * commits once an upstream returns 2xx, so 429/5xx can still fall back.
  */
+
+/**
+ * Native Ollama /api/chat for local text chat: unlike the OpenAI-compatible
+ * endpoint it honours options (num_ctx/num_predict) and keep_alive, so the
+ * warm resident model is not reloaded at the default 4096 context.
+ * Converts the response back to OpenAI shape (JSON or SSE).
+ */
+private suspend fun zenLocalNative(
+    call: ApplicationCall, deps: ZenDeps, user: UserRow, requestedModel: String,
+    candidate: Candidate, messages: JsonArray, stream: Boolean,
+    tuning: LocalTuning, body: JsonObject, hops: Int,
+): Boolean {
+    val nativeMessages = buildJsonArray {
+        for (m in messages) {
+            val obj = m as? JsonObject ?: continue
+            val role = (obj["role"] as? JsonPrimitive)?.contentOrNull ?: "user"
+            val content = when (val c = obj["content"]) {
+                is JsonPrimitive -> c.contentOrNull ?: ""
+                is JsonArray -> c.mapNotNull {
+                    ((it as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull
+                }.joinToString("\n")
+                else -> ""
+            }
+            add(buildJsonObject { put("role", role); put("content", content) })
+        }
+    }
+    val payload = buildJsonObject {
+        put("model", candidate.model); put("messages", nativeMessages)
+        put("stream", stream); put("keep_alive", tuning.keepAlive)
+        putJsonObject("options") {
+            put("num_ctx", tuning.numCtx); put("num_predict", tuning.maxTokens)
+            (body["temperature"] as? JsonPrimitive)?.let { put("temperature", it) }
+        }
+    }
+    return try {
+        deps.client.prepareRequest("${deps.ollamaBase}/api/chat") {
+            method = HttpMethod.Post
+            timeout { connectTimeoutMillis = 5_000; requestTimeoutMillis = 300_000; socketTimeoutMillis = 300_000 }
+            header(HttpHeaders.ContentType, "application/json")
+            setBody(payload.toString())
+        }.execute { resp ->
+            if (resp.status.value !in 200..299) {
+                zenLog.info("zen local native failed model={} status={}", candidate.model, resp.status.value)
+                return@execute false
+            }
+            call.response.header("X-Zen-Provider", "ollama")
+            call.response.header("X-Zen-Model", candidate.model)
+            call.response.header("X-EasyDev-Provider", "ollama")
+            call.response.header("X-EasyDev-Model", "local/${candidate.model}")
+            call.response.header("X-EasyDev-Hops", hops.toString())
+            call.response.header("X-EasyDev-Local", "true")
+            if (!stream) {
+                val parsed = runCatching { Json.parseToJsonElement(resp.bodyAsText()).jsonObject }.getOrNull()
+                val content = ((parsed?.get("message") as? JsonObject)?.get("content") as? JsonPrimitive)?.contentOrNull ?: ""
+                val prompt = (parsed?.get("prompt_eval_count") as? JsonPrimitive)?.longOrNull ?: 0
+                val completion = (parsed?.get("eval_count") as? JsonPrimitive)?.longOrNull ?: estimateTokens(content)
+                io { deps.db.recordUsage(user.id, "chat", requestedModel, "ollama", candidate.model, prompt, completion) }
+                call.respondText(buildJsonObject {
+                    put("id", "chatcmpl-local"); put("object", "chat.completion"); put("model", requestedModel)
+                    putJsonArray("choices") { add(buildJsonObject {
+                        put("index", 0)
+                        putJsonObject("message") { put("role", "assistant"); put("content", content) }
+                        put("finish_reason", "stop")
+                    }) }
+                    putJsonObject("usage") {
+                        put("prompt_tokens", prompt); put("completion_tokens", completion)
+                        put("total_tokens", prompt + completion)
+                    }
+                    putJsonObject("easydev") {
+                        put("provider", "ollama"); put("model", "local/${candidate.model}")
+                        put("hops", hops); put("local", true)
+                    }
+                }.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+                return@execute true
+            }
+            call.response.header("X-Accel-Buffering", "no")
+            call.response.header(HttpHeaders.CacheControl, "no-cache")
+            val upstream = resp.bodyAsChannel()
+            var prompt = 0L; var completion = 0L
+            call.respond(object : OutgoingContent.WriteChannelContent() {
+                override val contentType: ContentType = ContentType.Text.EventStream
+                override val status: HttpStatusCode = HttpStatusCode.OK
+                override suspend fun writeTo(channel: ByteWriteChannel) {
+                    channel.writeFully(": easydev provider=ollama model=${candidate.model} hops=$hops local=true\n\n".toByteArray())
+                    channel.flush()
+                    while (true) {
+                        val line = upstream.readUTF8Line() ?: break
+                        if (line.isBlank()) continue
+                        val obj = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
+                        val delta = ((obj["message"] as? JsonObject)?.get("content") as? JsonPrimitive)?.contentOrNull ?: ""
+                        val done = (obj["done"] as? JsonPrimitive)?.booleanOrNull == true
+                        if (done) {
+                            prompt = (obj["prompt_eval_count"] as? JsonPrimitive)?.longOrNull ?: prompt
+                            completion = (obj["eval_count"] as? JsonPrimitive)?.longOrNull ?: completion
+                        }
+                        if (delta.isNotEmpty() || done) {
+                            val chunk = buildJsonObject {
+                                put("id", "chatcmpl-local"); put("object", "chat.completion.chunk"); put("model", requestedModel)
+                                putJsonArray("choices") { add(buildJsonObject {
+                                    put("index", 0)
+                                    putJsonObject("delta") { if (delta.isNotEmpty()) put("content", delta) }
+                                    if (done) put("finish_reason", "stop")
+                                }) }
+                                if (done) putJsonObject("usage") {
+                                    put("prompt_tokens", prompt); put("completion_tokens", completion)
+                                    put("total_tokens", prompt + completion)
+                                }
+                            }
+                            channel.writeFully("data: $chunk\n\n".toByteArray()); channel.flush()
+                        }
+                        if (done) break
+                    }
+                    channel.writeFully("data: [DONE]\n\n".toByteArray()); channel.flush()
+                }
+            })
+            runCatching {
+                io { deps.db.recordUsage(user.id, "chat", requestedModel, "ollama", candidate.model, prompt, completion) }
+            }
+            true
+        }
+    } catch (e: CancellationException) { throw e }
+    catch (e: Exception) {
+        zenLog.info("zen local native error model={} error={}", candidate.model, e.javaClass.simpleName)
+        false
+    }
+}
+
 internal suspend fun zenChat(call: ApplicationCall, deps: ZenDeps, user: UserRow, body: JsonObject) {
     val requestedModel = (body["model"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: "auto"
     val stream = (body["stream"] as? JsonPrimitive)?.booleanOrNull == true
@@ -583,20 +714,42 @@ internal suspend fun zenChat(call: ApplicationCall, deps: ZenDeps, user: UserRow
         // message when present. Built per candidate so the model name in
         // the prompt is the resolved target that will actually answer.
         val preparedMessages = (body["messages"] as? JsonArray)?.let { messages ->
-            injectSystemPrompt(
+            val injected = injectSystemPrompt(
                 normalizeImageParts(messages),
                 easyDevSystemPrompt(requestedModel, candidate, agent) + customCatalogPrompt(deps, user.id),
             )
+            if (candidate.local) trimLocalMessages(injected, hasTools) else injected
+        }
+        val tuning = if (candidate.local) localTuning(
+            deps.config.env, candidate.model,
+            (body["max_tokens"] as? JsonPrimitive)?.intOrNull
+                ?: (body["max_completion_tokens"] as? JsonPrimitive)?.intOrNull,
+            hasTools,
+        ) else null
+        if (candidate.local && !hasTools && !hasImage && preparedMessages != null && tuning != null) {
+            val nativeOk = zenLocalNative(call, deps, user, requestedModel, candidate, preparedMessages, stream, tuning, body, hops)
+            if (queueHeld) { deps.localQueue.release(); queueHeld = false }
+            if (nativeOk) return
+            lastStatus = 502; lastBody = "local native failed"; hops++; continue
         }
         val upstreamBody = buildJsonObject {
             body.forEach { (k, v) ->
                 if (k == "model") return@forEach
+                if (candidate.local && k in setOf("max_tokens", "max_completion_tokens", "options", "keep_alive")) return@forEach
                 if (candidate.local && isVisionModel(candidate.model) && k in setOf("tools", "tool_choice")) return@forEach
                 if (k == "messages" && preparedMessages != null) put(k, preparedMessages) else put(k, v)
             }
             if (preparedMessages != null && body["messages"] == null) put("messages", preparedMessages)
             put("model", candidate.model)
             put("stream", stream)
+            if (tuning != null) {
+                put("max_tokens", tuning.maxTokens)
+                put("keep_alive", tuning.keepAlive)
+                putJsonObject("options") {
+                    put("num_ctx", tuning.numCtx)
+                    put("num_predict", tuning.maxTokens)
+                }
+            }
             if (stream && body["stream_options"] == null &&
                 candidate.providerId in setOf("groq", "openrouter", "gemini", "cerebras", "mistral", "github")
             ) putJsonObject("stream_options") { put("include_usage", true) }
@@ -611,7 +764,7 @@ internal suspend fun zenChat(call: ApplicationCall, deps: ZenDeps, user: UserRow
                         candidate.local -> 300_000
                         else -> deps.candidateTimeoutMs
                     }
-                    socketTimeoutMillis = if (candidate.local) 300_000 else 120_000
+                    socketTimeoutMillis = if (candidate.local) 300_000 else 45_000
                 }
                 header(HttpHeaders.ContentType, "application/json")
                 header(HttpHeaders.Accept, if (stream) "text/event-stream" else "application/json")
